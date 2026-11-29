@@ -3,6 +3,7 @@ import { parseCost } from './cost-parser-registry';
 import type {
   AgentRuntime,
   RuntimeActionResult,
+  RuntimeCapacitySnapshot,
   RuntimeChangedFile,
   RuntimeSession,
   RuntimeTelemetry,
@@ -16,6 +17,8 @@ export interface DeclarativeAgentRuntimeOptions {
   surfaceIdPrefix: string;
   supportsResume: boolean;
   costTelemetry: boolean;
+  /** Reads the signed-in account's limit windows, for a CLI that reports them. */
+  getCapacity?: () => Promise<RuntimeCapacitySnapshot>;
 }
 
 function mapAgentToSession(
@@ -79,7 +82,15 @@ export function createDeclarativeAgentRuntime(
       reviewDiffs: true,
       costTelemetry: options.costTelemetry,
       streaming: true,
+      ...(options.getCapacity ? {
+        capacity: {
+          observe: true,
+          identitySelection: false,
+          identitySelectionReason: 'The CLI reports limits for its one signed-in account.',
+        },
+      } : {}),
     },
+    ...(options.getCapacity ? { getCapacity: options.getCapacity } : {}),
 
     async discoverSessions(discoveryOptions = {}): Promise<RuntimeSession[]> {
       const fleet = await store.getFleetAdditions({ fresh: discoveryOptions.fresh ?? false });

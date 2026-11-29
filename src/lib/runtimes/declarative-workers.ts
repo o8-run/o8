@@ -7,6 +7,7 @@ import {
   type OrchestratorRuntime,
 } from '@/lib/orchestrator/runtime-capabilities';
 import type { AgentRuntime } from './types';
+import { readAntigravityCapacity } from './shared/antigravity-capacity';
 import { createDeclarativeAgentRuntime } from './shared/declarative-agent-runtime';
 import {
   registerDeclarativeCostParser,
@@ -217,16 +218,16 @@ const registrations = DECLARATIVE_WORKER_CONFIGS.map((config) => {
   const { displayName, costFormat, ...ownedConfig } = config;
   const registration = registerDeclarativeOwnedRuntime(ownedConfig);
   registerDeclarativeCostParser(config.runtimeId, costFormat);
-  return {
-    ...registration,
-    runtime: createDeclarativeAgentRuntime({
-      runtimeId: config.runtimeId,
-      displayName,
-      surfaceIdPrefix: config.surfaceIdPrefix,
-      supportsResume: config.resumeArgs !== null,
-      costTelemetry: true,
-    }, registration.store),
-  };
+  const runtime = createDeclarativeAgentRuntime({
+    runtimeId: config.runtimeId,
+    displayName,
+    surfaceIdPrefix: config.surfaceIdPrefix,
+    supportsResume: config.resumeArgs !== null,
+    costTelemetry: true,
+    // The only declarative worker whose CLI reports its account's limit windows.
+    ...(config.runtimeId === 'antigravity' ? { getCapacity: readAntigravityCapacity } : {}),
+  }, registration.store);
+  return { ...registration, runtime };
 });
 
 export const declarativeWorkerRuntimes: AgentRuntime[] = registrations.map((entry) => entry.runtime);
