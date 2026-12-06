@@ -130,7 +130,7 @@
     "@tauri-apps/plugin-updater": "^2.10.0",
     "adm-zip": "^0.6.1",
     "better-sqlite3": "^12.8.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "drizzle-orm": "^0.45.2",
     "entities": "8.0.0",
     "framer-motion": "^12.36.0",
