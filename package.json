@@ -160,7 +160,7 @@
     "tweetnacl": "^1.0.3",
     "tweetnacl-util": "^0.15.1",
     "wrap-ansi": "9.0.2",
-    "ws": "^8.21.1",
+    "ws": "^8.23.1",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
