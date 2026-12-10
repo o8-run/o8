@@ -113,7 +113,7 @@
     "@clerk/nextjs": "^7.3.0",
     "@earendil-works/chord": "1.1.0",
     "@earendil-works/pi-ai": "1.1.0",
-    "@earendil-works/pi-coding-agent": "1.1.0",
+    "@earendil-works/pi-coding-agent": "1.9.0",
     "@earendil-works/pi-durable": "1.1.0",
     "@json-render/core": "^0.14.0",
     "@json-render/react": "^0.14.0",
