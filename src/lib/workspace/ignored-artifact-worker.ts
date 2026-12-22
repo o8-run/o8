@@ -141,7 +141,8 @@ async function restoreLeaf(leaf, request, onEvent) {
     const event = (phase) => ({ path: entry.path, device: before.dev, inode: before.ino,
       phase, sha256: entry.sha256, bytes: entry.bytes });
     if (owner && existing.equals(content) && (before.mode & 0o777) === entry.mode) {
-      fs.fsyncSync(fd);
+      // Windows does not sync a handle it cannot write to: fsync on one answers EPERM.
+      if (process.platform !== 'win32') fs.fsyncSync(fd);
       if (!same(before, fs.fstatSync(fd)) || !same(before, fs.lstatSync(leaf))) throw new Error('Prepared artifact changed during read-only recovery.');
       await onEvent(event('complete')); return null;
     }
