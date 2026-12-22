@@ -9,6 +9,7 @@ import { chargeWorktreeMetadataRead, worktreeMetadataReadLimit } from './mainten
 import { APFS_DIRECTORY_CLONE_SCRIPT } from './apfs-directory-clone';
 import { PINNED_WORKSPACE_PATH_SCRIPT, PINNED_WORKSPACE_READ_SCRIPT } from './materialization-read-script';
 import { tryPinnedWorkspaceRead } from './materialization-read-session';
+import { validStatInteger } from './stat-integer';
 
 export interface PinnedWorkspaceFileIdentity {
   device: number;
@@ -711,15 +712,6 @@ export async function createPinnedWorkspaceBinding(
   return receipt.code === 46 ? 'unsupported' : receipt.code === 45 ? 'exists' : 'created';
 }
 
-// NTFS file IDs are 64-bit and routinely exceed Number.MAX_SAFE_INTEGER
-// (2^53-1). Node reports them as deterministic doubles (same file -> same
-// double), so on Windows an integral-but-unsafe stat value is still a stable
-// identity; macOS/Linux inodes stay far below the safe range and keep the
-// strict check.
-function validStatInteger(value: unknown): boolean {
-  return Number.isSafeInteger(value)
-    || (process.platform === 'win32' && Number.isInteger(value));
-}
 async function pinnedDirectoryOperation(
   operation: 'ensure-directory' | 'create-install-runtime',
   workspacePath: string,
