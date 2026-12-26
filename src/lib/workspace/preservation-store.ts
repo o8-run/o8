@@ -310,10 +310,13 @@ async function preserveWorkspaceArtifactsNative(
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
       const finishParent = beginPreservationBankWriter(admission);
+      // Windows does not sync a directory: fsync on one answers EPERM.
       let parent: Awaited<ReturnType<typeof open>> | undefined;
       try {
-        parent = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-        await parent.sync();
+        if (process.platform !== 'win32') {
+          parent = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+          await parent.sync();
+        }
       } finally {
         if (parent) await parent.close();
         finishParent(true);

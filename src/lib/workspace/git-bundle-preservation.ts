@@ -255,8 +255,11 @@ try {
     throw new Error('Unknown publication staging entry retained.');
   }
   fs.unlinkSync(staging);
-  const bankFd = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-  try { fs.fsyncSync(bankFd); } finally { fs.closeSync(bankFd); }
+  // Windows does not sync a directory: fsync on one answers EPERM.
+  if (process.platform !== 'win32') {
+    const bankFd = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    try { fs.fsyncSync(bankFd); } finally { fs.closeSync(bankFd); }
+  }
 }
 `;
 
@@ -297,8 +300,11 @@ if (!stat.isDirectory() || stat.isSymbolicLink() || (process.platform !== 'win32
   throw new Error('Unknown verifier entry retained.');
 }
 fs.rmdirSync(input.leaf);
-const fd = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+// Windows does not sync a directory: fsync on one answers EPERM.
+if (process.platform !== 'win32') {
+  const fd = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
 `;
 
 interface BankOperationInput {

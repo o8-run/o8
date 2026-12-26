@@ -64,8 +64,11 @@ function readAt(fd, size) {
   return content;
 }
 function syncCurrentDirectory() {
-  const fd = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  // Windows does not sync a directory: fsync on one answers EPERM.
+  if (process.platform !== 'win32') {
+    const fd = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  }
 }
 async function connectArtifactNode(script, cwd, identity, rootCanonical, deadline, onEvent) {
   if (Date.now() >= deadline) throw new Error('Artifact operation time bound was exceeded.');

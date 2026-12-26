@@ -51,7 +51,8 @@ async function syncBankDirectory(directory: string, identity: Awaited<ReturnType
     if (!stat.isDirectory() || stat.dev !== identity.device || stat.ino !== identity.inode) {
       throw new Error('Preservation directory durability lost its exact owner.');
     }
-    await handle.sync();
+    // Windows does not sync a directory: fsync on one answers EPERM.
+    if (process.platform !== 'win32') await handle.sync();
     await assertWorktreeMaterializationIdentity(directory, identity);
   } finally { await handle.close(); }
 }
