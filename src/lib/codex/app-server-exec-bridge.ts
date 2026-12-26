@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   // which Node refuses to run without a shell, and a script handed to spawn fails as well. Every
   // other CLI launch site goes through cliInvocation(); this one did not, and the turn never started.
   const launch = cliInvocation(spec.codexBin, ['app-server']);
-  const child = spawn(launch.command, launch.args, { cwd: spec.cwd, env: childEnvironment({ runtimeId: 'codex' }), stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(launch.command, launch.args, { cwd: spec.cwd, env: childEnvironment({ runtimeId: 'codex' }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   // The parent retains this stream in the desktop's existing server log.
   child.stderr.on('data', (chunk: Buffer) => { process.stderr.write(chunk); });
 
