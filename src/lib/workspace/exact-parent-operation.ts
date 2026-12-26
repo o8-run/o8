@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { guardedWorkspaceInvocation } from '@/lib/worktree/materialization-execution';
 import type { WorktreeMaterializationIdentity } from '@/lib/worktree/materialization-identity';
 import { probeMetadataLockProcessIdentity } from '@/lib/worktree/metadata-lock-process-identity';
+import { validStatInteger } from '@/lib/worktree/stat-integer';
 
 const execFileAsync = promisify(execFile);
 
@@ -319,8 +320,8 @@ export async function readExactChildFile(
     inode?: unknown;
   };
   if (typeof parsed.contents !== 'string'
-    || !Number.isSafeInteger(parsed.device)
-    || !Number.isSafeInteger(parsed.inode)) {
+    || !validStatInteger(parsed.device)
+    || !validStatInteger(parsed.inode)) {
     throw new Error('Exact parent read returned an invalid receipt.');
   }
   return {
@@ -374,7 +375,7 @@ export async function createExactChildDirectory(
     mode,
   });
   const parsed = JSON.parse(output) as { device?: unknown; inode?: unknown };
-  if (!Number.isSafeInteger(parsed.device) || !Number.isSafeInteger(parsed.inode)) {
+  if (!validStatInteger(parsed.device) || !validStatInteger(parsed.inode)) {
     throw new Error('Exact parent creation returned an invalid directory receipt.');
   }
   return { device: Number(parsed.device), inode: Number(parsed.inode) };
@@ -462,8 +463,8 @@ export async function createExactChildDirectoryWithReceipt(
       inode?: unknown;
     };
     if (created.phase !== 'created'
-      || !Number.isSafeInteger(created.device)
-      || !Number.isSafeInteger(created.inode)) {
+      || !validStatInteger(created.device)
+      || !validStatInteger(created.inode)) {
       throw new Error('Exact parent creation returned an invalid pre-claim receipt.');
     }
     await beforeClaimCas?.();

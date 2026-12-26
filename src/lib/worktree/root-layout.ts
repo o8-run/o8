@@ -9,6 +9,7 @@ import { observeStorageVolume } from '@/lib/workspace/storage-admission';
 import type { StorageRootIdentity } from '@/lib/workspace/storage-admission';
 import { ensurePinnedWorkspaceDirectory } from './materialization-leaf-io';
 import { guardedWorkspaceInvocation } from './materialization-execution';
+import { validStatInteger } from './stat-integer';
 
 export const LEGACY_WORKTREE_DIR_NAME = '.cortex-worktrees';
 export const WORKTREE_ROOT_ENV = 'O8_WORKTREE_ROOT';
@@ -284,7 +285,7 @@ async function createPinnedExplicitRoot(
     child.stdin.write('create\n');
     const created = await waitForLine(1);
     if (created.phase !== 'created'
-      || !Number.isSafeInteger(created.device) || !Number.isSafeInteger(created.inode)) {
+      || !validStatInteger(created.device) || !validStatInteger(created.inode)) {
       throw new Error('Pinned root creation returned an invalid leaf receipt.');
     }
     const named = await lstat(configuredRoot).catch(() => null);
@@ -386,10 +387,17 @@ export async function observeManagedWorktreeRootIdentity(
   const parent = explicit ? captureExplicitParent(layout.configuredRoot) : null;
   const captured = captureConfiguredRoot(layout.configuredRoot, explicit)
     ?? await createPinnedExplicitRoot(layout.configuredRoot, parent!, hooks);
+  // The boundary checks read the root again, exactly. A 64-bit file ID does not fit a JS number,
+  // and on Windows the ones above 2^53 are common, so the identity they hold it to is read the
+  // same way. The receipt and the exact read must still name the same directory.
+  const exact = lstatSync(captured.canonicalPath, { bigint: true });
+  if (Number(exact.dev) !== captured.device || Number(exact.ino) !== captured.inode) {
+    throw new Error('Configured worktree root identity changed during capture.');
+  }
   return {
     canonicalPath: captured.canonicalPath,
-    device: String(captured.device),
-    inode: String(captured.inode),
+    device: exact.dev.toString(),
+    inode: exact.ino.toString(),
   };
 }
 
@@ -428,10 +436,16 @@ export async function assertManagedWorktreeMaterializationBoundary(
     && !pinnedBase.canonicalPath.startsWith(`${canonicalRoot}${path.sep}`)) {
     throw new Error('Managed worktree base is not an exact directory under the admitted root.');
   }
+  // The check after materialization reads the base exactly, so the identity it holds it to is
+  // read the same way, and must still name the directory the pinned step captured.
+  const exactBase = await lstat(pinnedBase.canonicalPath, { bigint: true });
+  if (Number(exactBase.dev) !== pinnedBase.device || Number(exactBase.ino) !== pinnedBase.inode) {
+    throw new Error('Managed worktree base identity changed during materialization.');
+  }
   return {
     canonicalPath: pinnedBase.canonicalPath,
-    device: pinnedBase.device.toString(),
-    inode: pinnedBase.inode.toString(),
+    device: exactBase.dev.toString(),
+    inode: exactBase.ino.toString(),
   };
 }
 

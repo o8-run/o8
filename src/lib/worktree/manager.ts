@@ -617,8 +617,9 @@ export class WorktreeManager {
     );
     captureBase(baseIdentity);
     const baseExecutionIdentity = await captureWorktreeMaterializationIdentity(this.worktreeBase);
-    if (String(baseExecutionIdentity.device) !== baseIdentity.device
-      || String(baseExecutionIdentity.inode) !== baseIdentity.inode
+    // The boundary names the base exactly; the execution handle carries its identity as a number.
+    if (baseExecutionIdentity.device !== Number(baseIdentity.device)
+      || baseExecutionIdentity.inode !== Number(baseIdentity.inode)
       || baseExecutionIdentity.canonicalPath !== baseIdentity.canonicalPath) {
       throw new Error('Managed worktree base changed before its execution handle was captured.');
     }
