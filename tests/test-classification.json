@@ -2381,6 +2381,14 @@
       ]
     },
     {
+      "path": "tests/codex-app-bridge-shutdown-real-path.test.ts",
+      "reasons": [
+        "child-process",
+        "process-signal",
+        "real-path"
+      ]
+    },
+    {
       "path": "tests/codex-app-threads-real-path.test.ts",
       "reasons": [
         "child-process",

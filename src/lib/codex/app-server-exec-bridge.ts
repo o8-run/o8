@@ -11,6 +11,7 @@ import { childEnvironment } from '@/lib/providers/spawn-environment';
  */
 
 import { spawn } from '@/lib/providers/child-process';
+import { cliInvocation, spawnsViaInterpreter } from '@/lib/runtimes/shared/cli-spawn';
 import { readFileSync, rmSync } from 'node:fs';
 import type { CodexAppBridgeSpec } from './app-bridge-spec';
 import { createSubagentTracker } from './app-bridge-subagents';
@@ -105,7 +106,11 @@ async function main(): Promise<void> {
     fail('Codex app bridge: malformed spec');
   }
 
-  const child = spawn(spec.codexBin, ['app-server'], { cwd: spec.cwd, env: childEnvironment({ runtimeId: 'codex' }), stdio: ['pipe', 'pipe', 'pipe'] });
+  // On Windows a resolved CLI cannot be spawned as the program: npm installs codex as a .cmd shim,
+  // which Node refuses to run without a shell, and a script handed to spawn fails as well. Every
+  // other CLI launch site goes through cliInvocation(); this one did not, and the turn never started.
+  const launch = cliInvocation(spec.codexBin, ['app-server']);
+  const child = spawn(launch.command, launch.args, { cwd: spec.cwd, env: childEnvironment({ runtimeId: 'codex' }), stdio: ['pipe', 'pipe', 'pipe'] });
   // The parent retains this stream in the desktop's existing server log.
   child.stderr.on('data', (chunk: Buffer) => { process.stderr.write(chunk); });
 
@@ -309,7 +314,15 @@ async function main(): Promise<void> {
 
   const code = await finished;
   child.removeAllListeners('close');
-  child.kill('SIGTERM');
+  // Behind cmd.exe the app-server is a grandchild: child.kill() would end cmd.exe alone and the
+  // app-server would outlive the turn. Take its tree first, the way acp/client.ts does, and wait
+  // for it, because the bridge exits right after.
+  const pid = child.pid;
+  const treeEnded = spawnsViaInterpreter(spec.codexBin) && pid !== undefined
+    && await import('@/lib/runtimes/shared/owned-session/helpers')
+      .then(({ forceKillTreeWindows }) => forceKillTreeWindows(pid))
+      .catch(() => false);
+  if (!treeEnded) child.kill('SIGTERM');
   process.exit(code);
 }
 
