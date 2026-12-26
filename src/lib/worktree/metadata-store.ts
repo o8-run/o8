@@ -24,6 +24,7 @@ import {
 } from '@/lib/worktree/root-layout';
 import type { WorktreeMetaEntry, WorktreeMetaStore } from '@/lib/worktree/types';
 import { isMetadataLockProcessIdentity } from './metadata-lock-process-identity';
+import { validStatInteger } from './stat-integer';
 import { observeStorageVolume, type StorageRootIdentity } from '@/lib/workspace/storage-admission';
 import {
   readPinnedWorkspaceFile,
@@ -125,9 +126,9 @@ function isWorktreeMetaEntry(value: unknown, id: string): value is WorktreeMetaE
             && entry.dependencyMaterialization.leaseId.length > 0
             && typeof entry.dependencyMaterialization.generation === 'string'
             && entry.dependencyMaterialization.generation.length > 0)
-        && Number.isSafeInteger(entry.dependencyMaterialization.workspaceDevice)
+        && validStatInteger(entry.dependencyMaterialization.workspaceDevice)
         && entry.dependencyMaterialization.workspaceDevice >= 0
-        && Number.isSafeInteger(entry.dependencyMaterialization.workspaceInode)
+        && validStatInteger(entry.dependencyMaterialization.workspaceInode)
         && entry.dependencyMaterialization.workspaceInode > 0
         && entry.dependencyRecipeKey === entry.dependencyMaterialization.recipeKey))
     && (entry.creationOwner === undefined
