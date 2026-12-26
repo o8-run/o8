@@ -129,6 +129,14 @@ function parentMatches() {
     && parent.dev === expected.parent.device && parent.ino === expected.parent.inode
     && fs.realpathSync('.') === expected.parent.canonicalPath;
 }
+function syncParent() {
+  // Windows does not sync a directory: fsync on one answers EPERM, and the creation died there
+  // before it could report the root it had made. account-state-files.ts and the integration queue
+  // already leave this step out there.
+  if (process.platform === 'win32') return;
+  const parentFd = fs.openSync('.', fs.constants.O_RDONLY);
+  try { fs.fsyncSync(parentFd); } finally { fs.closeSync(parentFd); }
+}
 function retireCreated(created) {
   const named = fs.lstatSync(expected.name);
   if (!named.isDirectory() || named.isSymbolicLink()
@@ -137,8 +145,7 @@ function retireCreated(created) {
     throw new Error('Pinned root creation refused to retire an ambiguous leaf identity.');
   }
   fs.rmdirSync(expected.name);
-  const parentFd = fs.openSync('.', fs.constants.O_RDONLY);
-  try { fs.fsyncSync(parentFd); } finally { fs.closeSync(parentFd); }
+  syncParent();
 }
 process.stdout.write(JSON.stringify({ phase: 'ready' }) + '\n');
 if (readSignal() !== 'create') process.exit(0);
@@ -150,8 +157,7 @@ try {
     throw new Error('Pinned root creation did not produce a real directory.');
   }
   created = { device: named.dev, inode: named.ino };
-  const parentFd = fs.openSync('.', fs.constants.O_RDONLY);
-  try { fs.fsyncSync(parentFd); } finally { fs.closeSync(parentFd); }
+  syncParent();
   process.stdout.write(JSON.stringify({ phase: 'created', ...created }) + '\n');
   const signal = readSignal();
   const rootCanonical = fs.realpathSync(expected.name);
