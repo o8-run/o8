@@ -21,6 +21,7 @@ import {
   PinIcon,
   PinOffIcon,
   RefreshCwIcon,
+  ScrollTextIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
   TimerIcon,
@@ -55,6 +56,7 @@ const ICONS: Record<string, LucideIcon> = {
   pin: PinIcon,
   "pin-off": PinOffIcon,
   "refresh-cw": RefreshCwIcon,
+  "scroll-text": ScrollTextIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
   timer: TimerIcon,
@@ -69,6 +71,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  brief: ["brief", "summary", "fresh chat", "carry on", "start over"],
   notes: ["notes", "o8.md", "repo notes"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };

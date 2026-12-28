@@ -183,7 +183,7 @@ const make = Effect.gen(function* () {
     const models: WrappedModel[] = [];
     const modelIndexes = new Map<string, number>();
     const model = (driver: string | null, id: string | null) => {
-      const named = id === null ? null : resolveModel(id);
+      const named = id === null ? null : resolveModel(id, driver);
       if (!named) return undefined;
       const known = modelIndexes.get(named.name);
       if (known !== undefined) return known;
@@ -318,6 +318,7 @@ const make = Effect.gen(function* () {
       ...(spend === undefined ? {} : { spend }),
       threads: Array.from(threads.keys()),
       models,
+      namesRetired: 1,
     } satisfies WrappedHistory;
   });
 

@@ -1,25 +1,28 @@
-import type { O8Need } from "@oper8/client-runtime/state/o8-needs-you";
+import { plainTitle } from "@oper8/client-runtime/o8-reviews";
+import { o8JobTitle } from "@oper8/client-runtime/state/o8-job-line";
+import { type O8Need, o8QuestionTitle } from "@oper8/client-runtime/state/o8-needs-you";
 import { part, plural, useGT } from "gt-react";
 
-import { plainTitle } from "../o8/reviewNames";
-import { jobTitleOf } from "../o8JobLine/jobText";
-
-const LONGEST_TITLE = 120;
-
-/** The question itself, when it is the only one and reads as a title. */
-export const questionTitle = ({ questions }: Extract<O8Need, { kind: "question" }>["request"]) => {
-  const [first] = questions;
-  return questions.length === 1 &&
-    first !== undefined &&
-    first.question.length <= LONGEST_TITLE &&
-    !/[\n`*#|[\]]/.test(first.question)
-    ? first.question
-    : null;
-};
+import { useO8Ask } from "../../state/o8Ask";
 
 /** What waits, and why, in a title and a few words. */
 export function useNeedText(need: O8Need): { readonly title: string; readonly why: string } {
   const gt = useGT();
+  const ask = useO8Ask(need.kind === "question" ? need.request.requestId : undefined);
+  if (ask !== undefined) {
+    const { title, reach } = ask.action;
+    return {
+      title,
+      why:
+        reach === "here"
+          ? gt`wants your yes, stays on this computer`
+          : reach === "outside"
+            ? gt`wants your yes, leaves this computer`
+            : reach === "access"
+              ? gt`wants your yes, lets someone in`
+              : gt`wants your yes, costs money`,
+    };
+  }
   switch (need.kind) {
     case "review": {
       const { loop } = need;
@@ -37,7 +40,7 @@ export function useNeedText(need: O8Need): { readonly title: string; readonly wh
     }
     case "question":
       return {
-        title: questionTitle(need.request) ?? need.title,
+        title: o8QuestionTitle(need.request) ?? need.title,
         why: gt`an agent is waiting for your answer`,
       };
     case "approval":
@@ -55,7 +58,7 @@ export function useNeedText(need: O8Need): { readonly title: string; readonly wh
     case "chat":
       return { title: need.title, why: gt`waits for something only you can do` };
     case "job": {
-      const title = jobTitleOf(need.job.task);
+      const title = o8JobTitle(need.job.task);
       return {
         title,
         why:

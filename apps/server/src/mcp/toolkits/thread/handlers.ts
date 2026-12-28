@@ -30,6 +30,7 @@ import {
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { isAskRequest } from "../../../o8Ask/askRules.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -363,6 +364,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       Effect.gen(function* () {
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
+        // An ask is an agent asking for a yes, so no agent may give it.
+        if (isAskRequest(requestId)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Only the person can answer this ask, on its card.",
+          });
+        }
         const answeredBy = McpInvocationContext.callerThread(
           yield* McpInvocationContext.McpInvocationContext,
         );
@@ -470,7 +478,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
                   : dispatchFailure(error),
               ),
             );
-            const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
+            const result = yield* threads
+              .dispatch({ ...command, keepContextLinks: true })
+              .pipe(Effect.mapError(dispatchFailure));
             return { sequence: result.sequence };
           }
           case "reorder": {
@@ -483,7 +493,23 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             }));
           }
           case "promote_to_steer": {
-            const targetRunId = yield* required(input.targetRunId, "targetRunId");
+            const { targetRunId } = input;
+            if (targetRunId === undefined) {
+              const { threads, projection } = yield* readThread(input.threadId);
+              const steered = yield* threads
+                .steerQueuedRun({
+                  threadId: projection.thread.id,
+                  commandId: yield* newCommandId(),
+                  queuedRunId: runId,
+                })
+                .pipe(Effect.mapError(dispatchFailure));
+              if (steered) return { delivery: "steered" as const };
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message:
+                  "The thread has no running turn that can take this message now, so it stays queued.",
+              });
+            }
             return yield* dispatch(input.threadId, (common) => ({
               ...common,
               type: "queued-message.promote-to-steer",

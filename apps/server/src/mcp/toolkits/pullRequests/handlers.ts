@@ -44,6 +44,7 @@ import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import { PULL_REQUEST_ENDED_CLOSING } from "../../../orchestration-v2/pullRequestWatch.ts";
+import * as MergeLock from "../../../o8MergeLock/MergeLock.ts"; // Merge lock
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import {
@@ -515,6 +516,7 @@ const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
 
   const projects = yield* ProjectService.ProjectService;
+  const mergeLock = yield* MergeLock.make; // Merge lock
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
@@ -1791,7 +1793,12 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
+        const { thread, target, ref } = yield* locate(input);
+        // The merge lock
+        const held = yield* mergeLock.refuseMerge({ threadId: thread.id, ...identityOf(target) });
+        if (held !== null) {
+          return yield* new PullRequestForgeError({ local: "merge-held", detail: held });
+        }
         // A host whose plain merge lands the layers below takes no stack scope.
         const stack =
           input.stack === true && !(yield* pullRequests.mergeLandsStack(ref))

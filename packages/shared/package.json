@@ -79,6 +79,7 @@
     "./String": "./src/String.ts",
     "./projectScripts": "./src/projectScripts.ts",
     "./projectSettings": "./src/projectSettings.ts",
+    "./repositoryProjects": "./src/repositoryProjects.ts",
     "./listedModels": "./src/listedModels.ts",
     "./oper8ProjectFile": "./src/oper8ProjectFile.ts",
     "./orchestrationTiming": "./src/orchestrationTiming.ts",

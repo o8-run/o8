@@ -26,7 +26,6 @@ import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixture
 import {
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,
-  createWaitingApprovalsAtom,
   type PendingThreadRequests,
   derivePendingThreadRequests,
   approvalTextParts,
@@ -542,49 +541,6 @@ it("loads only child approvals and retains their destination across environments
   );
   expect(registry.get(approvalsAtom(parent))).toEqual([]);
   expect(readDetails).not.toHaveBeenCalled();
-  unmount();
-  registry.dispose();
-});
-
-it("collects approvals from every listed thread and its children once", () => {
-  const local = EnvironmentId.make("local");
-  const shell = (id: string, patch: object) => ({
-    ...presentThreadShell(local, v2ThreadShell),
-    id: ThreadId.make(id),
-    title: id,
-    ...patch,
-  });
-  const shells = Atom.make([
-    shell("asking", { hasPendingApprovals: true }),
-    shell("quiet", {}),
-    shell("parent", { pendingSubagentRequest: "approval" as const }),
-  ]);
-  const approval = (id: string): ThreadPendingApproval => ({
-    requestId: RuntimeRequestId.make(id),
-    requestKind: "command",
-    createdAt: "2026-10-19T00:00:00Z",
-    responseCapability: "live",
-  });
-  const details = Atom.family((key: string) =>
-    Atom.make<PendingThreadRequests | null>({ approvals: [approval(key)], userInputs: [] }),
-  );
-  const readDetails = vi.fn((ref: ScopedThreadRef) => details(threadKey(ref)));
-  const child = { environmentId: local, threadId: ThreadId.make("child") };
-  const childApprovals = Atom.make([
-    { thread: child, title: "child", approval: approval("from-child") },
-    { thread: child, title: "child", approval: approval("from-child") },
-  ]);
-  const empty = Atom.make<ReadonlyArray<never>>([]);
-  const waiting = createWaitingApprovalsAtom({
-    threadShellsAtom: shells,
-    childThreadApprovalsAtom: (ref) => (ref?.threadId === "parent" ? childApprovals : empty),
-    pendingRequestsAtom: readDetails,
-  });
-  const registry = AtomRegistry.make();
-  const unmount = registry.mount(waiting);
-  expect(registry.get(waiting).map((entry) => entry.title)).toEqual(["asking", "child"]);
-  // Only the thread that asks is loaded.
-  expect(readDetails).toHaveBeenCalledTimes(1);
   unmount();
   registry.dispose();
 });

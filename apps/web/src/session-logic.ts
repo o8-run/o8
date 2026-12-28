@@ -17,6 +17,7 @@ import type {
   ToolActivityIcon,
   ToolActivitySource,
 } from "@oper8/contracts/providerRuntime";
+import { systemNoticeLabel } from "@oper8/client-runtime/contract-labels";
 import { extractToolActivityPresentation } from "@oper8/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@oper8/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@oper8/shared/toolActivityCopy";
@@ -464,7 +465,7 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
-        label: item.message,
+        label: systemNoticeLabel(item.message, resolve),
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {

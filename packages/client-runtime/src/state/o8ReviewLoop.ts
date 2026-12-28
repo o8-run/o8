@@ -32,6 +32,10 @@ export function createO8ReviewLoopAtoms<R, E>(
       label: "environment-command:o8-review-loop:send-back",
       tag: O8_REVIEW_LOOP_WS_METHODS.sendBack,
     }),
+    putAway: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:o8-review-loop:put-away",
+      tag: O8_REVIEW_LOOP_WS_METHODS.putAway,
+    }),
     answerRule: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:o8-review-loop:answer-rule",
       tag: O8_REVIEW_LOOP_WS_METHODS.answerRule,

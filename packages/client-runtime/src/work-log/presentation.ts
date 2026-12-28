@@ -795,6 +795,53 @@ function onlyReadFileLabel(
     : formatReadToolLabel(file.split(/[\\/]/).at(-1) || file, 0, resolve);
 }
 
+/** A command that exits with an error still ran, so only a declined one counts as not happening. */
+function toolGroupStepDidNotHappen(
+  action: "edit" | "command",
+  entry: WorkLogPresentationEntry,
+): boolean {
+  if (entry.toolLifecycleStatus === "declined") return true;
+  if (entry.toolLifecycleStatus !== "failed") return false;
+  // Claude reports a declined call as failed and marks it as never executed.
+  return action === "edit" || entry.structuredPayload?.toolNonExecutionKind !== undefined;
+}
+
+function summarizeToolGroupAction(
+  action: ToolGroupAction,
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  resolve: M,
+): string {
+  if (action !== "edit" && action !== "command") {
+    const fileLabel = onlyReadFileLabel(action, entries, resolve);
+    if (fileLabel !== null) return fileLabel;
+    return toolGroupActionLabel(action, toolGroupActionCount(action, entries), resolve);
+  }
+  const happened = entries.filter((entry) => !toolGroupStepDidNotHappen(action, entry));
+  if (happened.length > 0) {
+    return toolGroupActionLabel(action, toolGroupActionCount(action, happened), resolve);
+  }
+  const count = toolGroupActionCount(action, entries);
+  return action === "edit"
+    ? resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Tried to change ${{ count }} file`,
+            other: part`Tried to change ${{ count }} files`,
+          },
+        )}`,
+      )
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Tried to run ${{ count }} command`,
+            other: part`Tried to run ${{ count }} commands`,
+          },
+        )}`,
+      );
+}
+
 function toolGroupActionLabel(action: ToolGroupAction, count: number, resolve: M): string {
   switch (action) {
     case "link-pr":
@@ -1145,13 +1192,7 @@ export function summarizeToolGroup(
     ...(group.oper8Action
       ? summarizeOper8ToolCalls(group.oper8Action, group.entries.map(oper8ToolSummaryCall), resolve)
       : {
-          label:
-            onlyReadFileLabel(group.action, group.entries, resolve) ??
-            toolGroupActionLabel(
-              group.action,
-              toolGroupActionCount(group.action, group.entries),
-              resolve,
-            ),
+          label: summarizeToolGroupAction(group.action, group.entries, resolve),
           failedCount: group.entries.filter(workEntryDisplayIndicatesToolFailure).length,
         }),
   }));

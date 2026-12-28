@@ -35,6 +35,7 @@ import {
   THREAD_DETAILS_ITEMS,
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
+import { ThreadDetailsBrief } from "../o8Brief/ThreadDetailsBrief";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -231,6 +232,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+          brief:
+            props.isServerThread && visible.brief ? (
+              <ThreadDetailsBrief
+                threadRef={activeThreadRef}
+                usedTokens={props.usage.contextWindow?.usedTokens ?? 0}
+                compact={density !== "full"}
+              />
+            ) : null,
           environment: show.environment ? (
             <BranchToolbar
               {...runContextProps}

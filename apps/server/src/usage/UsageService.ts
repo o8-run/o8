@@ -128,6 +128,10 @@ const scanReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "scan" ? [{ driver, reader: driver.usage }] : [],
 );
 
+const readersByDriver = new Map<string, (typeof transcriptReaders)[number]["reader"]>(
+  transcriptReaders.map(({ driver, reader }) => [driver.driverKind, reader]),
+);
+
 const providerRateModels = new Map(
   BUILT_IN_USAGE_DRIVERS.flatMap(({ usage }) =>
     usage?.rateModel === undefined ? [] : [[usage.provider, usage.rateModel] as const],
@@ -367,30 +371,43 @@ export const make = Effect.gen(function* () {
 
   // Without them usage still adds up, only not how much of it oper8 ran. An imported session ran
   // elsewhere until oper8 resumes it, and then a run attempt names it.
-  const readOper8Sessions = sql<{ readonly sessionId: string }>`
-    SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS "sessionId"
+  const readOper8Sessions = sql<{ readonly sessionId: string; readonly driver: string | null }>`
+    SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS "sessionId", driver
     FROM orchestration_v2_projection_provider_threads
     WHERE json_extract(payload_json, '$.nativeThreadRef.nativeId') IS NOT NULL
       AND COALESCE(thread_id, '') NOT LIKE 'import:%'
       AND COALESCE(thread_id, '') NOT LIKE 'thread:import:%'
     UNION
-    SELECT json_extract(payload_json, '$.nativeConversationHeadRef.nativeId')
+    SELECT json_extract(payload_json, '$.nativeConversationHeadRef.nativeId'), driver
     FROM orchestration_v2_projection_provider_threads
     WHERE json_extract(payload_json, '$.nativeConversationHeadRef.nativeId') IS NOT NULL
       AND COALESCE(thread_id, '') NOT LIKE 'import:%'
       AND COALESCE(thread_id, '') NOT LIKE 'thread:import:%'
     UNION
     -- A thread that moved on to a new session only names the last one. Its attempts keep the rest.
-    SELECT json_extract(payload_json, '$.nativeThreadId')
-    FROM orchestration_v2_projection_run_attempts
-    WHERE json_extract(payload_json, '$.nativeThreadId') IS NOT NULL
+    SELECT json_extract(attempt.payload_json, '$.nativeThreadId'), provider_thread.driver
+    FROM orchestration_v2_projection_run_attempts AS attempt
+    LEFT JOIN orchestration_v2_projection_provider_threads AS provider_thread
+      ON provider_thread.provider_thread_id = attempt.provider_thread_id
+    WHERE json_extract(attempt.payload_json, '$.nativeThreadId') IS NOT NULL
   `.pipe(
     readOnly,
-    Effect.map((rows): ReadonlySet<string> => new Set(rows.map(({ sessionId }) => sessionId))),
+    Effect.map((rows) => {
+      const oper8Sessions = new Set<string>();
+      const oper8ProviderSessions = new Map<UsageProviderKind, Set<string>>();
+      for (const { sessionId, driver } of rows) {
+        oper8Sessions.add(sessionId);
+        const reader = driver === null ? undefined : readersByDriver.get(driver);
+        const recordedId = reader?.sessionIdOf?.(sessionId);
+        if (reader === undefined || recordedId === undefined) continue;
+        const ids = oper8ProviderSessions.get(reader.provider);
+        if (ids === undefined) oper8ProviderSessions.set(reader.provider, new Set([recordedId]));
+        else ids.add(recordedId);
+      }
+      return { oper8Sessions, oper8ProviderSessions };
+    }),
     Effect.catchCause((cause) =>
-      Effect.logWarning("Could not read which sessions oper8 ran", cause).pipe(
-        Effect.as<ReadonlySet<string>>(new Set()),
-      ),
+      Effect.logWarning("Could not read which sessions oper8 ran", cause).pipe(Effect.as({})),
     ),
     Effect.withSpan("UsageService.readOper8Sessions"),
   );
@@ -2276,7 +2293,7 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
-    const oper8Sessions = yield* readOper8Sessions;
+    const oper8SessionOptions = yield* readOper8Sessions;
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -2288,7 +2305,7 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: rateModelResolver,
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
-      oper8Sessions,
+      ...oper8SessionOptions,
     });
 
     let resolvedAny = false;

@@ -1,10 +1,6 @@
 import type { O8Job } from "@oper8/contracts/o8JobLine";
 import { useGT } from "gt-react";
 
-/** The first line of what a job asks, without the marks of a heading. */
-export const jobTitleOf = (task: string) =>
-  (task.trim().split("\n", 1)[0] ?? "").replace(/^#+\s*/, "").trim() || task.trim();
-
 /** Where a job stands, or why it stopped, in one sentence. */
 export function useJobDetail() {
   const gt = useGT();

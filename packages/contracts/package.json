@@ -1,6 +1,6 @@
 {
   "name": "@oper8/contracts",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "files": [
     "dist"
@@ -47,10 +47,12 @@
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",
     "./o8Bots": "./src/o8Bots.ts",
+    "./o8Brief": "./src/o8Brief.ts",
     "./o8Canvas": "./src/o8Canvas.ts",
     "./o8ComputerUse": "./src/o8ComputerUse.ts",
     "./o8DrawTalk": "./src/o8DrawTalk.ts",
     "./o8Extensions": "./src/o8Extensions.ts",
+    "./o8Ask": "./src/o8Ask.ts",
     "./o8JobLine": "./src/o8JobLine.ts",
     "./o8Notes": "./src/o8Notes.ts",
     "./o8ReplyStyle": "./src/o8ReplyStyle.ts",

@@ -1,3 +1,4 @@
+import { plainTitle } from "@oper8/client-runtime/o8-reviews";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import type { O8ScorecardChange } from "@oper8/contracts/o8Scorecard";
 import { useGT } from "gt-react";
@@ -6,7 +7,7 @@ import { useState } from "react";
 
 import { textDirection } from "../../textDirection";
 import type { ReviewOpens } from "../o8/O8ReviewsList";
-import { nameOf, plainTitle } from "../o8/reviewNames";
+import { nameOf } from "../o8/reviewNames";
 import { Button } from "../ui/button";
 import { useScorecardWords } from "./scorecardWords";
 

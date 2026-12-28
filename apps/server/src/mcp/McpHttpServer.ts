@@ -93,7 +93,9 @@ import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import { O8Toolkit } from "./toolkits/o8/tools.ts";
 import * as O8Handlers from "./toolkits/o8/handlers.ts";
+import * as AskMcpTools from "../o8Ask/AskMcpTools.ts";
 import * as BotMcpTools from "../o8Bots/BotMcpTools.ts";
+import * as BriefMcpTools from "../o8Brief/BriefMcpTools.ts";
 import * as CanvasMcpTools from "../o8Canvas/CanvasMcpTools.ts";
 import * as ComputerUseMcpTools from "../o8ComputerUse/ComputerUseMcpTools.ts";
 import * as JobLineMcpTools from "../o8JobLine/JobLineMcpTools.ts";
@@ -1692,7 +1694,12 @@ const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.
 );
 
 const layerO8Toolkit = toolkitRegistration(O8Toolkit, O8Handlers.layer);
+const layerO8AskToolkit = toolkitRegistration(AskMcpTools.O8AskToolkit, AskMcpTools.layerHandlers);
 const layerO8BotToolkit = toolkitRegistration(BotMcpTools.O8BotToolkit, BotMcpTools.layerHandlers);
+const layerO8BriefToolkit = toolkitRegistration(
+  BriefMcpTools.O8BriefToolkit,
+  BriefMcpTools.layerHandlers,
+);
 const layerO8CanvasToolkit = toolkitRegistration(
   CanvasMcpTools.O8CanvasToolkit,
   CanvasMcpTools.layerHandlers,
@@ -2114,6 +2121,8 @@ export const layer = layerMcpTransport(
     // Kept out of layerTools, whose advertised size is measured.
     Layer.mergeAll(
       layerO8Toolkit,
+      layerO8AskToolkit,
+      layerO8BriefToolkit,
       layerO8BotToolkit,
       layerO8CanvasToolkit,
       layerO8ComputerUseToolkit,

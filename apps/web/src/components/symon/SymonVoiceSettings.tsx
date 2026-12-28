@@ -42,6 +42,8 @@ function SymonVoiceSettingsSection() {
     state.liveSignInExpiresAt &&
     new Intl.DateTimeFormat(locale, {
       weekday: "short",
+      month: "short",
+      day: "numeric",
       hour: "numeric",
       minute: "2-digit",
     }).format(new Date(state.liveSignInExpiresAt));

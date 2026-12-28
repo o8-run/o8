@@ -356,21 +356,22 @@ packageExtensionsChecksum: sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=
 pnpmfileChecksum: sha256-RJSgzAduKrcg8vC84+YUHcjYSbHryA+RihMLRTTu9Wc=
 
 patchedDependencies:
+  '@base-ui/react@1.9.0': e830e9a15424f8f82054d6e1a60a297f7a2b855b7d9f9d2637e71327f33a552e
   '@cursor/sdk@1.7.0': 47a9f46b03981430fe70c5ba27df1918bd979e5d93385d4e0f7898c6b46b6b12
   '@effect/platform-node-shared@4.2.2': 95fd646fc352cb31aaf9005e7d3bbd8599d9848ba6ba9cf016908ad1fc797ab8
   '@effect/vitest@4.2.0': ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0
   '@ff-labs/fff-node@0.11.0': afe61c9e584bc8edf2b15cf3b7cab9a40bb662d070e659dd8e237cb54c27a8ae
-  '@legendapp/list@3.9.0': 41333887c9344650deb1e4590f177ceb995ae0949168ae5be45c0d7e9c64e5e1
+  '@legendapp/list@3.9.0': 4bf2bcfdd25c502f37e4f9e1ba782829d6fbd201d1a3ed7cba28e2418bf337f2
   '@microsoft/copilot-sdk@2.0.16': 574004af7bf5ac3f41b5f6fec93d45c670e6415c02dcbbb0e31fb6a80e8288bc
   '@muse-code/sdk@1.4.6': e77dbb28105a39fad317279d9f89343903dcdd4e7048dfc6733338cdb9c234f9
   '@opencode-ai/sdk@1.15.13': 8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4
-  '@pierre/diffs@1.7.0-beta.4': 94ee4cbd4e81c7c8c947b66f2a2fc725713cdaf4c9e52f6cfaec9eb4b429499b
+  '@pierre/diffs@1.7.0-beta.4': 941e43fd0965ca647b21aeaf90f63ade8280ac192fa97073edaec6fa1de77131
   '@pierre/trees@1.0.0': 0c01b47b4b1c43f5e2b22b87bc709cf1c84794ff5739a159c87d7857f1644ce8
   '@vitest/browser@5.1.2': 92f36cbf5b1f90691fa696db358eaaf7be96c34fb051b218348437998005cf36
   app-builder-lib@26.16.1: bd05c1e77e4a17faa36b66031a1ed191d6f2eaecd47b6c2567797d8600186182
   dbus-next@0.10.2: bbb88eda7002256017d967dd934b681ed27e9252f49373198ec9d6982efae6f7
   effect@4.2.2: e1da98d4a21fddb18e560660e7d9cfb450961e1d793f208221c610750111f453
-  electron-updater@6.8.9: 1155dbd933faab74ff909296e2f5c7fcddd1aa1d150c42683260e7502a3e9293
+  electron-updater@6.8.9: 14ea8a7eefb722f97bca9e23f36c09813cabf9e11aba4459b843bf5f7375e8a0
   mdast-util-math@3.0.0: afe6b2c89e1eaddfd3c90cf2723f12c9a17d513e65beff51653781486013251c
   mdast-util-to-hast@13.2.1: 57ea46c73aea3c876ab8d351fe0482ddd081dcb4a0610576e399dbe5eb59d2b1
   micromark-core-commonmark@2.0.3: 994374df12c668885e1550ae4fd1be3c59b67419c196855b63e4dab9d862a1f8
@@ -446,7 +447,7 @@ importers:
         version: 8.2.0
       electron-updater:
         specifier: 6.8.9
-        version: 6.8.9(patch_hash=1155dbd933faab74ff909296e2f5c7fcddd1aa1d150c42683260e7502a3e9293)(supports-color@7.2.0)
+        version: 6.8.9(patch_hash=14ea8a7eefb722f97bca9e23f36c09813cabf9e11aba4459b843bf5f7375e8a0)(supports-color@7.2.0)
       electron-webauthn:
         specifier: 'catalog:'
         version: 1.3.1(typescript@6.0.3)
@@ -738,8 +739,8 @@ importers:
   apps/web:
     dependencies:
       '@base-ui/react':
-        specifier: ^1.9.0
-        version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: 1.9.0
+        version: 1.9.0(patch_hash=e830e9a15424f8f82054d6e1a60a297f7a2b855b7d9f9d2637e71327f33a552e)(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@betteroffice/docx':
         specifier: 0.7.1
         version: 0.7.1(@betteroffice/fonts-cjk@0.6.0)
@@ -787,7 +788,7 @@ importers:
         version: 5.3.0
       '@legendapp/list':
         specifier: 3.9.0
-        version: 3.9.0(patch_hash=41333887c9344650deb1e4590f177ceb995ae0949168ae5be45c0d7e9c64e5e1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 3.9.0(patch_hash=4bf2bcfdd25c502f37e4f9e1ba782829d6fbd201d1a3ed7cba28e2418bf337f2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lisse/core':
         specifier: 0.7.3
         version: 0.7.3
@@ -823,7 +824,7 @@ importers:
         version: 0.0.84
       '@pierre/diffs':
         specifier: 1.7.0-beta.4
-        version: 1.7.0-beta.4(patch_hash=94ee4cbd4e81c7c8c947b66f2a2fc725713cdaf4c9e52f6cfaec9eb4b429499b)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 1.7.0-beta.4(patch_hash=941e43fd0965ca647b21aeaf90f63ade8280ac192fa97073edaec6fa1de77131)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@pierre/trees':
         specifier: 1.0.0
         version: 1.0.0(patch_hash=0c01b47b4b1c43f5e2b22b87bc709cf1c84794ff5739a159c87d7857f1644ce8)(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(shiki@4.6.0)
@@ -1086,7 +1087,7 @@ importers:
         version: link:../source-control-definitions
       '@pierre/diffs':
         specifier: 1.7.0-beta.4
-        version: 1.7.0-beta.4(patch_hash=94ee4cbd4e81c7c8c947b66f2a2fc725713cdaf4c9e52f6cfaec9eb4b429499b)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 1.7.0-beta.4(patch_hash=941e43fd0965ca647b21aeaf90f63ade8280ac192fa97073edaec6fa1de77131)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@tiptap/core':
         specifier: ^3.31.3
         version: 3.31.3(@tiptap/pm@3.31.3)
@@ -9599,7 +9600,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@base-ui/react@1.9.0(patch_hash=e830e9a15424f8f82054d6e1a60a297f7a2b855b7d9f9d2637e71327f33a552e)(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@babel/runtime': 7.29.7
       '@base-ui/utils': 0.5.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -10742,7 +10743,7 @@ snapshots:
   '@koromix/koffi-win32-x64@3.3.8':
     optional: true
 
-  '@legendapp/list@3.9.0(patch_hash=41333887c9344650deb1e4590f177ceb995ae0949168ae5be45c0d7e9c64e5e1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@legendapp/list@3.9.0(patch_hash=4bf2bcfdd25c502f37e4f9e1ba782829d6fbd201d1a3ed7cba28e2418bf337f2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       use-sync-external-store: 1.7.0(react@19.3.0)
@@ -11237,7 +11238,7 @@ snapshots:
       tslib: 2.8.1
       webcrypto-core: 1.9.2
 
-  '@pierre/diffs@1.7.0-beta.4(patch_hash=94ee4cbd4e81c7c8c947b66f2a2fc725713cdaf4c9e52f6cfaec9eb4b429499b)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@pierre/diffs@1.7.0-beta.4(patch_hash=941e43fd0965ca647b21aeaf90f63ade8280ac192fa97073edaec6fa1de77131)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@pierre/highlights': 0.5.1
       '@pierre/patches': 0.0.1
@@ -12907,7 +12908,7 @@ snapshots:
 
   electron-to-chromium@1.5.430: {}
 
-  electron-updater@6.8.9(patch_hash=1155dbd933faab74ff909296e2f5c7fcddd1aa1d150c42683260e7502a3e9293)(supports-color@7.2.0):
+  electron-updater@6.8.9(patch_hash=14ea8a7eefb722f97bca9e23f36c09813cabf9e11aba4459b843bf5f7375e8a0)(supports-color@7.2.0):
     dependencies:
       builder-util-runtime: 9.7.0(supports-color@7.2.0)
       fs-extra: 10.1.0

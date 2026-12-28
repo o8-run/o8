@@ -20,6 +20,7 @@ import {
   type O8ReviewFinding,
   type O8ReviewLoopPendingTurn,
   type O8ReviewLoopReviewInput,
+  type O8ReviewLoopPutAwayInput,
   type O8ReviewLoopSendBackInput,
   type O8ReviewLoopSetProjectInput,
   type O8ReviewLoopState,
@@ -143,6 +144,10 @@ export class ReviewLoopService extends Context.Service<
     readonly sendBack: (
       input: O8ReviewLoopSendBackInput,
     ) => Effect.Effect<O8ReviewLoop, O8ReviewLoopError>;
+    /** Takes a stopped review off the owner's lists on every device, until it runs again. */
+    readonly putAway: (
+      input: O8ReviewLoopPutAwayInput,
+    ) => Effect.Effect<O8ReviewLoop, O8ReviewLoopError>;
     /** Adds an offered rule to the project's rule file through a pull request, or turns it down. */
     readonly answerRule: (
       input: O8ReviewLoopAnswerRuleInput,
@@ -151,6 +156,12 @@ export class ReviewLoopService extends Context.Service<
 >()("oper8/o8ReviewLoop/ReviewLoopService") {}
 
 const refuse = (message: string) => new O8ReviewLoopError({ message });
+
+/** Whether it became someone else's move, or waits for another reason than before. */
+const hasMoved = (before: O8ReviewLoop, after: O8ReviewLoop) =>
+  before.status !== after.status ||
+  before.readyReason !== after.readyReason ||
+  (before.mergesItself === true) !== (after.mergesItself === true);
 
 const isHeadMoved = (cause: unknown) => /The head is now/.test(describe(cause));
 
@@ -205,7 +216,10 @@ const make = Effect.gen(function* () {
       store.modify((state) => {
         const current = state.loops.find((loop) => loop.id === loopId);
         if (current === undefined) return Effect.succeed([undefined, state] as const);
-        const next: O8ReviewLoop = { ...current, updatedAt, ...change(current) };
+        const changed: O8ReviewLoop = { ...current, updatedAt, ...change(current) };
+        const next = hasMoved(current, changed)
+          ? { ...changed, statusSince: updatedAt, putAway: false }
+          : changed;
         return Effect.succeed([
           next,
           { ...state, loops: state.loops.map((loop) => (loop.id === loopId ? next : loop)) },
@@ -1242,7 +1256,7 @@ const make = Effect.gen(function* () {
         if (existing !== undefined) {
           // Merged or closed on the host while the card waited.
           if (
-            existing.status === "awaiting-approval" &&
+            (existing.status === "awaiting-approval" || existing.status === "failed") &&
             (state_ === "merged" || state_ === "closed")
           ) {
             ended.push({ id, reviewerThreadId: existing.reviewerThreadId, status: state_ });
@@ -1319,6 +1333,7 @@ const make = Effect.gen(function* () {
         ...(input.areasOff === undefined ? {} : { areasOff: input.areasOff }),
         ...(input.heldPaths === undefined ? {} : { heldPaths: input.heldPaths }),
         ...(input.pictures === undefined ? {} : { pictures: input.pictures }),
+        ...(input.mergeLock === undefined ? {} : { mergeLock: input.mergeLock }),
       };
       // What waited only because nothing tested it has a test now.
       const freed = (loop: O8ReviewLoop) =>
@@ -1480,6 +1495,18 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const putAway: ReviewLoopService["Service"]["putAway"] = Effect.fn("O8ReviewLoop.putAway")(
+    function* (input) {
+      const loop = yield* requireLoop(input.loopId);
+      if (loop.status !== "failed") {
+        return yield* refuse("Only a stopped review can be put away.");
+      }
+      return (
+        (yield* updateLoop(loop.id, ({ updatedAt }) => ({ putAway: true, updatedAt }))) ?? loop
+      );
+    },
+  );
+
   const start = Effect.gen(function* () {
     // A merge that a restart cut short is checked again when the owner approves, or by the loop.
     const resumed = yield* store.modify((state) => {
@@ -1601,6 +1628,7 @@ const make = Effect.gen(function* () {
       review,
       approve,
       sendBack,
+      putAway,
       answerRule: ruleOffers.answer,
     }),
     start,

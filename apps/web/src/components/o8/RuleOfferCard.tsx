@@ -20,7 +20,7 @@ import { OfferBanner } from "./OfferBanner";
 export function useRuleOffer({ environmentId, threadId }: ScopedThreadRef): O8RuleOffer | null {
   const m = useMessages();
   const mayAnswer = useAtomValue(o8ReviewLoop.answerRule.permissionAtom(environmentId));
-  const live = useEnvironmentQuery(o8ReviewLoop.live({ environmentId, input: {} }), m);
+  const live = useEnvironmentQuery(o8ReviewLoop.live({ environmentId, input: { threadId } }), m);
   const offer = live.data?.ruleOffers?.findLast(
     (candidate) =>
       candidate.threadId === threadId &&

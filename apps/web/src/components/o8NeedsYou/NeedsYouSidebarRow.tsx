@@ -1,11 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { InboxIcon } from "lucide-react";
 
+import { o8NeedsAtom } from "../../state/o8NeedsYou";
 import { cn } from "../../lib/utils";
 import { defineO8WebFeature } from "../../o8/webFeature";
 import { SidebarGroup, useSidebarMobile } from "../ui/sidebar";
-import { useNeeds } from "./useNeeds";
 
 /** The way to everything that waits for the owner, and how much that is. */
 function NeedsYouSidebarRow() {
@@ -13,7 +14,7 @@ function NeedsYouSidebarRow() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOpen = useLocation({ select: ({ pathname }) => /^\/needs-you\/?$/.test(pathname) });
-  const count = useNeeds().length;
+  const count = useAtomValue(o8NeedsAtom).length;
   return (
     <SidebarGroup className="shrink-0">
       <button

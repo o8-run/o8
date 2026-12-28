@@ -120,6 +120,7 @@
     "./github-star-prompt": "./src/githubStarPrompt.ts",
     "./environment": "./src/environment/index.ts",
     "./markdown-images": "./src/markdownImages.ts",
+    "./notebook-images": "./src/notebookImages.ts",
     "./media-reference": "./src/mediaReference.ts",
     "./media-source": "./src/mediaSource.ts",
     "./media-actions": "./src/mediaActions.ts",
@@ -254,6 +255,7 @@
     "./pull-request-project-filter": "./src/pullRequestProjectFilter.ts",
     "./thread-pull-request-compatibility": "./src/threadPullRequestCompatibility.ts",
     "./file-preview": "./src/filePreview.ts",
+    "./signed-number": "./src/signedNumber.ts",
     "./device/frame": "./src/device/frame.ts",
     "./device/phone-viewer": "./src/device/phoneViewer.ts",
     "./device/phone-interaction": "./src/device/phoneInteraction.ts",
@@ -317,12 +319,16 @@
     "./state/o8-skill-offers": "./src/state/o8SkillOffers.ts",
     "./state/o8-bots": "./src/state/o8Bots.ts",
     "./state/o8-canvas": "./src/state/o8Canvas.ts",
+    "./state/o8-ask": "./src/state/o8Ask.ts",
+    "./state/o8-ask-question": "./src/state/o8AskQuestion.ts",
+    "./state/o8-brief": "./src/state/o8Brief.ts",
     "./state/o8-job-line": "./src/state/o8JobLine.ts",
     "./state/o8-needs-you": "./src/state/o8NeedsYou.ts",
     "./state/o8-computer-use": "./src/state/o8ComputerUse.ts",
     "./state/o8-reply-style": "./src/state/o8ReplyStyle.ts",
     "./state/o8-symon": "./src/state/o8Symon.ts",
-    "./state/o8-notes": "./src/state/o8Notes.ts"
+    "./state/o8-notes": "./src/state/o8Notes.ts",
+    "./state/o8-read-aloud": "./src/state/o8ReadAloud.ts"
   },
   "dependencies": {
     "@oper8/contracts": "workspace:*",

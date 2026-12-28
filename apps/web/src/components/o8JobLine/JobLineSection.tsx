@@ -1,3 +1,4 @@
+import { o8JobTitle } from "@oper8/client-runtime/state/o8-job-line";
 import { useAtomValue } from "@effect/atom-react";
 import { currentO8Job, type O8Job } from "@oper8/contracts/o8JobLine";
 import { T, useGT } from "gt-react";
@@ -21,7 +22,7 @@ import {
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { JobDialog } from "./JobDialog";
-import { jobTitleOf, useJobDetail } from "./jobText";
+import { useJobDetail } from "./jobText";
 import { useLineCommands } from "./useLineCommands";
 
 const dotOf = ({ status, doing }: O8Job) =>
@@ -71,7 +72,7 @@ function JobRow(
             <span className={`size-1.5 rounded-full ${dotOf(job)}`} />
           )
         }
-        title={jobTitleOf(job.task)}
+        title={o8JobTitle(job.task)}
         detail={job.status === "stopped" ? gt`Stopped here` : detail}
         onClick={open}
         end={

@@ -1,7 +1,7 @@
 import type { ProviderInstanceConfig } from "@oper8/contracts/providerInstance";
 import type { ServerProvider } from "@oper8/contracts/server";
 import { useMessages } from "gt-react";
-import { ArrowUpCircleIcon } from "lucide-react";
+import { ArrowUpCircleIcon, InfoIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import {
@@ -50,6 +50,8 @@ export function ProviderInstanceRow({
   const plan = version.progress === null ? summary.account : undefined;
   const versionWarning = version.problem !== null || hasCompatibilityWarning;
   const versionNotice = version.problem ?? version.advisory?.title;
+  const VersionIcon =
+    version.problem === null && version.advisory?.checkFailed ? InfoIcon : ArrowUpCircleIcon;
 
   return (
     <button
@@ -86,7 +88,7 @@ export function ProviderInstanceRow({
           ) : null}
           {versionNotice ? (
             <>
-              <ArrowUpCircleIcon
+              <VersionIcon
                 aria-hidden
                 className={cn(
                   "size-3.5 shrink-0 self-center",

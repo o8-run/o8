@@ -513,8 +513,10 @@ export function createReadAloudController(
   ) => Promise<SpeechPlayback>,
   getMessages: () => Promise<M> = async () => mSource,
   /** Words for the reply's formulas when replies render them, so they are not read as TeX. */
-  prepareMath: (markdown: string) => SpeakMath | undefined | Promise<SpeakMath | undefined> = () =>
-    undefined,
+  prepareMath: (
+    markdown: string,
+    settings: ReadAloudSettings,
+  ) => SpeakMath | undefined | Promise<SpeakMath | undefined> = () => undefined,
   platform: {
     /** Called during the original gesture, before math, emoji, or synthesis can suspend. */
     primeAudio?: () => void;
@@ -632,7 +634,7 @@ export function createReadAloudController(
     const request = ++requests;
     if (settings.provider !== "off" && settings.provider !== "system") platform.primeAudio?.();
     // Only replies with formulas or emoji wait for their words, so others start in the same turn.
-    const pendingMath = prepareMath(markdown);
+    const pendingMath = prepareMath(markdown, settings);
     const pendingEmoji = prepareReadAloudEmoji(markdown);
     const words: ReadAloudWords = {
       math: pendingMath instanceof Promise ? await pendingMath.catch(() => undefined) : pendingMath,

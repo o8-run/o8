@@ -1,6 +1,6 @@
 /* oxlint-disable oper8/no-mock-soup-in-tests -- oper8 review loop unit test harness */
 import { ProjectId, ThreadId } from "@oper8/contracts/baseSchemas";
-import type { O8ReviewLoop } from "@oper8/contracts/o8ReviewLoop";
+import type { O8ReviewLoop, O8ReviewLoopFollowInput } from "@oper8/contracts/o8ReviewLoop";
 import type { OrchestrationV2DomainEvent } from "@oper8/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@oper8/contracts/providerInstance";
 import {
@@ -12,6 +12,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -30,6 +31,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as CombinedTest from "./CombinedTest.ts";
+import { followReviews } from "./followReviews.ts";
 import * as ReviewLoop from "./ReviewLoopService.ts";
 import * as ReviewPictures from "./ReviewPictures.ts";
 
@@ -528,6 +530,25 @@ describe("ReviewLoopService", () => {
         yield* service.sendBack({ loopId });
         const stopped = yield* loopWhen(service, (loop) => loop.status === "failed");
         expect(stopped.error).toBe("The reviewer's turn failed.");
+
+        // Put away, it stays away until it runs again; then the wait starts over as well.
+        const away = yield* service.putAway({ loopId });
+        expect(away).toEqual({ ...stopped, putAway: true });
+        yield* TestClock.adjust("1 minute");
+        world.reviews.push(FAILS);
+        yield* service.sendBack({ loopId });
+        const again = yield* loopWhen(
+          service,
+          (loop) => loop.status === "failed" && loop.statusSince !== stopped.statusSince,
+        );
+        expect(again.putAway).toBe(false);
+
+        // Merged by hand, a stopped review ends as soon as the host says so.
+        yield* Queue.offer(events, {
+          ...syncedEvent(AFTER_SWITCH),
+          payload: threadWith(AFTER_SWITCH, 7, projectId, { state: "merged", title: "Add totals" }),
+        } as unknown as OrchestrationV2DomainEvent);
+        yield* loopWhen(service, (loop) => loop.status === "merged");
       }),
     );
   });
@@ -1376,4 +1397,40 @@ describe("ReviewLoopService", () => {
       }),
     );
   });
+
+  it.effect(
+    "sends a client only the reviews it follows, and keeps what ends in front of it",
+    () => {
+      const world = makeWorld({ reviews: [{ verdict: "pass", summary: "Good", findings: [] }] });
+      return run(world, (service, events) =>
+        Effect.gen(function* () {
+          yield* service.setProject({ projectId, enabled: true });
+          yield* Queue.offer(events, syncedEvent(AFTER_SWITCH));
+          const ready = yield* loopWhen(service, (loop) => loop.status === "awaiting-approval");
+          const statuses = (input: O8ReviewLoopFollowInput) =>
+            followReviews(service.subscribe, input).pipe(
+              Stream.map(({ loops }) => loops.map(({ status }) => status)),
+            );
+          const now = (input: O8ReviewLoopFollowInput) =>
+            statuses(input).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+          expect(yield* now({ open: true })).toEqual(["awaiting-approval"]);
+
+          const watching = yield* statuses({ threadId: authorId }).pipe(
+            Stream.takeUntil(([status]) => status === undefined || status === "merged"),
+            Stream.runLast,
+            Effect.forkScoped,
+          );
+          yield* Effect.yieldNow;
+          yield* service.approve({ loopId, headSha: "aaaaaaa1" });
+          yield* loopWhen(service, (loop) => loop.status === "merged");
+          expect(Option.getOrThrow(yield* Fiber.join(watching))).toEqual(["merged"]);
+
+          expect(yield* now({ open: true })).toEqual([]);
+          expect(yield* now({ threadId: authorId })).toEqual([]);
+          expect(yield* now({ threadId: ready.reviewerThreadId! })).toEqual(["merged"]);
+          expect(yield* now({})).toEqual(["merged"]);
+        }).pipe(Effect.scoped),
+      );
+    },
+  );
 });

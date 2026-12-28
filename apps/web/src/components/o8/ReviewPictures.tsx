@@ -1,11 +1,6 @@
-import type { AssetResource } from "@oper8/contracts/assets";
-import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
-import {
-  type O8ReviewLoop,
-  type O8ReviewPicture,
-  type O8ReviewPicturePair,
-  o8ReviewPicturesNow,
-} from "@oper8/contracts/o8ReviewLoop";
+import { describeO8Pictures, type O8PictureSide } from "@oper8/client-runtime/o8-reviews";
+import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
+import type { O8ReviewLoop } from "@oper8/contracts/o8ReviewLoop";
 import { useGT } from "gt-react";
 import { CameraIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -15,33 +10,29 @@ import { useAssetUrls, useAssetUrlState, useShownImageAssetUrlState } from "../.
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 
 interface Taken {
-  readonly picture: O8ReviewPicture;
+  readonly file: O8PictureSide["file"];
   readonly label: string;
   readonly name: string;
 }
 
-const fileOf = (threadId: ThreadId, { path }: O8ReviewPicture): AssetResource => ({
-  _tag: "media-file",
-  threadId,
-  path,
-});
-
-/** The sides of a pair that exist, and what each one is called. */
-function useSides() {
+function useSideLabel() {
   const gt = useGT();
-  return ({ shows, before, after }: O8ReviewPicturePair): ReadonlyArray<Taken> => {
-    const taken = (picture: O8ReviewPicture | null, label: string) =>
-      picture === null ? [] : [{ picture, label, name: `${label}: ${shows}` }];
-    return [
-      ...taken(before, after === null ? gt`Removed` : gt`Before`),
-      ...taken(after, before === null ? gt`New` : gt`After`),
-    ];
+  return (side: O8PictureSide["side"]) => {
+    switch (side) {
+      case "before":
+        return gt`Before`;
+      case "after":
+        return gt`After`;
+      case "removed":
+        return gt`Removed`;
+      case "new":
+        return gt`New`;
+    }
   };
 }
 
 function Shot(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
   readonly taken: Taken;
   /** Width over height, the same for both sides of a pair. */
   readonly shape: number;
@@ -49,7 +40,7 @@ function Shot(props: {
 }) {
   const { environmentId, taken } = props;
   const gt = useGT();
-  const file = fileOf(props.threadId, taken.picture);
+  const { file } = taken;
   const asset = useShownImageAssetUrlState(
     environmentId,
     file,
@@ -87,13 +78,12 @@ function Shot(props: {
 
 function Viewer(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
   readonly taken: ReadonlyArray<Taken>;
   readonly index: number;
   readonly onClose: () => void;
 }) {
   const { environmentId, taken } = props;
-  const files = taken.map(({ picture }) => fileOf(props.threadId, picture));
+  const files = taken.map(({ file }) => file);
   const urls = useAssetUrls(environmentId, files);
   return (
     <ExpandedImageDialog
@@ -130,8 +120,6 @@ function Line(props: { readonly children: ReactNode }) {
   );
 }
 
-const shapeOf = ({ width, height }: O8ReviewPicture) => width / height;
-
 /** What a passed change looks like before and after, as its reviewer saw it. */
 export function ReviewPictures(props: {
   readonly environmentId: EnvironmentId;
@@ -140,44 +128,48 @@ export function ReviewPictures(props: {
 }) {
   const { environmentId, loop } = props;
   const gt = useGT();
-  const sidesOf = useSides();
+  const labelOf = useSideLabel();
   const [viewed, setViewed] = useState<number | null>(null);
   const [all, setAll] = useState(false);
-  const pictures = o8ReviewPicturesNow(loop);
-  const threadId = loop.reviewerThreadId;
-  if (pictures === null || threadId === null) return null;
-  const { pairs, note, endedAt } = pictures;
+  const pictures = describeO8Pictures(loop);
+  if (pictures === null) return null;
   const box = cn("flex flex-col gap-3 text-sm", props.className);
-  if (endedAt === null)
-    return loop.status === "awaiting-approval" ? (
+  if (pictures.state === "taking")
+    return (
       <div className={box}>
         <Line>{gt`Pictures of the change are on their way. You don't have to wait for them.`}</Line>
       </div>
-    ) : null;
-  if (pairs.length === 0)
-    return note === null ? null : (
+    );
+  if (pictures.state === "none")
+    return (
       <div className={box}>
-        <Line>{gt`No pictures: ${{ reason: note }}`}</Line>
+        <Line>{gt`No pictures: ${{ reason: pictures.why }}`}</Line>
       </div>
     );
-  const shown = pairs.map((pair) => ({ pair, sides: sidesOf(pair) }));
+  const { pairs, note } = pictures;
+  const shown = pairs.map((pair) => ({
+    pair,
+    sides: pair.sides.map(({ side, file }): Taken => {
+      const label = labelOf(side);
+      return { file, label, name: `${label}: ${pair.shows}` };
+    }),
+  }));
   const taken = shown.flatMap(({ sides }) => sides);
   const rest = pairs.length - 1;
   return (
     <div className={box}>
       {(all ? shown : shown.slice(0, 1)).map(({ pair, sides }) => (
-        <div key={sides[0]?.picture.path ?? pair.shows}>
+        <div key={sides[0]?.file.path ?? pair.shows}>
           <p className="mb-1.5 leading-5" dir="auto">
             {pair.shows}
           </p>
           <div className="grid grid-cols-2 gap-2">
             {sides.map((side) => (
               <Shot
-                key={side.picture.path}
+                key={side.file.path}
                 environmentId={environmentId}
-                threadId={threadId}
                 taken={side}
-                shape={Math.max(...sides.map(({ picture }) => shapeOf(picture)))}
+                shape={pair.shape}
                 onOpen={() => setViewed(taken.indexOf(side))}
               />
             ))}
@@ -201,7 +193,6 @@ export function ReviewPictures(props: {
       {viewed === null ? null : (
         <Viewer
           environmentId={environmentId}
-          threadId={threadId}
           taken={taken}
           index={viewed}
           onClose={() => setViewed(null)}

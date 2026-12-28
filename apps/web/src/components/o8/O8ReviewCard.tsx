@@ -1,5 +1,11 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
+import {
+  describeO8Review,
+  dismissedO8ReviewsAtom,
+  type EnvironmentO8Review,
+  withO8ReviewDismissed,
+} from "@oper8/client-runtime/o8-reviews";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -15,7 +21,7 @@ import {
 } from "@oper8/contracts/o8ReviewLoop";
 import { useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
-import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -49,34 +55,6 @@ export const reviewDot = ({ status, readyReason, mergesItself }: O8ReviewLoop) =
         : DOT[status];
 
 const shortSha = (sha: string | null) => (sha === null ? "" : sha.slice(0, 7));
-export const dismissKeyOf = (loop: Pick<O8ReviewLoop, "id" | "updatedAt">) =>
-  `${loop.id}:${loop.updatedAt}`;
-
-const dismissedFailedLoops = new Set<string>();
-const dismissedListeners = new Set<() => void>();
-let dismissedSnapshot: ReadonlySet<string> = new Set();
-
-function dismissFailedLoop(loopId: string): void {
-  if (dismissedFailedLoops.has(loopId)) return;
-  dismissedFailedLoops.add(loopId);
-  dismissedSnapshot = new Set(dismissedFailedLoops);
-  for (const listener of dismissedListeners) listener();
-}
-
-function subscribeDismissedLoops(listener: () => void): () => void {
-  dismissedListeners.add(listener);
-  return () => {
-    dismissedListeners.delete(listener);
-  };
-}
-
-export function useDismissedFailedLoops(): ReadonlySet<string> {
-  return useSyncExternalStore(
-    subscribeDismissedLoops,
-    () => dismissedSnapshot,
-    () => dismissedSnapshot,
-  );
-}
 
 /** Opens something in the thread's side panel; the card stays where it is. */
 function PanelLink(props: {
@@ -306,15 +284,15 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
   const confirmMerge = () => {
     const { repository, number } = loop;
     const question = gt`Merge #${{ number }} into ${{ repository }}?`;
-    const tested = loop.test?.headSha === loop.headSha ? loop.test?.outcome : undefined;
+    const { risk } = describeO8Review(loop);
     const warning =
-      loop.readyReason !== "passed"
+      risk === "not-passed"
         ? gt`The review did not pass it. It goes in right away.`
-        : tested === null
+        : risk === "test-runs"
           ? gt`Its test still runs. It goes in right away, without waiting for the test.`
-          : tested === undefined || tested === "passed"
-            ? gt`It goes in right away.`
-            : gt`It did not pass its test. It goes in right away.`;
+          : risk === "test-failed"
+            ? gt`It did not pass its test. It goes in right away.`
+            : gt`It goes in right away.`;
     return requestConfirmDialog(`${question}\n${warning}`);
   };
 
@@ -396,7 +374,9 @@ export function ReviewRounds(props: {
           key: "files",
           node: (
             <PanelLink onOpen={links.openCode}>
-              {gt`+${{ additions: loop.changes.additions }} −${{ deletions: loop.changes.deletions }} · ${{ files: loop.changes.changedFiles }} files`}
+              {loop.changes.changedFiles === 1
+                ? gt`+${{ additions: loop.changes.additions }} −${{ deletions: loop.changes.deletions }} · 1 file`
+                : gt`+${{ additions: loop.changes.additions }} −${{ deletions: loop.changes.deletions }} · ${{ files: loop.changes.changedFiles }} files`}
             </PanelLink>
           ),
         },
@@ -556,14 +536,23 @@ export function threadReviewLinks(threadRef: ScopedThreadRef, loop: O8ReviewLoop
   };
 }
 
-export function DismissReview({ loop }: { readonly loop: O8ReviewLoop }) {
+export function DismissReview({ environmentId, loop }: EnvironmentO8Review) {
   const gt = useGT();
+  const setDismissed = useAtomSet(dismissedO8ReviewsAtom);
+  // A server that cannot keep it still leaves it hidden here.
+  const putAway = useAtomCommand(o8ReviewLoop.putAway, {
+    label: "oper8 review put away",
+    reportFailure: false,
+  });
   return (
     <button
       type="button"
       aria-label={gt`Dismiss review`}
       className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={() => dismissFailedLoop(dismissKeyOf(loop))}
+      onClick={() => {
+        setDismissed((dismissed) => withO8ReviewDismissed(dismissed, loop));
+        void putAway({ environmentId, input: { loopId: loop.id } });
+      }}
     >
       <XIcon aria-hidden className="size-3.5" />
     </button>

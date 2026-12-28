@@ -1,8 +1,12 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as AskService from "../o8Ask/AskService.ts";
+import { o8AskRpcHandlers } from "../o8Ask/rpcHandlers.ts";
 import * as BotService from "../o8Bots/BotService.ts";
 import { o8BotsRpcHandlers } from "../o8Bots/rpcHandlers.ts";
+import * as BriefService from "../o8Brief/BriefService.ts";
+import { o8BriefRpcHandlers } from "../o8Brief/rpcHandlers.ts";
 import * as CanvasService from "../o8Canvas/CanvasService.ts";
 import { o8CanvasRpcHandlers } from "../o8Canvas/rpcHandlers.ts";
 import * as ComputerUseService from "../o8ComputerUse/ComputerUseService.ts";
@@ -24,6 +28,7 @@ export { O8_FEATURE_MIGRATIONS, runRegisteredO8Migrations } from "./featureMigra
 /** Single merged service layer for oper8 server extensions, wired once in `server.ts`. */
 export const O8ExtensionServicesLayer = Layer.mergeAll(
   BotService.layer,
+  BriefService.layer,
   CanvasService.layer,
   ComputerUseService.layer,
   NotesMediaService.layer,
@@ -34,7 +39,9 @@ export const O8ExtensionServicesLayer = Layer.mergeAll(
 
 /** Single RPC handler spread for oper8 server extensions, wired once in `ws.ts`. */
 export const getO8ExtensionRpcHandlers = Effect.gen(function* () {
+  const o8Ask = yield* AskService.AskService;
   const o8Bots = yield* BotService.BotService;
+  const o8Brief = yield* BriefService.BriefService;
   const o8Canvas = yield* CanvasService.CanvasService;
   const o8ComputerUse = yield* ComputerUseService.ComputerUseService;
   const o8JobLine = yield* JobLineService.JobLineService;
@@ -44,7 +51,9 @@ export const getO8ExtensionRpcHandlers = Effect.gen(function* () {
   const o8Scorecard = yield* o8ScorecardRpcHandlers;
   const symon = yield* SymonConversation.SymonConversation;
   return {
+    ...o8AskRpcHandlers(o8Ask),
     ...o8BotsRpcHandlers(o8Bots),
+    ...o8BriefRpcHandlers(o8Brief),
     ...o8CanvasRpcHandlers(o8Canvas),
     ...o8ComputerUseRpcHandlers(o8ComputerUse),
     ...o8JobLineRpcHandlers(o8JobLine),

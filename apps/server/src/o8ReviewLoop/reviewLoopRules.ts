@@ -62,13 +62,16 @@ export const isSameCommit = (left: string, right: string) => {
   return a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
 };
 
+/** Without the field that GitHub names in its answer, as in "(at mergePullRequest)". */
+const plainReason = (reason: string) => reason.replace(/ \(at [a-z][\w.]*\)/gi, "");
+
 /** What an error says to a person. */
 export const describe = (cause: unknown): string => {
   if (typeof cause === "object" && cause !== null) {
     const detail = (cause as { readonly detail?: unknown }).detail;
-    if (typeof detail === "string" && detail.trim() !== "") return detail;
+    if (typeof detail === "string" && detail.trim() !== "") return plainReason(detail);
     const message = (cause as { readonly message?: unknown }).message;
-    if (typeof message === "string" && message.trim() !== "") return message;
+    if (typeof message === "string" && message.trim() !== "") return plainReason(message);
   }
   return String(cause);
 };

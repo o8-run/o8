@@ -14,6 +14,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(O8ReviewLoopState));
 const encodeState = Schema.encodeEffect(Schema.fromJsonString(O8ReviewLoopState));
 
+/** Where the review loop is kept, in the state folder. */
+export const REVIEW_LOOP_FILE = "o8-review-loop.json";
+
 const EMPTY: O8ReviewLoopState = { projects: [], loops: [] };
 
 export interface ReviewLoopStore {
@@ -30,7 +33,7 @@ export const makeReviewLoopStore = Effect.fn("O8ReviewLoopStore.make")(function*
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = path.join(stateDir, "o8-review-loop.json");
+  const file = path.join(stateDir, REVIEW_LOOP_FILE);
 
   const initial = yield* fs.readFileString(file).pipe(
     Effect.flatMap(decodeState),

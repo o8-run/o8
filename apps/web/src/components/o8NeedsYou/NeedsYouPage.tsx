@@ -10,9 +10,11 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { cn } from "../../lib/utils";
 import { useProject } from "../../state/entities";
+import { o8NeedsAtom } from "../../state/o8NeedsYou";
 import { everyO8ReviewAtom } from "../../state/o8ReviewLoop";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { AnimatedHeight } from "../AnimatedHeight";
+import { AskReceipts } from "../o8Ask/AskReceipts";
 import { reviewDot } from "../o8/O8ReviewCard";
 import type { ReviewOpens } from "../o8/O8ReviewsList";
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
@@ -21,7 +23,6 @@ import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { NeedBody } from "./NeedBody";
 import { useNeedText } from "./needText";
-import { useNeeds } from "./useNeeds";
 
 /** An item that opens by itself takes no answer for this long, so none is given unread. */
 const UNREAD_MS = 400;
@@ -118,7 +119,7 @@ function Item(
 export function NeedsYouPage() {
   const gt = useGT();
   const navigate = useNavigate();
-  const needs = useNeeds();
+  const needs = useAtomValue(o8NeedsAtom);
   const { reviews, isPending } = useAtomValue(everyO8ReviewAtom);
   const today = new Date(`${useNowMinute()}:00.000Z`).toDateString();
   const alone = reviews.filter(
@@ -282,6 +283,7 @@ export function NeedsYouPage() {
             <p role="status" className="px-4 text-xs text-muted-foreground">
               {did ?? (count > 1 ? <T>Most urgent first. Arrows move, Enter does it.</T> : null)}
             </p>
+            <AskReceipts onOpenThread={opens.onOpenThread} />
           </div>
         </ScrollArea>
       </div>

@@ -1,6 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@oper8/contracts/environment";
 import type { ThreadHandoffProjectChoice } from "@oper8/contracts/rpc";
+import { projectsWithRepository } from "@oper8/shared/repositoryProjects";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
@@ -36,10 +37,7 @@ export function useHandoffProject(
         ]
       : synced;
   const key = source?.repositoryIdentity?.canonicalKey;
-  const matches =
-    key && !projectChoices
-      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
-      : [];
+  const matches = key && !projectChoices ? projectsWithRepository(synced, key) : [];
   const project =
     candidates.find(
       (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,

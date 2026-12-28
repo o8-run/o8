@@ -7,6 +7,10 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
+/** The first line of what a job asks, without the marks of a heading. */
+export const o8JobTitle = (task: string) =>
+  (task.trim().split("\n", 1)[0] ?? "").replace(/^#+\s*/, "").trim() || task.trim();
+
 /** oper8's lines of jobs: their live state per environment, and the owner's changes to them. */
 export function createO8JobLineAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {
   return {

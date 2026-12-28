@@ -4,6 +4,9 @@ import {
   type EnvironmentO8Review,
   type EnvironmentO8RuleOffer,
   groupO8Reviews,
+  dismissedO8ReviewsAtom,
+  isO8ReviewDismissed,
+  plainTitle,
 } from "@oper8/client-runtime/o8-reviews";
 import type { EnvironmentPullRequestEntry } from "@oper8/client-runtime/pull-request-list-merge";
 import {
@@ -31,15 +34,13 @@ import {
   DismissReview,
   ReviewBody,
   type ReviewLinks,
-  dismissKeyOf,
   reviewDot,
-  useDismissedFailedLoops,
   useReviewActions,
   useReviewStatusLabel,
 } from "./O8ReviewCard";
 import { Group, Row } from "./ReviewRows";
 import { useAnswerRule } from "./RuleOfferCard";
-import { nameOf, plainTitle } from "./reviewNames";
+import { nameOf } from "./reviewNames";
 
 /** More open pull requests than this wait behind a button. */
 const FIRST_SHOWN = 6;
@@ -66,11 +67,13 @@ function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
   const actions = useReviewActions(environmentId, loop);
   const [open, setOpen] = useState(false);
   const waits = loop.status === "awaiting-approval" || loop.status === "failed";
+  const merged = loop.status === "merged";
   const thread = loop.reviewerThreadId ?? loop.authorThreadId;
   const openPullRequest = () =>
     props.onOpenPullRequest({
       environmentId,
-      threadId: thread,
+      // The app holds only the newest finished chats, and a card needs one it holds.
+      threadId: merged ? null : thread,
       projectId: loop.projectId,
       host: loop.host,
       repository: loop.repository,
@@ -96,7 +99,11 @@ function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
         title={plainTitle(loop.title)}
         detail={[`${nameOf(loop.repository)} #${loop.number}`, said].filter(Boolean).join(" · ")}
         {...(waits ? { expanded: open } : {})}
-        onClick={() => (waits ? setOpen(!open) : props.onOpenThread(environmentId, thread))}
+        onClick={() => {
+          if (waits) setOpen(!open);
+          else if (merged) openPullRequest();
+          else props.onOpenThread(environmentId, thread);
+        }}
         end={
           loop.readyReason === "passed" && loop.mergesItself !== true && waits && !open ? (
             <Button
@@ -110,7 +117,9 @@ function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
           ) : (
             <>
               <span className="shrink-0 text-xs text-muted-foreground">{status}</span>
-              {loop.status === "failed" ? <DismissReview loop={loop} /> : null}
+              {loop.status === "failed" ? (
+                <DismissReview environmentId={environmentId} loop={loop} />
+              ) : null}
             </>
           )
         }
@@ -217,7 +226,7 @@ export function O8ReviewsList(props: ReviewOpens) {
   const [showAll, setShowAll] = useState(false);
   const [scorecard, setScorecard] = useState(false);
   const { reviews, rules, isPending } = useAtomValue(everyO8ReviewAtom);
-  const dismissed = useDismissedFailedLoops();
+  const dismissed = useAtomValue(dismissedO8ReviewsAtom);
   const open = usePullRequestList(
     useConnectedEnvironmentIds().map((environmentId) => ({
       environmentId,
@@ -225,7 +234,7 @@ export function O8ReviewsList(props: ReviewOpens) {
     })),
   );
   const { waiting, running, merged, unreviewed } = groupO8Reviews(
-    reviews.filter(({ loop }) => loop.status !== "failed" || !dismissed.has(dismissKeyOf(loop))),
+    reviews.filter(({ loop }) => !isO8ReviewDismissed(dismissed, loop)),
     // Without the reviews, every pull request would look like one nobody has reviewed.
     isPending ? [] : (open.data?.entries ?? []),
   );

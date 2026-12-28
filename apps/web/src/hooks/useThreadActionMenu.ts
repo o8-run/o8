@@ -7,6 +7,7 @@ import {
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 import { scopeProjectRef } from "@oper8/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { openBrief } from "../components/o8Brief/briefDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -154,6 +155,7 @@ export function useThreadActionMenu(input: {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         canTriage: threadTriagePermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
+        canOpenBrief: true,
         canOpenNotes: projectCwd !== null,
         // With Labs off, an open window still offers its way back.
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -238,6 +240,9 @@ export function useThreadActionMenu(input: {
           return;
         case "find":
           onFind?.(threadRef);
+          return;
+        case "brief":
+          openBrief(threadRef);
           return;
         case "notes":
           if (projectCwd) openRepoNotes(threadRef, projectCwd);

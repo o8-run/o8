@@ -27,6 +27,10 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { AskAnswers } from "../o8Ask/AskAnswers";
+import { AskFacts } from "../o8Ask/AskFacts";
+import { useAskWords } from "../o8Ask/askText";
+import { useO8Ask } from "../../state/o8Ask";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -62,6 +66,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
     <ComposerPendingUserInputCard
       key={activePrompt.requestId}
       prompt={activePrompt}
+      waiting={pendingUserInputs.length}
       cwd={cwd}
       threadRef={threadRef}
       disabled={disabled}
@@ -75,8 +80,11 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   );
 });
 
+const UNREAD_MS = 600;
+
 const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard({
   prompt,
+  waiting,
   cwd,
   threadRef,
   disabled,
@@ -88,6 +96,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onDismiss,
 }: {
   prompt: PendingUserInput;
+  waiting: number;
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
   disabled: boolean;
@@ -99,6 +108,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onDismiss: (requestId: RuntimeRequestId) => void;
 }) {
   const gt = useGT();
+  const ask = useO8Ask(prompt.requestId);
+  const askWords = useAskWords();
+  const [shownAt] = useState(() => performance.now());
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
@@ -157,6 +169,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
+    // One ask follows another in the same place, so a second click must not answer it unread.
+    if (ask !== undefined && performance.now() - shownAt < UNREAD_MS) return;
     if (activeQuestion?.multiSelect) {
       onToggleOption(questionId, optionValue);
       return;
@@ -274,7 +288,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             )}
             dir={textDirection(activeQuestion.header)}
           >
-            {activeQuestion.header}
+            {ask === undefined ? activeQuestion.header : askWords.reach(ask.action.reach)}
           </span>
           {isCollapsed ? (
             <>
@@ -283,7 +297,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
                 dir={markdownProseDirection(activeQuestion.question)}
               >
-                {activeQuestion.question}
+                {ask?.action.title ?? activeQuestion.question}
               </span>
             </>
           ) : null}
@@ -293,6 +307,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             <ComposerBanner.Count>
               {questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
+          ) : ask !== undefined && waiting > 1 ? (
+            <ComposerBanner.Count>1/{waiting}</ComposerBanner.Count>
           ) : null}
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
           {prompt.dismissible ? (
@@ -322,22 +338,27 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         <ComposerBanner.Scroll key={activeQuestion.id}>
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
             <div id={questionTextId}>
-              <ChatMarkdown
-                text={activeQuestion.question}
-                cwd={cwd}
-                threadRef={threadRef}
-                lineBreaks
-                className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
-              />
+              {ask === undefined ? (
+                <ChatMarkdown
+                  text={activeQuestion.question}
+                  cwd={cwd}
+                  threadRef={threadRef}
+                  lineBreaks
+                  className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
+                />
+              ) : (
+                <AskFacts action={ask.action} />
+              )}
             </div>
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div
               ref={optionsRef}
+              hidden={ask !== undefined}
               role="group"
               aria-labelledby={questionTextId}
               className="-ms-2 mt-1.5 sm:-ms-1.5"
             >
-              {activeQuestion.options.map((option, index) => {
+              {(ask === undefined ? activeQuestion.options : []).map((option, index) => {
                 const optionValue = option.value ?? option.label;
                 const isOptimisticallySelected =
                   optimisticSingleSelect?.questionId === activeQuestion.id &&
@@ -410,6 +431,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             </div>
           </ComposerBanner.Body>
         </ComposerBanner.Scroll>
+        {ask === undefined ? null : (
+          <AskAnswers
+            options={activeQuestion.options}
+            labelledBy={questionTextId}
+            picked={optimisticSingleSelect?.optionValue ?? progress.selectedOptionValues[0]}
+            disabled={disabled || isResponding}
+            shortcutPrefix={shortcutBadgePrefix}
+            onPick={(value) => handleOptionSelection(activeQuestion.id, value)}
+          />
+        )}
       </CollapsiblePanel>
     </Collapsible>
   );

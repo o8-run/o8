@@ -1,7 +1,15 @@
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@oper8/contracts/baseSchemas";
-import { DEFAULT_READ_ALOUD_SETTINGS } from "@oper8/contracts/readAloud";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EMPTY_SPEECH_SYNTHESIS_CATALOG,
+  type ReadAloudSettings,
+} from "@oper8/contracts/readAloud";
 import { readAloudTapAtShown } from "@oper8/shared/read-aloud";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   appleSystemSpeechRate,
   createReadAloudController,
@@ -12,6 +20,7 @@ import {
   type SpeechPlayback,
   type SpokenWord,
 } from "./readAloud.ts";
+import { createReadAloudSettingsAtoms } from "./state/o8ReadAloud.ts";
 
 function deferred<A>() {
   let resolve: (value: A) => void = () => {};
@@ -846,4 +855,55 @@ it("scales Apple system speech rates above 1x and detects Apple WebKit user agen
   ]) {
     expect(isAppleWebKit(ua)).toBe(false);
   }
+});
+
+it("reads with the computer's own voice until the device chooses, and off stays off", async () => {
+  const imac = EnvironmentId.make("imac");
+  const laptop = EnvironmentId.make("laptop");
+  const kokoro = (state: "installed" | "downloadable") => ({
+    ...EMPTY_SPEECH_SYNTHESIS_CATALOG,
+    models: [
+      { id: "kokoro-82m", name: "Kokoro", voices: ["af_heart"], install: { state, size: 1 } },
+    ],
+  });
+  const preferences = Atom.make<
+    AsyncResult.AsyncResult<{ readonly readAloud?: ReadAloudSettings }>
+  >(AsyncResult.initial());
+  const connection = Atom.family((id: EnvironmentId) => Atom.make(Option.some(id)));
+  const settingsAtom = createReadAloudSettingsAtoms({
+    preferences,
+    computers: Atom.make(
+      new Map([
+        [laptop, null],
+        [imac, null],
+      ]),
+    ),
+    connection,
+    localVoices: async (id) => kokoro(id === imac ? "installed" : "downloadable"),
+  });
+  const registry = AtomRegistry.make();
+  const settings = (id: EnvironmentId | null) => registry.get(settingsAtom(id));
+  const heart = {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "local",
+    environmentId: imac,
+    model: "kokoro-82m",
+    voice: "af_heart",
+    speed: 1.25,
+  };
+
+  for (const id of [imac, laptop, null]) registry.mount(settingsAtom(id));
+  expect(settings(imac)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
+  registry.set(preferences, AsyncResult.success({}));
+  await vi.waitFor(() => expect(settings(imac)).toEqual(heart));
+  expect(settings(laptop)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
+  expect(settings(null)).toEqual(heart);
+
+  registry.set(connection(imac), Option.none());
+  expect(settings(imac)).toEqual(heart);
+
+  registry.set(preferences, AsyncResult.success({ readAloud: DEFAULT_READ_ALOUD_SETTINGS }));
+  expect(settings(imac)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
+  expect(settings(null)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
+  registry.dispose();
 });

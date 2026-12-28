@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { dismissedO8ReviewsAtom, isO8ReviewDismissed } from "@oper8/client-runtime/o8-reviews";
 import {
   currentPullRequestDetail,
   isBaseMergeCommit,
@@ -55,9 +57,7 @@ import {
   DismissReview,
   ReviewAnswer,
   ReviewRounds,
-  dismissKeyOf,
   threadReviewLinks,
-  useDismissedFailedLoops,
   useReviewActions,
 } from "../O8ReviewCard";
 import { BranchDrawing, ConflictFiles, type BranchDrawingState } from "./BranchDrawing";
@@ -503,7 +503,7 @@ function Drawer(props: {
             <span className="relative flex shrink-0 items-center empty:hidden">{shownAction}</span>
             {loop?.status === "failed" ? (
               <span className="relative">
-                <DismissReview loop={loop} />
+                <DismissReview environmentId={environmentId} loop={loop} />
               </span>
             ) : state.kind === "merged" ? (
               <Button
@@ -637,13 +637,16 @@ export function PullRequestDrawers(props: {
 }) {
   const m = useMessages();
   const { threadRef, linkedPullRequest: linked } = props;
-  const dismissedFailures = useDismissedFailedLoops();
+  const dismissedFailures = useAtomValue(dismissedO8ReviewsAtom);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [watchedKey, setWatchedKey] = useState<string | null>(null);
   const reviews = useEnvironmentQuery(
     threadRef === null
       ? null
-      : o8ReviewLoop.live({ environmentId: threadRef.environmentId, input: {} }),
+      : o8ReviewLoop.live({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        }),
     m,
   );
 
@@ -664,7 +667,7 @@ export function PullRequestDrawers(props: {
       (loop.authorThreadId === threadRef.threadId ||
         loop.reviewerThreadId === threadRef.threadId) &&
       loop.status !== "closed" &&
-      !(loop.status === "failed" && dismissedFailures.has(dismissKeyOf(loop))),
+      !isO8ReviewDismissed(dismissedFailures, loop),
   );
   // Until the loops are read, a linked pull request might still turn out to have one.
   const showsLinked =

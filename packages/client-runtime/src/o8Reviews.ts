@@ -1,5 +1,15 @@
+import type { AssetResource } from "@oper8/contracts/assets";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
-import type { O8ReviewLoop, O8RuleOffer } from "@oper8/contracts/o8ReviewLoop";
+import {
+  type O8ReviewLoop,
+  type O8ReviewPicture,
+  type O8ReviewRepair,
+  type O8ReviewTest,
+  type O8RuleOffer,
+  o8ReviewPicturesNow,
+  o8ReviewTestRuns,
+} from "@oper8/contracts/o8ReviewLoop";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentPullRequestEntry } from "./pullRequestListMerge.ts";
 
@@ -53,5 +63,149 @@ export function groupO8Reviews(
     unreviewed: open
       .filter((entry) => entry.state === "open" && !reviewed.has(keyOf(entry)))
       .sort((left, right) => entryRank(left) - entryRank(right)),
+  };
+}
+
+/** Without the "fix(area):" that commit titles start with, which leaves no room for the rest. */
+export const plainTitle = (title: string) => {
+  const plain = title.replace(/^[a-z]+(\([^)]*\))?!?:\s+/, "");
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+};
+
+/** Put away on this client: hides at once, and still works on a server that cannot keep it. */
+export const dismissedO8ReviewsAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("o8-dismissed-reviews"),
+);
+
+const dismissKeyOf = ({ id, updatedAt }: O8ReviewLoop) => `${id}:${updatedAt}`;
+
+export const withO8ReviewDismissed = (dismissed: ReadonlySet<string>, loop: O8ReviewLoop) =>
+  new Set(dismissed).add(dismissKeyOf(loop));
+
+export const isO8ReviewDismissed = (dismissed: ReadonlySet<string>, loop: O8ReviewLoop) =>
+  loop.status === "failed" && (loop.putAway === true || dismissed.has(dismissKeyOf(loop)));
+
+/** One thing to know before deciding about a review. "small" is what a pass leaves open. */
+export type O8ReviewFact = { readonly tone: "good" | "waits" | "bad" | "small" } & (
+  | { readonly says: "test"; readonly outcome: O8ReviewTest["outcome"] }
+  | { readonly says: "found"; readonly found: number; readonly fixed: number }
+  | { readonly says: "open"; readonly id: string; readonly title: string }
+  | { readonly says: "more-open"; readonly count: number }
+  | { readonly says: "asked"; readonly met: "partly" | "no"; readonly note: string }
+  | {
+      readonly says: "repair";
+      readonly kind: O8ReviewRepair["kind"];
+      readonly how: string | null;
+    }
+  | { readonly says: "reason"; readonly text: string; readonly details: string }
+);
+
+const OPEN_FINDINGS_SHOWN = 3;
+
+/** What the owner decides about, with the facts in the order to read them. */
+export function describeO8Review(loop: O8ReviewLoop) {
+  const waiting = loop.status === "awaiting-approval";
+  const passed = waiting && loop.readyReason === "passed";
+  const test = loop.test?.headSha === loop.headSha ? loop.test : undefined;
+  const testFailed = test !== undefined && test.outcome !== null && test.outcome !== "passed";
+  const [reason = "", ...details] = (loop.error ?? "").split("\n");
+  // The loop's own reason for a wait may be the test already.
+  const reasonIsTest = /^Its test|^It conflicts/.test(reason);
+  const last = loop.rounds.at(-1);
+  const found = loop.rounds.reduce((sum, { findings }) => sum + findings.length, 0);
+  const fixed = loop.rounds
+    .flatMap(({ fixes }) => fixes)
+    .filter(({ outcome }) => outcome === "fixed").length;
+  const open = (last?.findings ?? []).filter(
+    ({ id }) => last?.fixes.find(({ findingId }) => findingId === id)?.outcome !== "fixed",
+  );
+  const asked = last?.asked;
+  const repair = loop.repairs?.findLast(({ headSha }) => headSha === loop.headSha);
+
+  const facts: Array<O8ReviewFact> = [];
+  if (test !== undefined && !(testFailed && reasonIsTest)) {
+    facts.push({
+      tone: test.outcome === null ? "waits" : testFailed ? "bad" : "good",
+      says: "test",
+      outcome: test.outcome,
+    });
+  }
+  if (last?.verdict != null && open.length === 0) {
+    facts.push({ tone: "good", says: "found", found, fixed: Math.min(found, fixed) });
+  }
+  // A review passes with small things left, and the owner decides whether those matter.
+  const tone = passed ? "small" : "bad";
+  for (const { id, title } of open.slice(0, OPEN_FINDINGS_SHOWN)) {
+    facts.push({ tone, says: "open", id, title });
+  }
+  if (open.length > OPEN_FINDINGS_SHOWN) {
+    facts.push({ tone, says: "more-open", count: open.length - OPEN_FINDINGS_SHOWN });
+  }
+  if (asked !== undefined && asked.met !== "yes") {
+    facts.push({ tone: "bad", says: "asked", met: asked.met, note: asked.note.trim() });
+  }
+  if (repair?.pushed === false && loop.error === null) {
+    facts.push({ tone: "bad", says: "repair", kind: repair.kind, how: repair.how });
+  }
+  if (loop.error !== null) {
+    facts.push({
+      tone: loop.status === "failed" ? "bad" : "waits",
+      says: "reason",
+      text: reason,
+      details: details.join(" "),
+    });
+  }
+  return {
+    waiting,
+    /** What a merge now would do in spite of. Null is a clean pass. */
+    risk: !passed
+      ? ("not-passed" as const)
+      : testFailed
+        ? ("test-failed" as const)
+        : o8ReviewTestRuns(loop)
+          ? ("test-runs" as const)
+          : null,
+    summary: last?.summary.trim() ?? "",
+    facts,
+    /** The chat to read about it in. */
+    chat: loop.reviewOnly === true ? loop.reviewerThreadId : loop.authorThreadId,
+  };
+}
+
+/** One picture of a pair. "removed" and "new" have no other side. */
+export interface O8PictureSide {
+  readonly side: "before" | "after" | "removed" | "new";
+  readonly file: Extract<AssetResource, { readonly _tag: "media-file" }>;
+}
+
+const shapeOf = ({ width, height }: O8ReviewPicture) => width / height;
+
+/** What a passed change looks like before and after. Null when there is nothing to say about it. */
+export function describeO8Pictures(loop: O8ReviewLoop) {
+  const pictures = o8ReviewPicturesNow(loop);
+  const threadId = loop.reviewerThreadId;
+  if (pictures === null || threadId === null) return null;
+  const { pairs, note, endedAt } = pictures;
+  if (endedAt === null) {
+    return loop.status === "awaiting-approval" ? { state: "taking" as const } : null;
+  }
+  if (pairs.length === 0) return note === null ? null : { state: "none" as const, why: note };
+  const sideOf = (picture: O8ReviewPicture | null, side: O8PictureSide["side"]) =>
+    picture === null
+      ? []
+      : [{ side, file: { _tag: "media-file" as const, threadId, path: picture.path } }];
+  return {
+    state: "taken" as const,
+    note,
+    pairs: pairs.map(({ shows, before, after }) => ({
+      shows,
+      /** Width over height, the same for both sides so that they line up. */
+      shape: Math.max(...[before, after].flatMap((side) => (side === null ? [] : shapeOf(side)))),
+      sides: [
+        ...sideOf(before, after === null ? "removed" : "before"),
+        ...sideOf(after, before === null ? "new" : "after"),
+      ] satisfies ReadonlyArray<O8PictureSide>,
+    })),
   };
 }

@@ -1,5 +1,10 @@
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
-import type { O8Need, O8NeedOf } from "@oper8/client-runtime/state/o8-needs-you";
+import { describeO8Review, type O8ReviewFact } from "@oper8/client-runtime/o8-reviews";
+import {
+  type O8Need,
+  type O8NeedOf,
+  o8QuestionTitle,
+} from "@oper8/client-runtime/state/o8-needs-you";
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
@@ -20,12 +25,12 @@ import {
 } from "@oper8/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@oper8/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
-import { o8ReviewTestRuns } from "@oper8/contracts/o8ReviewLoop";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, ClockIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useO8Ask } from "../../state/o8Ask";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -33,6 +38,8 @@ import ChatMarkdown from "../ChatMarkdown";
 import { ApprovalText } from "../chat/ApprovalText";
 import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "../chat/PushHooksApprovalDetails";
+import { AskFacts } from "../o8Ask/AskFacts";
+import { useAskWords } from "../o8Ask/askText";
 import { DismissReview, useReviewActions, useReviewerName } from "../o8/O8ReviewCard";
 import type { ReviewOpens } from "../o8/O8ReviewsList";
 import { ReviewPictures } from "../o8/ReviewPictures";
@@ -42,7 +49,6 @@ import { useInlineActionConfirm } from "../pullRequest/useInlineActionConfirm";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { questionTitle } from "./needText";
 
 export interface NeedBodyProps<Kind extends O8Need["kind"]> extends ReviewOpens {
   readonly need: O8NeedOf<Kind>;
@@ -65,7 +71,10 @@ function Leads(props: { readonly onClick: () => void; readonly children: ReactNo
   );
 }
 
-const FACT = {
+const FACT: Record<
+  O8ReviewFact["tone"],
+  { readonly Icon: typeof CheckIcon; readonly look: string }
+> = {
   good: { Icon: CheckIcon, look: "text-success-foreground" },
   waits: { Icon: ClockIcon, look: "text-warning-foreground" },
   bad: { Icon: CircleAlertIcon, look: "text-destructive-foreground" },
@@ -103,7 +112,67 @@ function useWorked() {
   };
 }
 
-const OPEN_FINDINGS_SHOWN = 3;
+/** A fact about a review in words. */
+function useFactWords(reviewer: string) {
+  const gt = useGT();
+  return (fact: O8ReviewFact): string => {
+    switch (fact.says) {
+      case "test":
+        switch (fact.outcome) {
+          case null:
+            return gt`Its test is still running`;
+          case "passed":
+            return gt`Its test passed on the newest version`;
+          case "conflict":
+            return gt`It conflicts with the newest version of the project`;
+          case "timed-out":
+            return gt`Its test did not finish in time`;
+          case "could-not-run":
+            return gt`Its test could not run here`;
+          default:
+            return gt`It did not pass its test`;
+        }
+      case "found": {
+        const { found, fixed } = fact;
+        return found === 0
+          ? gt`${{ reviewer }} found nothing to fix`
+          : fixed === found
+            ? gt`${plural(
+                { count: found },
+                {
+                  one: part`${{ reviewer }} found ${{ count: found }} problem, and it is fixed`,
+                  other: part`${{ reviewer }} found ${{ count: found }} problems, all fixed`,
+                },
+              )}`
+            : gt`${plural(
+                { count: found },
+                {
+                  one: part`${{ reviewer }} found ${{ count: found }} problem, ${{ fixed }} fixed`,
+                  other: part`${{ reviewer }} found ${{ count: found }} problems, ${{ fixed }} fixed`,
+                },
+              )}`;
+      }
+      case "open":
+        return fact.title;
+      case "more-open":
+        return gt`and ${{ count: fact.count }} more`;
+      case "asked": {
+        const met =
+          fact.met === "partly" ? gt`Does part of what you asked` : gt`Does not do what you asked`;
+        return fact.note === "" ? met : `${met}: ${fact.note}`;
+      }
+      case "repair": {
+        const failed =
+          fact.kind === "conflict"
+            ? gt`Its author could not settle a conflict`
+            : gt`Its author could not fix a failed check`;
+        return fact.how === null ? failed : `${failed}: ${fact.how}`;
+      }
+      case "reason":
+        return fact.text;
+    }
+  };
+}
 
 function ReviewNeed(props: NeedBodyProps<"review">) {
   const { need, onDone } = props;
@@ -114,28 +183,9 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
   const confirm = useInlineActionConfirm(need.key);
   const { note, setNote } = actions;
 
-  const waiting = loop.status === "awaiting-approval";
-  const passed = waiting && loop.readyReason === "passed";
-  const test = loop.test?.headSha === loop.headSha ? loop.test : undefined;
-  const testFailed = test !== undefined && test.outcome !== null && test.outcome !== "passed";
-  const [reason, ...details] = (loop.error ?? "").split("\n");
-  // The loop's own reason for a wait may be the test already.
-  const errorSaysIt = /^Its test|^It conflicts/.test(reason ?? "");
-  // Anything less than a clean pass spells out its risk in a dialog first.
-  const clean = passed && !testFailed && !o8ReviewTestRuns(loop);
-  const last = loop.rounds.at(-1);
-  const found = loop.rounds.reduce((sum, { findings }) => sum + findings.length, 0);
-  const fixed = loop.rounds
-    .flatMap(({ fixes }) => fixes)
-    .filter(({ outcome }) => outcome === "fixed").length;
-  const open = (last?.findings ?? []).filter(
-    ({ id }) => last?.fixes.find(({ findingId }) => findingId === id)?.outcome !== "fixed",
-  );
-  // A review passes with small things left, and the owner decides whether those matter.
-  const openIs = passed ? "small" : "bad";
-  const { asked } = last ?? {};
-  const repair = loop.repairs?.findLast(({ headSha }) => headSha === loop.headSha);
-  const chat = loop.reviewOnly === true ? loop.reviewerThreadId : loop.authorThreadId;
+  const factWords = useFactWords(reviewer);
+  const { waiting, risk, summary, facts, chat } = describeO8Review(loop);
+  const clean = risk === null;
 
   const merged = async (options?: { readonly confirmed: boolean }) => {
     const status = await actions.approve(options);
@@ -156,84 +206,22 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
 
   return (
     <>
-      {last === undefined || last.summary.trim() === "" ? null : (
+      {summary === "" ? null : (
         <p className="text-sm leading-5 text-muted-foreground" dir="auto">
-          {last.summary}
+          {summary}
         </p>
       )}
       <ul className="flex flex-col gap-1.5">
-        {test === undefined ? null : test.outcome === null ? (
-          <Fact is="waits">{gt`Its test is still running`}</Fact>
-        ) : testFailed ? (
-          errorSaysIt ? null : (
-            <Fact is="bad">
-              {test.outcome === "conflict"
-                ? gt`It conflicts with the newest version of the project`
-                : test.outcome === "timed-out"
-                  ? gt`Its test did not finish in time`
-                  : test.outcome === "could-not-run"
-                    ? gt`Its test could not run here`
-                    : gt`It did not pass its test`}
-            </Fact>
-          )
-        ) : (
-          <Fact is="good">{gt`Its test passed on the newest version`}</Fact>
-        )}
-        {last?.verdict == null || open.length > 0 ? null : (
-          <Fact is="good">
-            {found === 0
-              ? gt`${{ reviewer }} found nothing to fix`
-              : fixed >= found
-                ? gt`${plural(
-                    { count: found },
-                    {
-                      one: part`${{ reviewer }} found ${{ count: found }} problem, and it is fixed`,
-                      other: part`${{ reviewer }} found ${{ count: found }} problems, all fixed`,
-                    },
-                  )}`
-                : gt`${plural(
-                    { count: found },
-                    {
-                      one: part`${{ reviewer }} found ${{ count: found }} problem, ${{ fixed }} fixed`,
-                      other: part`${{ reviewer }} found ${{ count: found }} problems, ${{ fixed }} fixed`,
-                    },
-                  )}`}
-          </Fact>
-        )}
-        {open.slice(0, OPEN_FINDINGS_SHOWN).map((finding) => (
-          <Fact key={finding.id} is={openIs}>
-            {finding.title}
-          </Fact>
-        ))}
-        {open.length <= OPEN_FINDINGS_SHOWN ? null : (
-          <Fact is={openIs}>{gt`and ${{ count: open.length - OPEN_FINDINGS_SHOWN }} more`}</Fact>
-        )}
-        {asked === undefined || asked.met === "yes" ? null : (
-          <Fact is="bad">
-            {asked.met === "partly"
-              ? gt`Does part of what you asked`
-              : gt`Does not do what you asked`}
-            {asked.note.trim() === "" ? null : `: ${asked.note}`}
-          </Fact>
-        )}
-        {repair?.pushed !== false || loop.error !== null ? null : (
-          <Fact is="bad">
-            {repair.kind === "conflict"
-              ? gt`Its author could not settle a conflict`
-              : gt`Its author could not fix a failed check`}
-            {repair.how === null ? null : `: ${repair.how}`}
-          </Fact>
-        )}
-        {loop.error === null ? null : (
-          <Fact is={loop.status === "failed" ? "bad" : "waits"}>
-            {reason}
-            {details.length === 0 ? null : (
+        {facts.map((fact) => (
+          <Fact key={fact.says === "open" ? fact.id : fact.says} is={fact.tone}>
+            {factWords(fact)}
+            {fact.says !== "reason" || fact.details === "" ? null : (
               <span className="mt-0.5 line-clamp-3 text-xs leading-4 text-muted-foreground">
-                {details.join(" ")}
+                {fact.details}
               </span>
             )}
           </Fact>
-        )}
+        ))}
       </ul>
       <ReviewPictures environmentId={environmentId} loop={loop} />
       {note === null ? null : (
@@ -278,7 +266,9 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
             {gt`Merge anyway`}
           </Button>
         ) : null}
-        {loop.status === "failed" ? <DismissReview loop={loop} /> : null}
+        {loop.status === "failed" ? (
+          <DismissReview environmentId={environmentId} loop={loop} />
+        ) : null}
         <div className="ml-auto flex">
           <Leads
             onClick={() =>
@@ -391,6 +381,7 @@ function ApprovalNeed(props: NeedBodyProps<"approval">) {
 
 function Question(props: {
   readonly question: ThreadUserInputQuestion;
+  readonly requestId: string;
   readonly titled: boolean;
   readonly draft: PendingUserInputDraftAnswer | undefined;
   readonly disabled: boolean;
@@ -400,9 +391,13 @@ function Question(props: {
 }) {
   const { question, draft } = props;
   const gt = useGT();
+  const ask = useO8Ask(props.requestId);
+  const askWords = useAskWords();
   return (
-    <div className="flex flex-col gap-2">
-      {props.titled ? null : (
+    <div className={cn("flex flex-col", ask === undefined ? "gap-2" : "gap-3")}>
+      {ask !== undefined ? (
+        <AskFacts action={ask.action} titled />
+      ) : props.titled ? null : (
         <ChatMarkdown text={question.question} cwd={undefined} lineBreaks className="text-sm" />
       )}
       {question.options.length === 0 ? null : (
@@ -410,6 +405,8 @@ function Question(props: {
           {question.options.map((option) => {
             const value = option.value ?? option.label;
             const picked = isPendingUserInputOptionSelected(question, draft, value);
+            const help =
+              (ask === undefined ? null : askWords.answerHelp(option.label)) ?? option.description;
             return (
               <button
                 key={value}
@@ -423,11 +420,11 @@ function Question(props: {
                 onClick={() => props.onPick(value)}
               >
                 <span className="text-sm" dir="auto">
-                  {option.label}
+                  {ask === undefined ? option.label : askWords.answer(option.label)}
                 </span>
-                {option.description === option.label ? null : (
+                {help === option.label ? null : (
                   <span className="text-xs leading-4 text-muted-foreground" dir="auto">
-                    {option.description}
+                    {help}
                   </span>
                 )}
                 {option.preview === undefined ? null : (
@@ -495,7 +492,8 @@ function QuestionNeed(props: NeedBodyProps<"question">) {
         <Question
           key={question.id}
           question={question}
-          titled={questionTitle(request) !== null}
+          requestId={request.requestId}
+          titled={o8QuestionTitle(request) !== null}
           draft={drafts[question.id]}
           disabled={disabled}
           writing={writing && question.allowCustomAnswer !== false}

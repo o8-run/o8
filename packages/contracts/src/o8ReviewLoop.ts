@@ -265,6 +265,10 @@ export const O8ReviewLoop = Schema.Struct({
   mergedSha: Schema.NullOr(TrimmedNonEmptyString),
   /** The loop merges this one without the owner, or on a merged loop, did. */
   mergesItself: Schema.optional(Schema.Boolean),
+  /** The owner put this stopped review away. Starting it again brings it back. */
+  putAway: Schema.optional(Schema.Boolean),
+  /** Since when it is the owner's move, or the loop's. `updatedAt` moves with every small step. */
+  statusSince: Schema.optional(IsoDateTime),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -311,6 +315,8 @@ export const O8ReviewProjectSettings = Schema.Struct({
   heldPaths: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /** Pictures of what a passed change makes look different. On unless the owner turned it off. */
   pictures: Schema.optional(Schema.Boolean),
+  /** Agents neither merge nor push to the main branch themselves: the loop or the owner does. */
+  mergeLock: Schema.optional(Schema.Boolean),
 });
 export type O8ReviewProjectSettings = typeof O8ReviewProjectSettings.Type;
 
@@ -345,6 +351,15 @@ export class O8ReviewLoopError extends Schema.TaggedError<O8ReviewLoopError>()(
   { message: Schema.String },
 ) {}
 
+/** Which reviews a client follows. Without either, all of them: every one that ever ended too. */
+export const O8ReviewLoopFollowInput = Schema.Struct({
+  /** Only those that have not merged or closed. */
+  open: Schema.optional(Schema.Boolean),
+  /** Only a chat's own: what it reviews, and what it wrote that had not ended when this began. */
+  threadId: Schema.optional(ThreadId),
+});
+export type O8ReviewLoopFollowInput = typeof O8ReviewLoopFollowInput.Type;
+
 export const O8ReviewLoopSetProjectInput = Schema.Struct({
   projectId: ProjectId,
   enabled: Schema.optional(Schema.Boolean),
@@ -362,6 +377,7 @@ export const O8ReviewLoopSetProjectInput = Schema.Struct({
     ),
   ),
   pictures: Schema.optional(Schema.Boolean),
+  mergeLock: Schema.optional(Schema.Boolean),
 });
 export type O8ReviewLoopSetProjectInput = typeof O8ReviewLoopSetProjectInput.Type;
 
@@ -386,6 +402,9 @@ export const O8ReviewLoopSendBackInput = Schema.Struct({
 });
 export type O8ReviewLoopSendBackInput = typeof O8ReviewLoopSendBackInput.Type;
 
+export const O8ReviewLoopPutAwayInput = Schema.Struct({ loopId: TrimmedNonEmptyString });
+export type O8ReviewLoopPutAwayInput = typeof O8ReviewLoopPutAwayInput.Type;
+
 export const O8ReviewLoopAnswerRuleInput = Schema.Struct({
   offerId: TrimmedNonEmptyString,
   /** True opens a pull request with the line; false keeps the offer away for a month. */
@@ -399,6 +418,7 @@ export const O8_REVIEW_LOOP_WS_METHODS = {
   review: "o8ReviewLoop.review",
   approve: "o8ReviewLoop.approve",
   sendBack: "o8ReviewLoop.sendBack",
+  putAway: "o8ReviewLoop.putAway",
   answerRule: "o8ReviewLoop.answerRule",
 } as const;
 
@@ -406,7 +426,7 @@ const RpcError = Schema.Union([O8ReviewLoopError, EnvironmentAuthorizationError]
 
 export const O8ReviewLoopRpcs = [
   Rpc.make(O8_REVIEW_LOOP_WS_METHODS.subscribe, {
-    payload: Schema.Struct({}),
+    payload: O8ReviewLoopFollowInput,
     success: O8ReviewLoopState,
     error: RpcError,
     stream: true,
@@ -431,6 +451,11 @@ export const O8ReviewLoopRpcs = [
     success: O8ReviewLoop,
     error: RpcError,
   }),
+  Rpc.make(O8_REVIEW_LOOP_WS_METHODS.putAway, {
+    payload: O8ReviewLoopPutAwayInput,
+    success: O8ReviewLoop,
+    error: RpcError,
+  }),
   /** Starts the answer and returns; the offer's status says how it went. */
   Rpc.make(O8_REVIEW_LOOP_WS_METHODS.answerRule, {
     payload: O8ReviewLoopAnswerRuleInput,
@@ -445,6 +470,7 @@ export const O8_REVIEW_LOOP_CLIENT_GUARDED_RPC_SCOPES = {
   // Approving merges the pull request.
   [O8_REVIEW_LOOP_WS_METHODS.approve]: AuthSourceControlWriteScope,
   [O8_REVIEW_LOOP_WS_METHODS.sendBack]: AuthOrchestrationOperateScope,
+  [O8_REVIEW_LOOP_WS_METHODS.putAway]: AuthOrchestrationOperateScope,
   // A yes pushes a branch and opens a pull request.
   [O8_REVIEW_LOOP_WS_METHODS.answerRule]: AuthSourceControlWriteScope,
 } as const;

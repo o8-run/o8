@@ -12,7 +12,36 @@ The user keeps rough notes for each repository in \`o8.md\` at the root of the p
 - Read \`o8.md\` before you start work in a repository, when it exists. It says what the user wants and what is bothering them; a note is context, not an order to act on it now.
 - When your work answers or acts on a note, reply inline: add a blockquote line directly under that note, \`> **<your model name>, <YYYY-MM-DD>:** <what you did or what you need>\`, in one or two sentences. Reply only under notes your task touched.
 - Never delete, reorder or reword the user's notes, and leave other replies as they are. Edit the file in the main checkout only.`;
-const o8NotesSections = (): ReadonlyArray<string> => [O8_NOTES_SECTION];
+
+/** oper8's Ask. The card is the only place where a yes names what it covers. */
+const O8_ASK_SECTION = `## Asking for a yes
+
+Before you do something other people can see, or that can't be taken back, call \`o8_ask\`: install or restart an app, push to a shared branch such as main, merge, release, deploy, post, send, invite, spend money, delete something you didn't make.
+
+- One entry per action. A yes covers that entry, one time. A yes to a plan is not a yes to such a step in it.
+- When the user's request already tells you to do exactly that action, or they gave you standing permission for that kind of action, do it without a card.
+- Pushing your own work branch, or opening its pull request in the user's own repository, needs no card.
+- Say who sees it, whether it can be undone, and what you did not check. What people may have read or received can't be undone: a message, a post, an email, an invitation, a public release.
+- \`allowed\` in the result: the user lets this go ahead without a card. Do it now. \`waiting\`: do nothing on it before the answer, which arrives as a message; "Not now" means leave it.
+- Don't end a reply with "say yes and I'll do it" when a card fits.
+- Right after you acted, call \`o8_ask_report\`. Asked to undo something: undo it, then report it as undone.`;
+
+/** oper8's Brief. A page nobody asked for is noise, so it starts with work that lasts. */
+const O8_BRIEF_SECTION = `## The brief
+
+Work that takes more than a couple of replies gets a brief: one page, written with \`o8_brief\`, that the user reads instead of the chat and that a fresh chat carries on from.
+
+- Write it once the goal is clear. Never for a quick question or a one-step job.
+- Update it before you reply when the goal, what is left, or a rule changed. Otherwise leave it.
+- \`rules\` is what the user decided that holds for all of this work, in their words. Put a decision there when they make it.
+- \`now\` and \`proof\` hold only what you checked.
+- The user wants to start fresh or carry on in a new chat: bring the page up to date, then \`o8_brief_carry_on\`.`;
+
+const o8Sections = (): ReadonlyArray<string> => [
+  O8_ASK_SECTION,
+  O8_BRIEF_SECTION,
+  O8_NOTES_SECTION,
+];
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle oper8, so
 // only Codex carries this line.
@@ -50,11 +79,12 @@ Ordinary coding tasks need no oper8 tools.
 - Fix small findings yourself. Asked for fewer delegates or none: \`task_cancel\` the extras, no replacements.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you replace or no longer need with \`task_cancel\`, never \`oper8_thread_interrupt\` on a \`childThreadId\`.
 - Subagent or child: do the work yourself. No subagents unless your task says to.`,
-  `- \`oper8_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
-- Given a thread id, \`oper8_thread_read\` it before you answer about it. To look back past a compaction, \`oper8_thread_read\` this thread (id: \`oper8_thread_list\`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: \`oper8_thread_organize\`.
+  `- \`oper8_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for one. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\` (without it: project root). Base: as asked; dependent or unpublished work: its local branch; else the default branch as \`remote/branch\` with \`startFromOrigin:true\`, or the local one with no remote. No setup in its prompt.
+- "Create a new worktree and do X there" moves this thread: \`oper8_worktree_handoff\`, not \`git worktree add\` (only if already in one or for an extra checkout).
+- Given a thread id, \`oper8_thread_read\` it before you answer about it. To look back past a compaction, \`oper8_thread_read\` this thread (id: \`oper8_thread_list\`), never a transcript file, even if the summary names it. To settle a thread, this one too: \`oper8_thread_organize\`.
 - Another machine: \`oper8_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to oper8 tools. Continuing this thread there: \`oper8_thread_handoff\`, not a delegate.
 - Unlinked ("delegate this to my vps"): \`oper8_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
-- In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
+- In replies, mention a thread by its \`link\`, verbatim, never a title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. If \`sudo -n\` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else \`delivery: "file"\`. \`sudo -S -p '' <cmd> < "$file"\` (other input: file arg). Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for oper8's agents: \`oper8_mcp_server_update\`, never settings.json.
 ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
@@ -68,7 +98,7 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
-  ...o8NotesSections(),
+  ...o8Sections(),
 ];
 
 export const oper8OrchestrationInstructions = (options: Oper8OrchestrationOptions = {}) => `

@@ -1712,6 +1712,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       "github.example.com/team/repository",
     ],
     ["https://github.example.com/team/repository/issues/42", null],
+    ["https://acme.test/bitbucket/projects/WEB/repos/shop/pull-requests/7", "acme.test/web/shop"],
   ] as const)("reads the repository from the returned PR URL %s", (url, expected) => {
     expect(GitManager.pullRequestRepositoryKey(url)).toBe(expected);
   });
@@ -2719,11 +2720,24 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
   );
 
   it.effect.each([
-    { initialBranch: "main", expectedBranch: "feature/initial-commit" },
-    { initialBranch: "feature/initial-commit", expectedBranch: "feature/initial-commit-2" },
+    {
+      initialBranch: "main",
+      commitMessage: "Initial commit",
+      expectedBranch: "feature/initial-commit",
+    },
+    {
+      initialBranch: "feature/initial-commit",
+      commitMessage: "Initial commit",
+      expectedBranch: "feature/initial-commit-2",
+    },
+    {
+      initialBranch: "main",
+      commitMessage: "Fix apps/web crash",
+      expectedBranch: "feature/fix-apps-web-crash",
+    },
   ])(
-    "creates a feature branch and initial commit from unborn $initialBranch",
-    ({ initialBranch, expectedBranch }) =>
+    "creates $expectedBranch and commits $commitMessage from unborn $initialBranch",
+    ({ initialBranch, commitMessage, expectedBranch }) =>
       Effect.gen(function* () {
         const repoDir = yield* makeTempDir("oper8-git-manager-");
         yield* runGit(repoDir, ["init", "-b", initialBranch]);
@@ -2738,7 +2752,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           cwd: repoDir,
           action: "commit",
           featureBranch: true,
-          commitMessage: "Initial commit",
+          commitMessage,
         });
 
         expect(result.branch).toEqual({ status: "created", name: expectedBranch });
@@ -2747,7 +2761,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           expectedBranch,
         );
         expect((yield* runGit(repoDir, ["log", "-1", "--format=%s"])).stdout.trim()).toBe(
-          "Initial commit",
+          commitMessage,
         );
         expect((yield* runGit(repoDir, ["branch", "--list", initialBranch])).stdout.trim()).toBe(
           "",

@@ -129,6 +129,8 @@ export interface AggregateOptions {
   readonly untilTimeMs?: number;
   /** Sessions oper8 ran, by the provider's own id. Claude's subagents carry their parent's. */
   readonly oper8Sessions?: ReadonlySet<string>;
+  /** Ids derived from what oper8 stores. They count only for their own provider's records. */
+  readonly oper8ProviderSessions?: ReadonlyMap<UsageRecord["provider"], ReadonlySet<string>>;
 }
 
 export function usageTimestampFilter(
@@ -514,7 +516,7 @@ export class UsageAggregator {
       const held = this.#seen.get(record.dedupeKey);
       if (held !== undefined) {
         if (held.bucket !== null) {
-          held.ranByOper8 ||= this.#ranByOper8(sessionId);
+          held.ranByOper8 ||= this.#ranByOper8(record.provider, sessionId);
           held.record =
             record.provider === "grok"
               ? smallestGrokCopy(held.record, record)
@@ -526,11 +528,16 @@ export class UsageAggregator {
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
     if (record.dedupeKey !== null) {
-      this.#seen.set(record.dedupeKey, { record, bucket, ranByOper8: this.#ranByOper8(sessionId) });
+      this.#seen.set(record.dedupeKey, {
+        record,
+        bucket,
+        ranByOper8: this.#ranByOper8(record.provider, sessionId),
+      });
     }
     if (bucket === null) return false;
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null) this.#accumulate(bucket, record, this.#ranByOper8(sessionId));
+    if (record.dedupeKey === null)
+      this.#accumulate(bucket, record, this.#ranByOper8(record.provider, sessionId));
     if (sessionId.length > 0) bucket.sessions.add(sessionId);
     return true;
   }
@@ -538,7 +545,7 @@ export class UsageAggregator {
   /** Another session has this same record. It adds no usage, but oper8 may have run that one. */
   addCopy(dedupeKey: string, sessionId: string): void {
     const held = this.#seen.get(dedupeKey);
-    if (held !== undefined) held.ranByOper8 ||= this.#ranByOper8(sessionId);
+    if (held !== undefined) held.ranByOper8 ||= this.#ranByOper8(held.record.provider, sessionId);
   }
 
   addPreAggregated(entry: PreAggregatedDayBucket, sourcePath?: string): boolean {
@@ -558,7 +565,7 @@ export class UsageAggregator {
     totals.reasoningTokens += entry.totals.reasoningTokens;
     bucket.costUsd += entry.costUsd;
     // A file holds one session, or forks of one.
-    if (entry.sessionIds.some((id) => this.#ranByOper8(id))) {
+    if (entry.sessionIds.some((id) => this.#ranByOper8(entry.provider, id))) {
       bucket.t3CostUsd += entry.costUsd;
     }
     if (entry.categoryCostUsd !== null) {
@@ -612,8 +619,12 @@ export class UsageAggregator {
     return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
   }
 
-  #ranByOper8(sessionId: string): boolean {
-    return this.#options.oper8Sessions?.has(sessionId) === true;
+  #ranByOper8(provider: UsageRecord["provider"], sessionId: string): boolean {
+    const { oper8Sessions, oper8ProviderSessions } = this.#options;
+    return (
+      oper8Sessions?.has(sessionId) === true ||
+      oper8ProviderSessions?.get(provider)?.has(sessionId) === true
+    );
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord, ranByOper8: boolean): void {

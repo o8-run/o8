@@ -1,9 +1,21 @@
 import {
+  O8_ASK_CLIENT_GUARDED_RPC_SCOPES,
+  O8_ASK_RPC_SCOPES,
+  O8_ASK_WS_METHODS,
+  O8AskRpcs,
+} from "./o8Ask.ts";
+import {
   O8_BOTS_CLIENT_GUARDED_RPC_SCOPES,
   O8_BOTS_RPC_SCOPES,
   O8_BOTS_WS_METHODS,
   O8BotRpcs,
 } from "./o8Bots.ts";
+import {
+  O8_BRIEF_CLIENT_GUARDED_RPC_SCOPES,
+  O8_BRIEF_RPC_SCOPES,
+  O8_BRIEF_WS_METHODS,
+  O8BriefRpcs,
+} from "./o8Brief.ts";
 import {
   O8_CANVAS_CLIENT_GUARDED_RPC_SCOPES,
   O8_CANVAS_RPC_SCOPES,
@@ -65,7 +77,9 @@ export * from "./o8Symon.ts";
  */
 export const O8ExtensionRpcs = [
   ...O8ReviewLoopRpcs,
+  ...O8AskRpcs,
   ...O8BotRpcs,
+  ...O8BriefRpcs,
   ...O8CanvasRpcs,
   ...O8ComputerUseRpcs,
   ...O8JobLineRpcs,
@@ -78,7 +92,9 @@ export const O8ExtensionRpcs = [
 
 export type O8ExtensionSubscriptionRpcTag =
   | typeof O8_REVIEW_LOOP_WS_METHODS.subscribe
+  | typeof O8_ASK_WS_METHODS.subscribe
   | typeof O8_BOTS_WS_METHODS.subscribe
+  | typeof O8_BRIEF_WS_METHODS.subscribe
   | typeof O8_CANVAS_WS_METHODS.subscribe
   | typeof O8_COMPUTER_USE_WS_METHODS.subscribe
   | typeof O8_JOB_LINE_WS_METHODS.subscribe
@@ -88,7 +104,9 @@ export type O8ExtensionSubscriptionRpcTag =
 
 export const O8_EXTENSION_CLIENT_GUARDED_RPC_SCOPES = {
   ...O8_REVIEW_LOOP_CLIENT_GUARDED_RPC_SCOPES,
+  ...O8_ASK_CLIENT_GUARDED_RPC_SCOPES,
   ...O8_BOTS_CLIENT_GUARDED_RPC_SCOPES,
+  ...O8_BRIEF_CLIENT_GUARDED_RPC_SCOPES,
   ...O8_CANVAS_CLIENT_GUARDED_RPC_SCOPES,
   ...O8_COMPUTER_USE_CLIENT_GUARDED_RPC_SCOPES,
   ...O8_JOB_LINE_CLIENT_GUARDED_RPC_SCOPES,
@@ -100,7 +118,9 @@ export const O8_EXTENSION_CLIENT_GUARDED_RPC_SCOPES = {
 
 export const O8_EXTENSION_RPC_SCOPES = {
   ...O8_REVIEW_LOOP_RPC_SCOPES,
+  ...O8_ASK_RPC_SCOPES,
   ...O8_BOTS_RPC_SCOPES,
+  ...O8_BRIEF_RPC_SCOPES,
   ...O8_CANVAS_RPC_SCOPES,
   ...O8_COMPUTER_USE_RPC_SCOPES,
   ...O8_JOB_LINE_RPC_SCOPES,

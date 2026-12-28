@@ -8,6 +8,7 @@ import type { MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
+  | "brief"
   | "notes"
   | "popout"
   | "open-beside"
@@ -110,6 +111,8 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  /** The app has the page to open; see `o8Brief`. */
+  readonly canOpenBrief?: boolean;
   /** The project has a folder whose `o8.md` the right panel can open. */
   readonly canOpenNotes?: boolean;
   /** Labs pop-out windows are on, or the thread has a window to return from. */
@@ -158,7 +161,7 @@ export interface ThreadActionMenuState {
  */
 export type SidebarThreadMenuState = Omit<
   ThreadActionMenuState,
-  "canFind" | "canOpenNotes" | "autoSettleEnabled" | "groups" | "supports"
+  "canFind" | "canOpenBrief" | "canOpenNotes" | "autoSettleEnabled" | "groups" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
@@ -172,6 +175,7 @@ export type SidebarThreadMenuState = Omit<
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "brief",
     "notes",
     "organize",
     "hand-off",
@@ -563,6 +567,15 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    ...(state.canOpenBrief
+      ? [
+          {
+            id: "brief" as const,
+            label: resolve(msg({ context: "one-page summary of a chat" })`Brief`),
+            icon: "scroll-text",
+          },
+        ]
       : []),
     ...(state.canOpenNotes
       ? [{ id: "notes" as const, label: resolve(msg("Open repo notes")), icon: "notebook-pen" }]

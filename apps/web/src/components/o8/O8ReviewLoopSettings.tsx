@@ -220,7 +220,7 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
   const gt = useGT();
   const m = useMessages();
   const scopedSettings = useScopedSettings();
-  const state = useEnvironmentQuery(o8ReviewLoop.live({ environmentId, input: {} }), m);
+  const state = useEnvironmentQuery(o8ReviewLoop.live({ environmentId, input: { open: true } }), m);
   const providers = useEnvironmentProviders().get(environmentId) ?? [];
   const setProject = useAtomCommand(o8ReviewLoop.setProject, {
     label: "oper8 review loop setting",
@@ -399,6 +399,17 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
               onChange={(change) => void save(change)}
             />
           ) : null}
+          <SettingsRow
+            title={gt`Lock the main branch`}
+            description={gt`Agents can't merge or push to the main branch themselves. A change gets there when its review passed, or when you say yes to that one on a card.`}
+            control={
+              <Switch
+                aria-label={gt`Lock the main branch of ${{ project: title }}`}
+                checked={settings?.mergeLock ?? false}
+                onCheckedChange={(checked) => void save({ mergeLock: Boolean(checked) })}
+              />
+            }
+          />
           <SettingsRow
             title={gt`Before and after pictures`}
             description={gt`When a change to a web page passed its review and waits for you, the reviewer runs the project in a copy that is thrown away after, and takes pictures of what looks different.`}

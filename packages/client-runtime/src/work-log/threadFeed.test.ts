@@ -188,6 +188,7 @@ it("finds a cited HTML preview by its tool item id", () => {
       feed,
       presented: deriveThreadFeedPresentation(feed, null, new Set()),
       latestRun: null,
+      display: { toolCallVisibility: "showAll" },
     });
   expect(step(item.id)).toMatchObject({ _tag: "show", entry: { itemId: item.id } });
   expect(step("not-loaded")).toEqual({ _tag: "load" });
@@ -208,6 +209,7 @@ it("finds a cited HTML preview by its tool item id", () => {
       feed: longFeed,
       presented: deriveThreadFeedPresentation(longFeed, null, new Set()),
       latestRun: null,
+      display: { toolCallVisibility: "showAll" },
     }),
   ).toMatchObject({ _tag: "unfold", fold: { runId } });
 });
@@ -498,6 +500,36 @@ it("folds settled subagent wakes into the response that launched them", () => {
   const rows = deriveThreadFeedPresentation(separated, latestRun("completed"), new Set());
   expect(rows.some((row) => row.id.includes("unrelated"))).toBe(true);
   expect(rows.some((row) => row.id.includes("final"))).toBe(true);
+
+  // With the Labs toggle on, pull request updates join too, and only replaced ones fold.
+  const watched = feedFor([
+    inRun("watch", {
+      ...base("watch-notice", at(12), 8),
+      type: "notification",
+      source: { kind: "monitor" },
+      outcome: "updated",
+      summary: "#1: new comments",
+    }),
+    reply("watch-update", "watch", 13, 9),
+  ]);
+  const shown = (foldBackgroundUpdates: boolean) =>
+    deriveThreadFeedPresentation(
+      watched,
+      latestRun("completed"),
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "showAll", revealedMessageId: null, foldBackgroundUpdates },
+    ).map((entry) => entry.id);
+  const has = (ids: string[], id: string) => ids.some((entry) => entry.includes(id));
+  expect(has(shown(false), "watch-update")).toBe(true);
+  expect(has(shown(true), "launched")).toBe(true);
+  expect(has(shown(true), "final")).toBe(true);
+  for (const hidden of ["ack-a", "watch-notice", "watch-update"]) {
+    expect(has(shown(true), hidden)).toBe(false);
+  }
 });
 
 it("keeps a long answer visible when a delegated task wakes the run after it", () => {
@@ -881,6 +913,25 @@ describe("buildThreadFeed", () => {
     expect(formatItemCopyText(projected(question, 0), question)).toBe(copied);
     expect(feed[0]?.type === "activity-group" && feed[0].activities[0]?.getCopyText()).toBe(copied);
     expect(buildThreadFeed([projected(reply, 0)])[0]?.type).toBe("message");
+  });
+
+  it("keeps the answer to an ask in the chat, where what came of it is shown", () => {
+    const requestId = RuntimeRequestId.make("runtime-request:o8-ask:ask-1");
+    const messageId = MessageId.make(`async-answer:${requestId}`);
+    const feed = buildThreadFeed([
+      projected(
+        {
+          ...base("ask", "2026-06-20T00:00:01.000Z", 0),
+          type: "user_input_request",
+          requestId,
+          questions: [],
+          questionAnswer: { requestId, answers: { ask: "Not now" }, attachmentsByQuestionId: {} },
+        },
+        0,
+      ),
+      projected({ ...userMessage(), id: TurnItemId.make("answer"), messageId }, 1),
+    ]);
+    expect(feed.map((entry) => entry.id)).toContain(messageId);
   });
 
   it.each([false, true])(

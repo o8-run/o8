@@ -1,7 +1,9 @@
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 
+import { O8AskWebFeature } from "../components/o8Ask/AskSettings";
 import { O8BotsWebFeature } from "../components/o8Bots/O8BotsFeature";
 import { O8ComputerUseWebFeature } from "../components/o8ComputerUse/O8ComputerUseSettings";
+import { O8BriefWebFeature } from "../components/o8Brief/BriefDialog";
 import { DrawTalkWebFeature } from "../components/o8DrawTalk/DrawTalkFeature";
 import { NeedsYouWebFeature } from "../components/o8NeedsYou/NeedsYouSidebarRow";
 import { O8ReplyStyleWebFeature } from "../components/o8ReplyStyle/O8ReplyStyleSettings";
@@ -24,10 +26,12 @@ export const O8_WEB_FEATURES: ReadonlyArray<O8WebFeature> = [
   NeedsYouWebFeature,
   DrawTalkWebFeature,
   O8ReplyStyleWebFeature,
+  O8AskWebFeature,
   O8SkillOffersWebFeature,
   O8BotsWebFeature,
   O8ComputerUseWebFeature,
   O8ShortcutsWebFeature,
+  O8BriefWebFeature,
   O8PhoneSetupWebFeature,
 ];
 

@@ -73,6 +73,11 @@ export interface McpProviderSessionConfig {
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
+  /** Why this chat may not run a shell command, or null; an agent that can ask first does. */
+  readonly refuseCommand?: (input: {
+    readonly command: string;
+    readonly cwd: string;
+  }) => Effect.Effect<string | null>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */
   readonly refreshGatewayTools?: (
     thread: OrchestrationV2AppThread,

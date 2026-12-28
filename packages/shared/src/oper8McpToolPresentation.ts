@@ -469,6 +469,13 @@ const OPER8_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  o8_ask: tool(["Check", "Checking", "Checked", "what needs your yes"], "question-respond"),
+  o8_ask_report: tool(["Report", "Reporting", "Reported", "on an ask"], "question-respond"),
+  o8_brief: tool(["Write", "Writing", "Wrote", "the brief"], "environment-update"),
+  o8_brief_carry_on: tool(
+    ["Carry on", "Carrying on", "Carried on", "in a fresh chat"],
+    "thread-update",
+  ),
   o8_canvas: tool(["Arrange", "Arranging", "Arranged", "the canvas"], "canvas"),
   o8_line_read: tool(["Read", "Reading", "Read", "the line of jobs"], "theme-read"),
   o8_line_add: tool(["Add", "Adding", "Added", "jobs to the line"], "environment-update"),
