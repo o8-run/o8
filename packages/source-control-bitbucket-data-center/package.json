@@ -1,0 +1,24 @@
+{
+  "name": "@oper8/source-control-bitbucket-data-center",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./shared/definition": "./src/shared/definition.ts",
+    "./server/driver": "./src/server/driver.ts"
+  },
+  "dependencies": {
+    "@oper8/contracts": "workspace:*",
+    "@oper8/provider-core": "workspace:*",
+    "@oper8/shared": "workspace:*",
+    "@oper8/source-control-bitbucket": "workspace:*",
+    "@oper8/source-control-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@oper8/source-control-testing": "workspace:*",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

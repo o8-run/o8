@@ -1,0 +1,25 @@
+{
+  "name": "@oper8/provider-fx",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./settings": "./src/settings.ts",
+    "./server": "./src/server.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@oper8/contracts": "workspace:*",
+    "@oper8/provider-acp": "workspace:*",
+    "@oper8/provider-core": "workspace:*",
+    "@oper8/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect-acp": "workspace:*",
+    "vite-plus": "catalog:"
+  }
+}

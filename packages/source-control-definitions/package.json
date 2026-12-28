@@ -1,0 +1,20 @@
+{
+  "name": "@oper8/source-control-definitions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./registry": "./src/registry.ts"
+  },
+  "dependencies": {
+    "@oper8/source-control-azure-devops": "workspace:*",
+    "@oper8/source-control-bitbucket": "workspace:*",
+    "@oper8/source-control-bitbucket-data-center": "workspace:*",
+    "@oper8/source-control-core": "workspace:*",
+    "@oper8/source-control-cursor-origin": "workspace:*",
+    "@oper8/source-control-forgejo": "workspace:*",
+    "@oper8/source-control-gitcafe": "workspace:*",
+    "@oper8/source-control-github": "workspace:*",
+    "@oper8/source-control-gitlab": "workspace:*",
+    "@oper8/source-control-tanstack-source": "workspace:*"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@oper8/scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vp test run --config ../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@electron/asar": "^4.3.0",
+    "@electron/osx-sign": "2.7.0",
+    "@oper8/contracts": "workspace:*",
+    "@oper8/provider-testing": "workspace:*",
+    "@oper8/shared": "workspace:*",
+    "@oper8/tailscale": "workspace:*",
+    "effect": "catalog:",
+    "playwright-core": "1.64.1",
+    "plist": "catalog:",
+    "pngjs": "7.0.0",
+    "sharp": "0.35.5"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/plist": "catalog:",
+    "@types/pngjs": "6.0.5",
+    "esbuild": "0.28.2",
+    "jszip": "3.10.1",
+    "tailwindcss": "^4.0.0",
+    "typescript-legacy": "npm:typescript@~6.0.3",
+    "vite-plus": "catalog:"
+  }
+}

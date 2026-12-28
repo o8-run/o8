@@ -1,0 +1,10 @@
+{
+  "uuid": "snap-shot@o8.run",
+  "files": [
+    "metadata.json",
+    "extension.js",
+    "captureService.js",
+    "captureFeedback.js",
+    "feedbackGeometry.js"
+  ]
+}
