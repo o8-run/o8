@@ -376,6 +376,7 @@ const make = Effect.gen(function* () {
       enabled: snap.settings.enabled,
       allowCoordinateFallback: snap.settings.allowCoordinateFallback,
       ...(input.app === undefined ? {} : { app: input.app }),
+      action: input.backendName === "click" || input.backendName === "type",
       ...(input.x === undefined ? {} : { x: input.x }),
       ...(input.y === undefined ? {} : { y: input.y }),
       ...(input.elementIndex === undefined ? {} : { elementIndex: input.elementIndex }),

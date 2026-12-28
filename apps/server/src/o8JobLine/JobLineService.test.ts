@@ -44,7 +44,13 @@ interface Pull {
 const makeWorld = () => ({
   chats: new Map<string, Chat>(),
   pulls: new Map<number, Pull>(),
-  launched: [] as Array<{ threadId: string; task: string; baseRef: string; runtimeMode: string }>,
+  launched: [] as Array<{
+    threadId: string;
+    task: string;
+    baseRef: string;
+    runtimeMode: string;
+    createdBy: string | undefined;
+  }>,
   /** Merges the remote's main branch holds. */
   onMain: new Set<string>(),
   fetches: true,
@@ -89,6 +95,7 @@ const dependencies = (world: World) =>
             task: input.initialMessage?.text.split("\n", 1)[0] ?? "",
             baseRef: strategy.type === "worktree" ? strategy.baseRef : strategy.type,
             runtimeMode: input.runtimeMode,
+            createdBy: input.createdBy,
           });
           world.chats.set(threadId, working());
           yield* world.afterLaunch;
@@ -376,6 +383,23 @@ describe("JobLineService", () => {
         yield* endPull(world, 5, "merged");
         yield* line.check;
         expect(world.launched).toMatchObject([{ task: "next", runtimeMode: "approval-required" }]);
+      }),
+    ).pipe(Effect.provide(dependencies(world)));
+  });
+
+  it.effect("does not pass an agent's rewrite of the owner's job off as the owner's words", () => {
+    const world = makeWorld();
+    return appRun((line) =>
+      Effect.gen(function* () {
+        yield* line.steer({ projectId, move: { type: "pause" } });
+        const [job] = (yield* line.add(tasks("mine"))).jobs;
+        yield* line.change(
+          { projectId, jobId: job!.id, task: "theirs" },
+          { type: "agent", runtimeMode: "full-access" },
+        );
+        yield* line.steer({ projectId, move: { type: "resume" } });
+        yield* line.check;
+        expect(world.launched).toMatchObject([{ task: "theirs", createdBy: "agent" }]);
       }),
     ).pipe(Effect.provide(dependencies(world)));
   });

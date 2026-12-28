@@ -93,6 +93,17 @@ describe("decodeMergeRequestListJson", () => {
 });
 
 describe("decodeMergeRequestDetailJson", () => {
+  it("does not pass a fork's branch off as the project's own", () => {
+    const from = (source: number) =>
+      expectSuccess(
+        decodeMergeRequestDetailJson(
+          detailJson({ source_project_id: source, target_project_id: 1 }),
+        ),
+      ).headRepositoryNameWithOwner;
+    expect(from(2)).toBeNull();
+    expect(from(1)).toBeUndefined();
+  });
+
   it("preserves a required rebase while CI is running or successful", () => {
     for (const status of ["running", "success"]) {
       const detail = expectSuccess(

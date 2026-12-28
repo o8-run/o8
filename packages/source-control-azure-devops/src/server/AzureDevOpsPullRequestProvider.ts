@@ -151,6 +151,8 @@ function toChangeRequest(pullRequest: AzureDevOpsPullRequest): ProviderChangeReq
     url: pullRequest.url,
     author: pullRequest.author,
     headBranch: pullRequest.headBranch,
+    // Null is another repository. Left out, it would read as this one.
+    ...(pullRequest.fromFork ? { headRepositoryNameWithOwner: null } : {}),
     baseBranch: pullRequest.baseBranch,
     state: pullRequest.state,
     isDraft: pullRequest.isDraft,

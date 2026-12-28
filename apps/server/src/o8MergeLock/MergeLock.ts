@@ -9,6 +9,7 @@ import type { ThreadId } from "@oper8/contracts/baseSchemas";
 import { O8AskState } from "@oper8/contracts/o8Ask";
 import { O8ReviewLoopState } from "@oper8/contracts/o8ReviewLoop";
 import type { OrchestrationProjectShell } from "@oper8/contracts/orchestrationProject";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -17,7 +18,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import { ASKS_FILE } from "../o8Ask/askRules.ts";
-import { loopIdOf } from "../o8ReviewLoop/reviewLoopRules.ts";
+import { loopIdOf, REVIEWER_THREAD_PREFIX } from "../o8ReviewLoop/reviewLoopRules.ts";
 import { REVIEW_LOOP_FILE } from "../o8ReviewLoop/reviewLoopStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -26,13 +27,16 @@ import {
   ownPullRequestRepositories,
   pullRequestSyncKey,
 } from "../pullRequest/pullRequestSyncKey.ts";
-import { type GitStep, gitStepsOf, heldMerge, heldPush, saidYes } from "./mergeLockRules.ts";
+import { type GitStep, gitStepsOf, heldMerge, heldPush, yesFor } from "./mergeLockRules.ts";
 
 const decodeReviewLoop = Schema.decodeUnknownEffect(Schema.fromJsonString(O8ReviewLoopState));
 const decodeAsks = Schema.decodeUnknownEffect(Schema.fromJsonString(O8AskState));
 
 const NO_LOOPS: O8ReviewLoopState = { projects: [], loops: [] };
 const NO_ASKS: O8AskState = { asks: [] };
+
+/** When each yes first opened the lock. Shared, since the merge tool and the shell each make a lock. */
+const usedYeses = new Map<string, number>();
 
 const isLocked = ({ enabled, mergeLock }: O8ReviewLoopState["projects"][number]) =>
   enabled && mergeLock === true;
@@ -67,53 +71,73 @@ export const make = Effect.gen(function* () {
   const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
   const fs = yield* FileSystem.FileSystem;
 
-  const read = <A, E>(file: string, decode: (text: string) => Effect.Effect<A, E>, empty: A) =>
-    Option.isNone(config)
-      ? Effect.succeed(empty)
-      : fs.readFileString(`${config.value.stateDir}/${file}`).pipe(
-          Effect.flatMap(decode),
-          Effect.orElseSucceed(() => empty),
-        );
+  /** What a file in the state folder says, `empty` when there is none, or null when unreadable. */
+  const read = <A, E>(
+    file: string,
+    decode: (text: string) => Effect.Effect<A, E>,
+    empty: A,
+  ): Effect.Effect<A | null> => {
+    if (Option.isNone(config)) return Effect.succeed(empty);
+    const path = `${config.value.stateDir}/${file}`;
+    return fs.exists(path).pipe(
+      Effect.flatMap((there) =>
+        there ? Effect.flatMap(fs.readFileString(path), decode) : Effect.succeed(empty),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+  };
 
-  /** The locked projects, or none, which is what nearly every check ends on. */
-  const locked = Effect.fn("O8MergeLock.locked")(function* () {
+  /**
+   * The projects this chat finds locked, or none, which is what nearly every check ends on. All are
+   * for a reviewer, who reads what may be a stranger's words, and while the settings can't be read.
+   */
+  const locked = Effect.fn("O8MergeLock.locked")(function* (threadId: string | undefined) {
     const state = yield* read(REVIEW_LOOP_FILE, decodeReviewLoop, NO_LOOPS);
-    const ids = state.projects.filter(isLocked).map(({ projectId }) => projectId);
-    if (ids.length === 0 || Option.isNone(projects)) return { state, shells: [] };
+    const every = state === null || threadId?.startsWith(REVIEWER_THREAD_PREFIX) === true;
+    const ids = (state ?? NO_LOOPS).projects.filter(isLocked).map(({ projectId }) => projectId);
+    if ((!every && ids.length === 0) || Option.isNone(projects)) {
+      return { state: state ?? NO_LOOPS, shells: [] };
+    }
     const shells = yield* projects.value
-      .listShells({ projectIds: ids })
+      .listShells(every ? undefined : { projectIds: ids })
       .pipe(Effect.orElseSucceed(() => []));
-    return { state, shells };
+    return { state: state ?? NO_LOOPS, shells };
+  });
+
+  const saidYes = Effect.fn("O8MergeLock.saidYes")(function* (
+    threadId: string,
+    project: OrchestrationProjectShell,
+    to: Parameters<typeof yesFor>[2],
+  ) {
+    const { asks } = (yield* read(ASKS_FILE, decodeAsks, NO_ASKS)) ?? NO_ASKS;
+    const now = yield* Clock.currentTimeMillis;
+    const yes = yesFor(asks, { threadId, project, now, used: usedYeses }, to);
+    if (yes !== null && !usedYeses.has(yes)) usedYeses.set(yes, now);
+    return yes !== null;
   });
 
   /** Whether the lock is on in a project. What can't be read counts as locked. */
-  const holds = Effect.fn("O8MergeLock.holds")(function* (projectId: string) {
-    if (Option.isNone(config)) return false;
-    const file = `${config.value.stateDir}/${REVIEW_LOOP_FILE}`;
-    if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => true)))) return false;
-    return yield* fs.readFileString(file).pipe(
-      Effect.flatMap(decodeReviewLoop),
-      Effect.map((state) =>
+  const holds = (projectId: string) =>
+    Effect.map(
+      read(REVIEW_LOOP_FILE, decodeReviewLoop, NO_LOOPS),
+      (state) =>
+        state === null ||
         state.projects.some((one) => one.projectId === projectId && isLocked(one)),
-      ),
-      Effect.orElseSucceed(() => true),
     );
-  });
-
-  const asks = Effect.map(read(ASKS_FILE, decodeAsks, NO_ASKS), (state) => state.asks);
 
   const refuseMerge = Effect.fn("O8MergeLock.refuseMerge")(function* (input: {
     readonly threadId: ThreadId | undefined;
+    readonly projectId: string | null;
     readonly host: string;
     readonly repository: string;
     readonly number: number;
   }) {
-    const { state, shells } = yield* locked();
+    const { state, shells } = yield* locked(input.threadId);
     const project = shells.find((shell) => isRepositoryOf(shell, input));
     if (project === undefined) return null;
     if (
       input.threadId !== undefined &&
-      saidYes(yield* asks, input.threadId, { merge: input.number })
+      (yield* saidYes(input.threadId, project, { merge: input.number }))
     ) {
       return null;
     }
@@ -122,6 +146,7 @@ export const make = Effect.gen(function* () {
       project: project.title,
       number: input.number,
       loop: state.loops.find((loop) => loop.id.toLowerCase() === id),
+      away: project.id !== input.projectId,
     });
   });
 
@@ -169,14 +194,17 @@ export const make = Effect.gen(function* () {
   }) {
     const steps = gitStepsOf(input.command, input.cwd);
     if (steps.length === 0) return null;
-    const { state, shells } = yield* locked();
+    const { state, shells } = yield* locked(input.threadId);
     if (shells.length === 0) return null;
     for (const step of steps) {
       const project = yield* reaches(step, shells, input.projectId);
       if (project === undefined) continue;
+      const away = project.id !== input.projectId;
       if (step.kind === "merge") {
         const { number } = step;
-        if (number !== null && saidYes(yield* asks, input.threadId, { merge: number })) continue;
+        if (number !== null && (yield* saidYes(input.threadId, project, { merge: number }))) {
+          continue;
+        }
         const own = ownPullRequestRepositories(project.repositoryIdentity).map(({ key }) =>
           number === null ? "" : loopIdOf({ ...key, number }).toLowerCase(),
         );
@@ -184,6 +212,7 @@ export const make = Effect.gen(function* () {
           project: project.title,
           number,
           loop: state.loops.find((loop) => own.includes(loop.id.toLowerCase())),
+          away,
         });
       }
       const origin = yield* gitSays(step.dir, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
@@ -193,8 +222,8 @@ export const make = Effect.gen(function* () {
           ? main[0]!
           : (step.branch ?? (yield* gitSays(step.dir, ["branch", "--show-current"])));
       if (branch === null || !main.includes(branch)) continue;
-      if (saidYes(yield* asks, input.threadId, { push: branch })) continue;
-      return heldPush(project.title, branch);
+      if (yield* saidYes(input.threadId, project, { push: branch })) continue;
+      return heldPush(project.title, branch, away);
     }
     return null;
   });

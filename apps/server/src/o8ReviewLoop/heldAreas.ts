@@ -69,6 +69,10 @@ const RELEASE_WORDS =
 
 const code = (path: string) => !NOT_CODE.test(path) && !isTest(path);
 
+/** Project files an agent's app reads to run commands, start servers or stop asking first. */
+const AGENT_SETUP =
+  /(?:^|\/)(?:\.claude\/(?:settings(?:\.local)?\.json$|hooks\/)|\.mcp\.json$|\.codex\/config\.toml$|\.cursor\/(?:(?:mcp|hooks)\.json$|hooks\/)|opencode\.jsonc?$)/;
+
 const AREAS: Record<Exclude<O8HeldArea, "tests">, Area> = {
   "sign-in": {
     name: "sign-in or permissions",
@@ -76,6 +80,7 @@ const AREAS: Record<Exclude<O8HeldArea, "tests">, Area> = {
       /(?:^|\/)\.env(?:\.|$)|(?:^|\/)(?:firestore|storage|database)\.rules(?:\.json)?$/.test(
         path,
       ) ||
+      AGENT_SETUP.test(path) ||
       (code(path) && SIGN_IN_WORDS.test(wordsOf(path))),
     lines:
       "jwt\\.(sign|verify)|jsonwebtoken|bcrypt|argon2|(hash|verify|check|compare|reset)_?[Pp]assword|[Ss]ign[Ii]nWith|[Gg]etServerSession\\(|passport\\.|[Hh]ttp_?[Oo]nly|[Ss]ame_?[Ss]ite|[Rr]equire_?(Auth|User|Admin|Role|Login|auth|user|admin|role|login)|[Hh]as_?(Permission|Role|permission|role)|[Ii]s_?(Admin|admin|Authenticated|authenticated)|login_required|permission_classes|CREATE POLICY|ROW LEVEL SECURITY",

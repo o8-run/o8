@@ -320,6 +320,8 @@ const make = Effect.gen(function* () {
       return yield* refuse("The host did not report the pull request's head commit.");
     }
     yield* updateLoop(loop.id, () => ({
+      // A chat links a pull request it only checked out too: that does not make the code ours.
+      ...(mayRunItsCode(detail) ? {} : { reviewOnly: true }),
       title: detail.title,
       baseBranch: detail.baseBranch,
       changes: {
@@ -899,6 +901,11 @@ const make = Effect.gen(function* () {
       return "done";
     }
     if (mergesItself) {
+      // Also for a review that passed before its code was known to be someone else's.
+      if (!mayRunItsCode(detail))
+        return {
+          held: "Its code comes from someone else's copy of the project, so it waits for you.",
+        };
       const change = yield* readChange({ git, cwd: workspaceRoot, baseBranch, headSha });
       const held =
         (yield* packagesHeld(change, runner)) ??

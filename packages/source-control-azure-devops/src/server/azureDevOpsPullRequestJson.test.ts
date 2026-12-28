@@ -74,6 +74,13 @@ describe("decodePullRequestListJson", () => {
 });
 
 describe("decodePullRequestJson", () => {
+  it("says when the branch comes from a fork", () => {
+    const fromFork = (overrides: Record<string, unknown>) =>
+      expectSuccess(decodePullRequestJson(JSON.stringify(pullRequest(overrides))))?.fromFork;
+    expect(fromFork({ forkSource: { repository: { name: "web-fork" } } })).toBe(true);
+    expect(fromFork({ forkSource: null })).toBeUndefined();
+  });
+
   it("works out where the repository lives from what Azure returned", () => {
     const detail = expectSuccess(decodePullRequestJson(asJson(pullRequest())));
 

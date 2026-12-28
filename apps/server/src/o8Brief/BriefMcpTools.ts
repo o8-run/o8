@@ -96,13 +96,17 @@ export const layerHandlers = McpToolAccess.toLayer(O8BriefToolkit, {
       };
     }),
   ),
-  o8_brief_carry_on: McpToolAccess.actsAsCaller(() =>
-    Effect.gen(function* () {
-      const threadId = yield* callingThread;
-      const service = yield* BriefService.BriefService;
-      return yield* service
-        .carryOn({ threadId, byOwnAgent: true })
-        .pipe(Effect.mapError(asFailure));
-    }),
+  // The fresh chat keeps this one's modes and carries no link, so no linked chat may start it.
+  o8_brief_carry_on: McpToolAccess.startsThreads(
+    () => ({}),
+    () =>
+      Effect.gen(function* () {
+        const threadId = yield* callingThread;
+        const service = yield* BriefService.BriefService;
+        return yield* service
+          .carryOn({ threadId, byOwnAgent: true })
+          .pipe(Effect.mapError(asFailure));
+      }),
+    { refused: "start a fresh chat here" },
   ),
 });

@@ -42,7 +42,8 @@ const O8ComputerListAppsTool = Tool.make("o8_computer_list_apps", {
   success: Schema.Struct({ output: Schema.String }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const O8ComputerGetAppStateTool = Tool.make("o8_computer_get_app_state", {
   failure: OrchestratorMcpFailure,
@@ -56,7 +57,8 @@ const O8ComputerGetAppStateTool = Tool.make("o8_computer_get_app_state", {
   success: Schema.Struct({ output: Schema.String }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const O8ComputerClickTool = Tool.make("o8_computer_click", {
   failure: OrchestratorMcpFailure,
@@ -101,6 +103,13 @@ const mapError = <A, R>(effect: Effect.Effect<A, { readonly message: string }, R
     ),
   );
 
+/**
+ * The desktop holds terminals and every open window, so only a caller with full access reaches it.
+ * oper8's tools are pre-approved, so no mode would stop to ask about a click or a keystroke.
+ */
+const onDesktop = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+  McpToolAccess.writesOwnerWork("use this computer's desktop", handle);
+
 export const layerHandlers = McpToolAccess.toLayer(O8ComputerUseToolkit, {
   o8_computer_status: McpToolAccess.reads(() =>
     Effect.gen(function* () {
@@ -116,7 +125,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8ComputerUseToolkit, {
       };
     }),
   ),
-  o8_computer_list_apps: McpToolAccess.reads(() =>
+  o8_computer_list_apps: onDesktop(() =>
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
       const output = yield* mapError(
@@ -125,7 +134,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8ComputerUseToolkit, {
       return { output };
     }),
   ),
-  o8_computer_get_app_state: McpToolAccess.reads(({ app }) =>
+  o8_computer_get_app_state: onDesktop(({ app }) =>
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
       const output = yield* mapError(
@@ -134,7 +143,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8ComputerUseToolkit, {
       return { output };
     }),
   ),
-  o8_computer_click: McpToolAccess.actsAsCaller(({ app, elementIndex, x, y }) =>
+  o8_computer_click: onDesktop(({ app, elementIndex, x, y }) =>
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
       const args: Record<string, unknown> = { app };
@@ -154,7 +163,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8ComputerUseToolkit, {
       return { output };
     }),
   ),
-  o8_computer_type: McpToolAccess.actsAsCaller(({ app, text, elementIndex }) =>
+  o8_computer_type: onDesktop(({ app, text, elementIndex }) =>
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
       const args: Record<string, unknown> = { app, text };

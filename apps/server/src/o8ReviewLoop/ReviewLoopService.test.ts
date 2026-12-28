@@ -73,6 +73,8 @@ const finding = { severity: "major", title: "Off by one", detail: "Loop skips th
 interface World {
   head: string;
   state: "open" | "merged";
+  /** Where the pull request's code comes from, when the host says. */
+  from?: string;
   checks: ReadonlyArray<{ readonly name: string; readonly status: string }>;
   mergeability: "mergeable" | "conflicting";
   /** The author's chat. */
@@ -280,6 +282,10 @@ const testLayer = (
               () =>
                 ({
                   state: world.state,
+                  repository: "o8-run/scratch",
+                  ...(world.from === undefined
+                    ? {}
+                    : { headRepositoryNameWithOwner: world.from, author: { login: "stranger" } }),
                   title: "Add totals",
                   url: "https://github.com/o8-run/scratch/pull/7",
                   headSha: world.head,
@@ -884,6 +890,26 @@ describe("ReviewLoopService", () => {
         expect(merged).toMatchObject({ mergedSha: "bbbbbbb2", mergesItself: true });
         expect(merged.rounds).toHaveLength(2);
         expect(world.actions).toMatchObject([{ action: "merge", expectedHeadSha: "bbbbbbb2" }]);
+      }),
+    );
+  });
+
+  it.effect("never merges by itself code from someone else's copy, even with green checks", () => {
+    const world = makeWorld({
+      from: "stranger/scratch",
+      reviews: [{ verdict: "pass", summary: "Good", findings: [] }],
+    });
+    return run(world, (service, events) =>
+      Effect.gen(function* () {
+        yield* service.setProject({ projectId, enabled: true, autoMerge: true });
+        yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+        const passed = yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+        yield* TestClock.adjust("30 minutes");
+        expect(world.actions).toEqual([]);
+        expect(passed).toMatchObject({ reviewOnly: true, mergesItself: false });
+        // Its reviewer is told it is a stranger's code, and does not get the chat's full access.
+        expect(world.launched).toMatchObject([{ runtimeMode: "auto" }]);
+        expect(world.launched[0]!.text).toContain("Someone outside this project");
       }),
     );
   });

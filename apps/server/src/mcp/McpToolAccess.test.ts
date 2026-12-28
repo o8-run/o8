@@ -33,6 +33,12 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as ProviderContinuationRequests from "@oper8/provider-core/server/ProviderContinuationRequests";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as ComputerUseMcpTools from "../o8ComputerUse/ComputerUseMcpTools.ts";
+import * as BotMcpTools from "../o8Bots/BotMcpTools.ts";
+import * as BotService from "../o8Bots/BotService.ts";
+import * as BriefMcpTools from "../o8Brief/BriefMcpTools.ts";
+import * as BriefService from "../o8Brief/BriefService.ts";
+import * as ComputerUseService from "../o8ComputerUse/ComputerUseService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -742,5 +748,144 @@ it.effect("refuses to build a thread-bound tool that outside clients would be of
     expect(Exit.isFailure(built) && Cause.pretty(built.cause)).toContain(
       "reads_as_caller acts as its calling thread",
     );
+  }),
+);
+
+// Typing into a terminal app runs commands, and a window can show anything on this computer.
+it.effect("gives this computer's desktop only to a full-access caller", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const tools: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+      ["o8_computer_list_apps", {}],
+      ["o8_computer_get_app_state", { app: "Terminal" }],
+      ["o8_computer_click", { app: "Terminal", elementIndex: 1 }],
+      ["o8_computer_type", { app: "Terminal", text: "ls" }],
+    ];
+    const reached = (scope: McpInvocationContext.McpInvocationScope) =>
+      Effect.filter(tools, ([name, args]) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.map(({ content }) =>
+            content.some((part) => part.type === "text" && part.text.includes("desktop-output")),
+          ),
+          Effect.orElseSucceed(() => false),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        ),
+      ).pipe(Effect.map((ran) => ran.map(([name]) => name)));
+
+    expect(yield* reached(supervised)).toEqual([]);
+    expect(yield* reached(plan)).toEqual([]);
+    expect(yield* reached(readOnlyClient)).toEqual([]);
+    expect(yield* reached(fullAccess)).toEqual(tools.map(([name]) => name));
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(
+        ComputerUseMcpTools.O8ComputerUseToolkit,
+        ComputerUseMcpTools.layerHandlers,
+      ).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(makeSeededThreadsLayer()),
+        Layer.provide(
+          // oxlint-disable-next-line oper8/no-mock-soup-in-tests -- the real one drives this computer's desktop
+          Layer.mock(ComputerUseService.ComputerUseService)({
+            callDesktopTool: () => Effect.succeed("desktop-output"),
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
+it.effect("starts a bot's background run no broader than the agent asking for it", () =>
+  Effect.gen(function* () {
+    const started: Array<string> = [];
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const assign = (scope: McpInvocationContext.McpInvocationScope) =>
+        server
+          .callTool({ name: "o8_bot_assign", arguments: { title: "t", description: "d" } })
+          .pipe(
+            Effect.exit,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          );
+      yield* assign(supervised);
+      yield* assign(plan);
+      yield* assign(fullAccess);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(BotMcpTools.O8BotToolkit, BotMcpTools.layerHandlers).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(makeSeededThreadsLayer()),
+          Layer.provide(
+            // oxlint-disable-next-line oper8/no-mock-soup-in-tests -- the real one launches a provider session
+            Layer.mock(BotService.BotService)({
+              getBotByThreadId: () => Effect.succeed({ id: "bot-1" } as never),
+              assignBackgroundRun: (input) =>
+                Effect.sync(() => {
+                  started.push(input.callerRuntimeMode);
+                  return { id: "run", runThreadId: "thread:run", status: "running" } as never;
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(started).toEqual(["approval-required", "full-access"]);
+  }),
+);
+
+it.effect("lets no linked chat start a fresh one from its brief, which would not be linked", () =>
+  Effect.gen(function* () {
+    const linked = ThreadId.make("thread:linked");
+    const carried: Array<ThreadId> = [];
+    yield* Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* projections.apply({
+        id: EventId.make(`thread:${linked}`),
+        type: "thread.created",
+        threadId: linked,
+        occurredAt: EPOCH,
+        payload: {
+          ...McpToolAccessTestkit.idleThreadProjection({
+            ...McpToolAccessTestkit.liveThreadShell(linked, {}),
+            projectId,
+          }).thread,
+          linkOrigin: { sessionId: "session", label: "Laptop", access: "approval-required" },
+        },
+      });
+      yield* seedRun(projections, linked, "running");
+      const server = yield* McpServer.McpServer;
+      for (const scope of [threadCaller(linked), fullAccess]) {
+        yield* server
+          .callTool({ name: "o8_brief_carry_on", arguments: {} })
+          .pipe(
+            Effect.exit,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          );
+      }
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(
+          BriefMcpTools.O8BriefToolkit,
+          BriefMcpTools.layerHandlers,
+        ).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(makeSeededThreadsLayer()),
+          Layer.provide(
+            // oxlint-disable-next-line oper8/no-mock-soup-in-tests -- the real one launches a provider session
+            Layer.mock(BriefService.BriefService)({
+              carryOn: ({ threadId }) =>
+                Effect.sync(() => {
+                  carried.push(threadId);
+                  return { threadId: ThreadId.make("thread:fresh") };
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(carried).toEqual([fullAccessThreadId]);
   }),
 );

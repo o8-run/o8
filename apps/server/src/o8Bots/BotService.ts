@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import {
   ProviderRegistry,
   registerO8TurnContextResolver,
@@ -260,6 +261,8 @@ export class BotService extends Context.Service<
     >;
     readonly assignBackgroundRun: (input: {
       readonly botId: O8BotId;
+      /** The run does no more than this or the bot's own setting, whichever is less. */
+      readonly callerRuntimeMode: RuntimeMode;
       readonly title: string;
       readonly description: string;
       readonly fallbackOnFailure?: boolean;
@@ -722,6 +725,7 @@ const make = Effect.gen(function* () {
 
   const assignBackgroundRun = Effect.fn("O8Bots.assignBackgroundRun")(function* (input: {
     readonly botId: O8BotId;
+    readonly callerRuntimeMode: RuntimeMode;
     readonly title: string;
     readonly description: string;
     readonly fallbackOnFailure?: boolean;
@@ -752,7 +756,11 @@ const make = Effect.gen(function* () {
         title: `[${bot.name}] ${input.title}`.slice(0, 120),
         titleRenamed: true,
         modelSelection,
-        runtimeMode: bot.runtimeMode,
+        // The bot's chat may have been turned down since the bot was set up.
+        runtimeMode:
+          runtimeModeRank(input.callerRuntimeMode) < runtimeModeRank(bot.runtimeMode)
+            ? input.callerRuntimeMode
+            : bot.runtimeMode,
         interactionMode: "default",
         workspaceStrategy: { type: "root" },
         initialMessage: {

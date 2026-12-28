@@ -271,6 +271,8 @@ export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
   /** Whether target maintainers may push to the source branch. Only set on merge requests from forks. */
   readonly maintainerCanModify?: boolean;
   readonly viewerCanEditMaintainerEdits?: boolean;
+  /** Null on a merge request from a fork: its branch is in another project, not named here. */
+  readonly headRepositoryNameWithOwner?: null;
 }
 
 function toActor(raw: typeof RawUserSchema.Type | null | undefined) {
@@ -636,7 +638,7 @@ function toDetail(raw: typeof RawMergeRequestSchema.Type): GitLabMergeRequestDet
     ...(raw.source_project_id != null &&
     raw.target_project_id != null &&
     raw.source_project_id !== raw.target_project_id
-      ? { maintainerCanModify: raw.allow_collaboration === true }
+      ? { maintainerCanModify: raw.allow_collaboration === true, headRepositoryNameWithOwner: null }
       : {}),
   };
 }

@@ -203,22 +203,27 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
       return { matches };
     }),
   ),
-  o8_bot_assign: McpToolAccess.actsAsCaller(({ title, description, fallbackOnFailure }) =>
-    Effect.gen(function* () {
-      const { bots, bot } = yield* requireCallerBot;
-      const run = yield* mapBotError(
-        bots.assignBackgroundRun({
-          botId: bot.id,
-          title,
-          description,
-          ...(fallbackOnFailure === undefined ? {} : { fallbackOnFailure }),
-        }),
-      );
-      return {
-        id: run.id,
-        runThreadId: String(run.runThreadId),
-        status: run.status,
-      };
-    }),
+  // A background run is a new chat that works on its own, so it needs what starting one needs.
+  o8_bot_assign: McpToolAccess.startsThreads(
+    () => ({ interactionMode: "default" as const }),
+    ({ title, description, fallbackOnFailure }, { runtimeMode }) =>
+      Effect.gen(function* () {
+        const { bots, bot } = yield* requireCallerBot;
+        const run = yield* mapBotError(
+          bots.assignBackgroundRun({
+            botId: bot.id,
+            callerRuntimeMode: runtimeMode,
+            title,
+            description,
+            ...(fallbackOnFailure === undefined ? {} : { fallbackOnFailure }),
+          }),
+        );
+        return {
+          id: run.id,
+          runThreadId: String(run.runThreadId),
+          status: run.status,
+        };
+      }),
+    { refused: "start bot runs here" },
   ),
 });

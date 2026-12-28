@@ -111,6 +111,21 @@ describe("what always waits for the owner", () => {
       expect(heldName(path)).toBeNull();
   });
 
+  it("holds settings that make an agent run commands or skip its questions", () => {
+    for (const path of [
+      ".claude/settings.json",
+      "apps/web/.claude/settings.local.json",
+      ".claude/hooks/start.md",
+      ".mcp.json",
+      ".codex/config.toml",
+      ".cursor/mcp.json",
+      ".cursor/hooks.json",
+    ])
+      expect(heldName(path)).toContain("It changes sign-in or permissions");
+    for (const path of [".claude/skills/notes/SKILL.md", "src/mcp.json"])
+      expect(heldName(path)).toBeNull();
+  });
+
   it("reads the files and folders the owner adds", () => {
     for (const [written, path, covered] of [
       ["src/emails", "src/emails/welcome.tsx", true],

@@ -662,6 +662,8 @@ const make = Effect.gen(function* () {
           const held = job.runtimeMode ?? project.settings.defaultRuntimeMode;
           const model = next.model === undefined ? job.model : next.model;
           changed = updateJob(changed, jobId, {
+            // Its chat starts with the task as the first message, and it is no longer the owner's.
+            ...(input.task === undefined ? {} : { addedBy: "agent" as const }),
             runtimeMode:
               runtimeModeRank(held) < runtimeModeRank(actor.runtimeMode) ? held : actor.runtimeMode,
             // The owner may have picked an agent's own mode that this caller could not.

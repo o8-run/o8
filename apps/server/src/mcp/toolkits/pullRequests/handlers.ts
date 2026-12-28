@@ -1795,7 +1795,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { thread, target, ref } = yield* locate(input);
         // The merge lock
-        const held = yield* mergeLock.refuseMerge({ threadId: thread.id, ...identityOf(target) });
+        const held = yield* mergeLock.refuseMerge({
+          threadId: thread.id,
+          projectId: thread.projectId,
+          ...identityOf(target),
+        });
         if (held !== null) {
           return yield* new PullRequestForgeError({ local: "merge-held", detail: held });
         }

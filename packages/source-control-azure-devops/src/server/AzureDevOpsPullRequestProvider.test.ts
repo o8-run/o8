@@ -172,6 +172,29 @@ describe("getChangeRequest", () => {
       }),
   );
 
+  it.effect("does not pass a fork's branch off as the repository's own", () =>
+    Effect.gen(function* () {
+      const provider = yield* make.pipe(
+        Effect.provide(
+          Layer.mock(AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli)({
+            getPullRequest: () => Effect.succeed({ ...PULL_REQUEST, fromFork: true }),
+            listIterations: () => Effect.succeed([ITERATION]),
+            listIterationChanges: () => Effect.succeed({ changes: [], truncated: false }),
+            readPolicies: () => Effect.succeed(policies([])),
+            listLabels: () => Effect.succeed([]),
+          }),
+        ),
+      );
+      const detail = yield* provider.getChangeRequest({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "dev.azure.com",
+        number: 7,
+      });
+      expect(detail.headRepositoryNameWithOwner).toBeNull();
+    }),
+  );
+
   it.effect("fetches iterations, policy checks, and labels concurrently after reading the PR", () =>
     Effect.gen(function* () {
       const iterationsStarted = yield* Deferred.make<void>();

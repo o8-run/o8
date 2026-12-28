@@ -51,6 +51,7 @@ const RawPullRequestSchema = Schema.Struct({
   /** `az repos pr list` fills this; `az repos pr show` returns null. */
   labels: Schema.optional(Schema.NullOr(Schema.Array(RawLabelSchema))),
   sourceRefName: GitRefName,
+  forkSource: Schema.optional(Schema.Unknown),
   targetRefName: GitRefName,
   creationDate: TrimmedNonEmptyString,
   closedDate: Schema.optional(Schema.NullOr(Schema.String)),
@@ -179,6 +180,7 @@ export interface AzureDevOpsPullRequest {
   readonly location: AzureDevOpsRepositoryLocation | null;
   readonly autoMergeEnabled: boolean;
   readonly autoMergeMethod?: PullRequestMergeMethod;
+  readonly fromFork?: true;
 }
 
 /** Logins must match the email from `az account show`. */
@@ -288,6 +290,7 @@ function toPullRequest(raw: typeof RawPullRequestSchema.Type): AzureDevOpsPullRe
     location: toLocation(raw),
     autoMergeEnabled: (raw.autoCompleteSetBy ?? null) !== null,
     ...(autoMergeMethod === undefined ? {} : { autoMergeMethod }),
+    ...(raw.forkSource == null ? {} : { fromFork: true as const }),
   };
 }
 

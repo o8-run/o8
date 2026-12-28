@@ -2115,7 +2115,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           files: [
             "1\t1\told.sql => new.sql",
             "900\t0\tgen.ts",
-            "12\oper8\told.csv => new.csv (not in the patch)",
+            "12\t3\told.csv => new.csv (not in the patch)",
             "7\t5\thuge.json (not in the patch)",
           ].join("\n"),
           truncated: true,

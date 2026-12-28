@@ -29,6 +29,19 @@ export const MANIFEST_PATHSPECS = [
   "composer.json",
 ].map((name) => `:(glob)**/${name}`);
 
+/** The files that say which address each package is fetched from. */
+export const LOCKFILE_PATHSPECS = [
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "Cargo.lock",
+  "uv.lock",
+  "poetry.lock",
+  "Gemfile.lock",
+].map((name) => `:(glob)**/${name}`);
+
 type Registry = "npm" | "cargo" | "python" | "go" | "ruby" | "php";
 
 export interface PackageManifest {
@@ -49,6 +62,29 @@ const table = (value: unknown, ...path: ReadonlyArray<string>): Record<string, u
 const text = (value: unknown) => (typeof value === "string" ? value : null);
 
 const INSIDE_NPM = /^(?:workspace|file|link|portal):|^\.{0,2}\//;
+
+const isElsewhere = (spec: string) =>
+  /^(?:git\b|https?:|github:|gitlab:|bitbucket:|gist:|[\w-]+\/[\w.-]+(?:#|$))/.test(spec);
+
+/**
+ * The `overrides` and `resolutions` that swap in a package from another name or an address. A plain
+ * version there only settles which release of a package gets installed.
+ */
+const npmSwaps = (
+  overrides: Record<string, unknown>,
+  parent = "",
+): ReadonlyArray<readonly [string, string]> =>
+  Object.entries(overrides).flatMap(([selector, value]) => {
+    // `a@>=1>b` and `**/b` both swap `b`, and `.` is the entry it is nested in.
+    const last = selector.split(/(?<![@<])>(?![=\d\s])/).at(-1) ?? "";
+    const name =
+      selector === "."
+        ? parent
+        : (/(?:@[^/]+\/)?[^/]+$/.exec(last.replace(/(?<=[^/])@[^/]*$/, ""))?.[0] ?? last);
+    if (isRecord(value)) return npmSwaps(value, name);
+    const spec = text(value);
+    return spec !== null && (spec.startsWith("npm:") || isElsewhere(spec)) ? [[name, spec]] : [];
+  });
 
 const npmUses = (...groups: ReadonlyArray<Record<string, unknown>>) => {
   const uses = new Map<string, string>();
@@ -136,6 +172,13 @@ export const readManifest = (path: string, content: string): PackageManifest | n
           table(manifest, "optionalDependencies"),
           table(manifest, "devDependencies"),
           table(manifest, "dependencies"),
+          Object.fromEntries(
+            npmSwaps({
+              ...table(manifest, "resolutions"),
+              ...table(manifest, "pnpm", "overrides"),
+              ...table(manifest, "overrides"),
+            }),
+          ),
         ),
       };
     }
@@ -147,6 +190,7 @@ export const readManifest = (path: string, content: string): PackageManifest | n
         uses: npmUses(
           ...Object.values(table(manifest, "catalogs")).filter(isRecord),
           table(manifest, "catalog"),
+          Object.fromEntries(npmSwaps(table(manifest, "overrides"))),
         ),
       };
     }
@@ -210,8 +254,6 @@ export interface PackageChange {
 }
 
 const NOWHERE: PackageManifest["uses"] = new Map();
-const isElsewhere = (spec: string) =>
-  /^(?:git\b|https?:|github:|[\w-]+\/[\w.-]+(?:#|$))/.test(spec);
 
 /** What one manifest asks for after the change that it did not ask for before. */
 export const changesIn = (
@@ -232,6 +274,71 @@ export const changesIn = (
           },
         ],
   );
+};
+
+const REGISTRIES = new Set([
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "github.com/rust-lang/crates.io-index",
+  "index.crates.io",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "rubygems.org",
+]);
+
+/** The lines of a lockfile that say where a package is fetched from, not its home or funding page. */
+const FETCHED =
+  /^\s*(?:"?resolved"?[: ]|resolution:|tarball:|repo:|remote:|"[^"]+": \["|(?:source|sdist|url) = |\{ url = )/;
+const ADDRESS =
+  /(?:https?|ssh|git):\/\/(?:[^@/\s"']+@)?([\w.-]+)(?::\d+)?\/?([\w.-]*)\/?([\w.-]*)|\b(github|gitlab|bitbucket):([\w.-]+)\/([\w.-]+)/g;
+
+/** The hosts a lockfile fetches from. On a host with many people's code, the repository too. */
+const sourcesOf = (lockfile: string) => {
+  const sources = new Set<string>();
+  for (const line of lockfile.split("\n")) {
+    if (!FETCHED.test(line)) continue;
+    for (const [, host, owner, name, forge, forgeOwner, forgeName] of line.matchAll(ADDRESS)) {
+      const at =
+        host?.replace(/^codeload\./, "") ?? `${forge}.${forge === "bitbucket" ? "org" : "com"}`;
+      sources.add(
+        /^(?:github|gitlab|bitbucket)\./.test(at)
+          ? `${at}/${owner ?? forgeOwner}/${(name ?? forgeName)?.replace(/\.git$/, "")}`
+          : at,
+      );
+    }
+  }
+  return sources;
+};
+
+/** Packages npm's own lockfile fetches under another name than the one they are installed as. */
+const renamedIn = (path: string, lockfile: string) => {
+  const renamed = new Set<string>();
+  if (!/(?:package-lock|npm-shrinkwrap)\.json$/.test(path)) return renamed;
+  for (const [at, entry] of Object.entries(table(JSON.parse(lockfile), "packages"))) {
+    const name = at.split("node_modules/").at(-1)!;
+    const from = /^https?:\/\/[^/]+\/(.+?)\/-\//.exec(text(table(entry)["resolved"]) ?? "")?.[1];
+    if (from !== undefined && decodeURIComponent(from) !== name) renamed.add(`${from} as ${name}`);
+  }
+  return renamed;
+};
+
+/**
+ * What a lockfile fetches from somewhere it did not before, or null when it can't be read. An
+ * install follows the lockfile, so a package swapped only there never shows in a manifest.
+ */
+export const newSourcesIn = (
+  path: string,
+  before: string | null,
+  after: string,
+): ReadonlyArray<string> | null => {
+  try {
+    const had = new Set([...sourcesOf(before ?? ""), ...renamedIn(path, before ?? "{}")]);
+    return [...sourcesOf(after), ...renamedIn(path, after)].filter(
+      (source) => !had.has(source) && !REGISTRIES.has(source),
+    );
+  } catch {
+    return null;
+  }
 };
 
 const agoOf = (days: number) =>
@@ -278,24 +385,30 @@ export const packagesHeld = Effect.fn("O8ReviewLoop.packagesHeld")(function* (
 ) {
   if (change === null) return UNREAD;
   const { read, from, headSha } = change;
+  const changedOf = (pathspecs: ReadonlyArray<string>) =>
+    read(
+      ["diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", from, headSha, "--"].concat(
+        pathspecs,
+      ),
+    ).pipe(Effect.map((paths) => paths?.split("\0").filter(Boolean) ?? null));
+  const lockfiles = yield* changedOf(LOCKFILE_PATHSPECS);
+  if (lockfiles === null) return UNREAD;
+  for (const path of lockfiles) {
+    const after = yield* read(["show", `${headSha}:${path}`]);
+    if (after === null) return UNREAD;
+    const sources = newSourcesIn(path, yield* read(["show", `${from}:${path}`]), after);
+    if (sources === null) return UNREAD;
+    if (sources.length > 0)
+      return `Its lockfile fetches ${sources.slice(0, 3).join(", ")}, which this project did not use before, so it waits for you.`;
+  }
   const manifestAt = (commit: string, path: string) =>
     read(["show", `${commit}:${path}`]).pipe(
       Effect.map((content) => (content === null ? null : readManifest(path, content))),
     );
-  const changed = yield* read([
-    "diff",
-    "--name-only",
-    "--no-renames",
-    "--diff-filter=d",
-    "-z",
-    from,
-    headSha,
-    "--",
-    ...MANIFEST_PATHSPECS,
-  ]);
+  const changed = yield* changedOf(MANIFEST_PATHSPECS);
   if (changed === null) return UNREAD;
   const changes = new Map<string, PackageChange>();
-  for (const path of changed.split("\0").filter(Boolean)) {
+  for (const path of changed) {
     const after = yield* manifestAt(headSha, path);
     if (after === null) return UNREAD;
     for (const change of changesIn(yield* manifestAt(from, path), after))

@@ -52,4 +52,32 @@ describe("o8ComputerUse SensitiveApps guard", () => {
       }),
     );
   });
+
+  it("never clicks or types in oper8 itself, where the person says yes", () => {
+    const guard = (app: string, action: boolean) =>
+      evaluateComputerUseGuard({
+        enabled: true,
+        allowCoordinateFallback: true,
+        app,
+        action,
+        elementIndex: 1,
+      });
+    for (const app of ["oper8", "run.o8.oper8", "run.o8.oper8", "oper8 (Beta)", "run.o8.oper8"]) {
+      assert.isNotNull(guard(app, true));
+      assert.isNull(guard(app, false));
+    }
+  });
+
+  it("does not let coordinates ride along with an element", () => {
+    assert.isNotNull(
+      evaluateComputerUseGuard({
+        enabled: true,
+        allowCoordinateFallback: false,
+        app: "Finder",
+        elementIndex: 3,
+        x: 100,
+        y: 200,
+      }),
+    );
+  });
 });

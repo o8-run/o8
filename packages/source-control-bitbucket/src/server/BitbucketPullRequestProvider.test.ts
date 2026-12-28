@@ -150,6 +150,9 @@ it.effect("reads checks and PR state without diff, mergeability, or permission r
       Effect.provide(
         Layer.mock(BitbucketPullRequestApi.BitbucketPullRequestApi)({
           getPullRequest: () => Effect.succeed(pullRequest),
+          getDiffStat: () => Effect.succeed({ additions: 0, deletions: 0, changedFiles: 0 }),
+          getMergeability: () => Effect.succeed("mergeable" as const),
+          getRepositoryPermission: () => Effect.succeed(true),
           listChecks: () =>
             limited
               ? Effect.fail(
@@ -170,6 +173,8 @@ it.effect("reads checks and PR state without diff, mergeability, or permission r
     if (read === undefined) return yield* Effect.die("checks read missing");
     const input = { cwd: "/repo", repository: "acme/web", host: "bitbucket.org", number: 1 };
     expect((yield* read(input)).checks[0]?.status).toBe("failure");
+    // Its source repository is gone, which is not the same as being this one.
+    expect((yield* provider.getChangeRequest(input)).headRepositoryNameWithOwner).toBeNull();
     limited = true;
     expect(yield* Effect.flip(read(input))).toMatchObject({
       reason: "rate-limited",

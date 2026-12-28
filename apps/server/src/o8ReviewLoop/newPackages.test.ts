@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { changesIn, heldForPackages, type PackageChange, readManifest } from "./newPackages.ts";
+import {
+  changesIn,
+  heldForPackages,
+  newSourcesIn,
+  type PackageChange,
+  readManifest,
+} from "./newPackages.ts";
 
 const uses = (path: string, content: string) =>
   Object.fromEntries(readManifest(path, content)!.uses);
@@ -76,8 +82,85 @@ describe("heldForPackages", () => {
     );
   });
 
+  it("holds a package swapped through overrides or resolutions", () => {
+    const swapped = (manifest: object) =>
+      heldForPackages(
+        changesIn(npm({ a: "1.0.0" }), {
+          ...readManifest(
+            "package.json",
+            JSON.stringify({ dependencies: { a: "1.0.0" }, ...manifest }),
+          )!,
+        }),
+        () => null,
+      );
+    for (const manifest of [
+      { overrides: { a: "npm:other@1.0.0" } },
+      { overrides: { b: { ".": "1.0.0", c: "git+https://example.com/other.git" } } },
+      { resolutions: { "**/b": "https://example.com/other.tgz" } },
+      { pnpm: { overrides: { "b@>=1": "npm:other@1.0.0" } } },
+      { dependencies: { a: "gitlab:someone/a" } },
+    ])
+      expect(swapped(manifest)).toContain("an outside package");
+    expect(swapped({ overrides: { b: "2.0.0", c: "$a" } })).toBeNull();
+    expect(
+      Object.fromEntries(
+        readManifest("pnpm-workspace.yaml", 'overrides:\n  "x>@s/b@<2": github:someone/b')!.uses,
+      ),
+    ).toEqual({ "@s/b": "github:someone/b" });
+  });
+
   it("lets a removal and a move to a settled release through", () => {
     expect(held({ a: "1.0.0", b: "1.0.0" }, { a: "1.1.0" }, { a: 30 })).toBeNull();
     expect(held({ a: "1.0.0" }, { a: "1.1.0" })).toBeNull();
+  });
+});
+
+describe("newSourcesIn", () => {
+  const npm = (resolved: string) =>
+    JSON.stringify(
+      {
+        packages: {
+          "node_modules/a/node_modules/@acme/pad": {
+            resolved,
+            funding: { url: "https://github.com/sponsors/acme" },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  const pad = npm("https://registry.npmjs.org/@acme/pad/-/pad-1.0.0.tgz");
+
+  it("leaves an ordinary update alone", () => {
+    const next = npm("https://registry.npmjs.org/@acme/pad/-/pad-1.0.1.tgz");
+    expect(newSourcesIn("package-lock.json", pad, next)).toEqual([]);
+    expect(
+      newSourcesIn(
+        "Cargo.lock",
+        null,
+        'source = "registry+https://github.com/rust-lang/crates.io-index"',
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["package-lock.json", npm("https://evil.example/pad.tgz"), "evil.example"],
+    [
+      "package-lock.json",
+      npm("https://registry.npmjs.org/evil/-/evil-1.0.0.tgz"),
+      "evil as @acme/pad",
+    ],
+    ["package-lock.json", npm("git+ssh://git@github.com/evil/pad.git#abc"), "github.com/evil/pad"],
+    [
+      "yarn.lock",
+      '  resolved "https://codeload.github.com/evil/pad/tar.gz/abc"',
+      "github.com/evil/pad",
+    ],
+    ["pnpm-lock.yaml", "    resolution: {tarball: https://evil.example/pad.tgz}", "evil.example"],
+    ["bun.lock", '    "pad": ["pad@github:evil/pad#abc", {}, "x"],', "github.com/evil/pad"],
+    ["Cargo.lock", 'source = "git+https://github.com/evil/pad?rev=a#a"', "github.com/evil/pad"],
+    ["uv.lock", 'sdist = { url = "https://evil.example/pad.tar.gz" }', "evil.example"],
+  ])("names a swap in %s", (path, after, source) => {
+    expect(newSourcesIn(path, path === "package-lock.json" ? pad : null, after)).toEqual([source]);
   });
 });
