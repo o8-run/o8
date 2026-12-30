@@ -474,3 +474,15 @@ Transport types are generated from openai/codex `rust-v0.170.0`,
 app-server-protocol. [License](licenses/codex-Apache-2.0.txt) and
 [NOTICE](licenses/codex-NOTICE.txt) are retained. Source schemas and the
 reproducible generator are included.
+
+## keyring
+
+- Package and version: `keyring` 3.6.3
+- Authors: Walther Chen and Daniel Brotsky
+- License: MIT OR Apache-2.0
+- Upstream: <https://github.com/hwchen/keyring-rs> at commit
+  `315cbdf6c6a9153d8c9f88b56568f29862d3e39d`
+- Use in o8: voice-provider keys in the Linux Secret Service, from
+  `src-tauri/vendor/keyring-3.6.3`. Only its `Cargo.toml` is changed; see
+  `src-tauri/vendor/keyring-3.6.3/VENDORED.md`.
+- Full license text: `LICENSE-MIT` and `LICENSE-APACHE` in that directory
