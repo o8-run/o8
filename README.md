@@ -9,6 +9,8 @@
 
 [![CI](https://github.com/o8-run/o8/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/o8-run/o8/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/o8-run/o8)](https://github.com/o8-run/o8/releases) [![License: MIT](https://img.shields.io/github/license/o8-run/o8)](./LICENSE) [![Stars](https://img.shields.io/github/stars/o8-run/o8?style=flat)](https://github.com/o8-run/o8/stargazers) [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/TFK2x9A5WS) [![Follow @o8dotrun on X](https://img.shields.io/badge/follow-%40o8dotrun-000000?logo=x&logoColor=white)](https://x.com/o8dotrun)
 
+> New: [oper8](https://github.com/o8-run/oper8). A desktop app from the same people, where your coding agents review each other's pull requests and merge what passes. It has a Mac download. On Linux you run it from source, which we haven't tested ourselves yet. o8 Classic and o8 Next stay here.
+
 **Your agents write the code. o8 reviews it, sends it back until it's right, and merges it.**
 
 o8 is a free, open-source review and merge layer for coding agents. Write code wherever you like: T3 Code, Codex, Claude Code, Cursor, or your own editor. o8 takes the work in, and an independent agent, ideally a different model, reviews the actual diff. o8 sends the findings back to the author, re-reviews the fix, and merges the approved commit with a receipt. It runs on one machine, usually your biggest, and serves every tool and machine you connect.
