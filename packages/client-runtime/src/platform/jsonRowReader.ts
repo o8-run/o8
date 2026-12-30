@@ -5,6 +5,7 @@ import {
   PositiveInt,
   TrimmedNonEmptyString,
 } from "@oper8/contracts/baseSchemas";
+import { OrchestrationV2DynamicToolInput } from "@oper8/contracts/orchestrationV2";
 import { ProviderDriverKind, isProviderDriverKind } from "@oper8/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -59,6 +60,8 @@ const readers = new Map<SchemaAST.AST, Read | undefined>([
   [NonNegativeInt.ast, readInt(0)],
   [PositiveInt.ast, readInt(1)],
   [Schema.DateTimeUtcFromString.ast, readUtc],
+  // Only a missing key needs the codec's default.
+  [OrchestrationV2DynamicToolInput.ast, (value) => value],
 ]);
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>

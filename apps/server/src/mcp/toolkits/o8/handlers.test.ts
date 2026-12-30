@@ -8,8 +8,12 @@ import { O8AskToolkit } from "../../../o8Ask/AskMcpTools.ts";
 import { O8BotToolkit } from "../../../o8Bots/BotMcpTools.ts";
 import { O8BriefToolkit } from "../../../o8Brief/BriefMcpTools.ts";
 import { O8CanvasToolkit } from "../../../o8Canvas/CanvasMcpTools.ts";
+import { O8ChoicesToolkit } from "../../../o8Choices/ChoicesMcpTools.ts";
 import { O8ComputerUseToolkit } from "../../../o8ComputerUse/ComputerUseMcpTools.ts";
+import { O8CustomerReportsToolkit } from "../../../o8CustomerReports/CustomerReportsMcpTools.ts";
+import { O8FableToolkit } from "../../../o8Fable/FableMcpTools.ts";
 import { O8JobLineToolkit } from "../../../o8JobLine/JobLineMcpTools.ts";
+import { O8LimitsToolkit } from "../../../o8Limits/LimitsMcpTools.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as O8Handlers from "./handlers.ts";
@@ -33,8 +37,12 @@ it("describes the inputs of every oper8 tool as an object", () => {
     O8BotToolkit,
     O8BriefToolkit,
     O8CanvasToolkit,
+    O8ChoicesToolkit,
     O8ComputerUseToolkit,
+    O8CustomerReportsToolkit,
+    O8FableToolkit,
     O8JobLineToolkit,
+    O8LimitsToolkit,
     O8Toolkit,
   ].flatMap((toolkit) => Object.values<Tool.Any>(toolkit.tools));
   expect(

@@ -1,9 +1,10 @@
+import { environmentRenameLock } from "@oper8/client-runtime/environment-identity";
 import { AuthSettingsWriteScope } from "@oper8/contracts/auth";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import { ENVIRONMENT_NAME_MAX_LENGTH } from "@oper8/contracts/environment";
 import type { ServerConfig } from "@oper8/contracts/server";
 import { useRef, useState } from "react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useEnvironmentScope } from "~/state/session";
@@ -37,16 +38,13 @@ function RenameEnvironmentForm({
   readonly onSaveStart: () => () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, serverConfig } = target;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const blocked =
-    serverConfig === null
-      ? gt`Connect to this environment to rename it.`
-      : serverConfig.environment.capabilities.environmentName !== true
-        ? gt`Update oper8 on this environment to rename it.`
-        : !canWriteSettings
-          ? gt`Your session on this environment cannot change its settings.`
-          : null;
+  const blocked = environmentRenameLock(
+    { environment: serverConfig?.environment ?? null, canWriteSettings },
+    m,
+  );
   // Follows the live name until edited, so a rename from another device is not undone here.
   const [draft, setDraft] = useState<string | null>(null);
   const name = draft ?? target.label;

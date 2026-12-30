@@ -108,3 +108,11 @@ export function queuedRunsInDeliveryOrder(
     next.lane.index += 1;
   }
 }
+
+/** The first message that would start once the running turn ends; wakes and held messages are not one. */
+export const messageWaitingInLine = (
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+): OrchestrationV2Run | undefined =>
+  queuedRunsInDeliveryOrder(projection).find(
+    (run) => run.queueHeld !== true && !isAutomaticCompletionRun(projection, run),
+  );

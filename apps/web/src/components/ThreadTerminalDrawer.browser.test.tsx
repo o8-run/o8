@@ -14,6 +14,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { GhosttyTerminalSurfaceOptions } from "@oper8/terminal-ghostty/surface";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
+import { registerCommands } from "../shortcuts/dispatcher";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@oper8/terminal-ghostty/links";
 import { expect, it, vi } from "vite-plus/test";
@@ -28,6 +29,9 @@ const fixture = vi.hoisted(() => ({
   emitFocusInput: false,
   typeIntoSurface: null as ((data: string) => void) | null,
   pressKey: null as ((event: KeyboardEvent) => boolean) | null,
+  shellCwd: null as string | null,
+  locateCommand: {},
+  focused: 0,
   writes: [] as Array<{ threadId: string; data: string; expectedPid?: number }>,
   writeFramings: [] as Array<{
     plainWrite?: "start" | "continue" | "end" | "abort";
@@ -91,8 +95,11 @@ const createFakeSurface = (options: GhosttyTerminalSurfaceOptions): object =>
     {
       input: document.createElement("textarea"),
       focus: () => {
+        fixture.focused += 1;
         if (fixture.emitFocusInput) options.onData("\u001b[I");
       },
+      pasteFromClipboard: async (readText: () => Promise<string>) =>
+        options.onData(await readText()),
       write: (data: string) => fixture.messages.push(data),
       resetAndWrite: (data: string) => fixture.resets.push(data),
       setSharedGrid: (grid: { cols: number; rows: number } | null) =>
@@ -262,6 +269,9 @@ vi.mock("../state/use-atom-command", () => ({
         bracketedPaste?: "start" | "continue" | "end" | "abort";
       };
     }) => {
+      if (command === fixture.locateCommand) {
+        return AsyncResult.success({ cwd: fixture.shellCwd });
+      }
       if (command === fixture.resizeCommand) return fixture.runResize(args);
       if (args.input.data !== undefined) {
         const { threadId, data, expectedPid, plainWrite, bracketedPaste } = args.input;
@@ -289,7 +299,11 @@ vi.mock("../state/use-atom-command", () => ({
 vi.mock("../state/server", async () => {
   const Atom = await import("effect/reactivity/Atom");
   const config = Atom.make(null);
-  return { serverEnvironment: { configValueAtom: () => config } };
+  return {
+    primaryServerKeybindingsAtom: Atom.make([]),
+    serverEnvironment: { configValueAtom: () => config },
+    themeServerEnvironmentThemesAtom: Atom.make(null),
+  };
 });
 vi.mock("../state/terminal", () => ({
   terminalEnvironment: {
@@ -298,6 +312,24 @@ vi.mock("../state/terminal", () => ({
     metadata: ({ environmentId }: { environmentId: EnvironmentId }) =>
       fixture.terminalMetadata(environmentId),
   },
+}));
+vi.mock("../state/o8Terminal", () => ({
+  o8TerminalEnvironment: { locate: fixture.locateCommand },
+}));
+vi.mock("../state/queries", () => ({
+  useComposerPathSearch: ({ query }: { query: string }) => ({
+    entries: [
+      { kind: "file", path: "src/a\nrm -rf b.ts" },
+      { kind: "file", path: "docs/Launch plan.md" },
+      { kind: "directory", path: "src/cart" },
+      { kind: "file", path: "src/cart/total.ts" },
+      { kind: "file", path: "src/cart/total.test.ts" },
+      { kind: "file", path: "package.json" },
+    ].filter((entry) => entry.path.toLowerCase().includes(query.toLowerCase())),
+    searchedQuery: query.trim(),
+    isPending: false,
+    error: null,
+  }),
 }));
 vi.mock("../state/preview", () => ({ previewEnvironment: { open: {} } }));
 vi.mock("../state/projects", async () => {
@@ -340,6 +372,7 @@ vi.mock("../hooks/useSettings", async () => {
 function Drawer(props: {
   threadRef: ScopedThreadRef;
   cwd?: string;
+  mode?: "drawer" | "panel";
   visible?: boolean;
   onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
   keybindings?: ResolvedKeybindingsConfig;
@@ -367,6 +400,7 @@ function Drawer(props: {
       onHeightChange={() => {}}
       onAddTerminalContext={() => {}}
       keybindings={props.keybindings ?? []}
+      {...(props.mode === undefined ? {} : { mode: props.mode })}
       {...(props.visible === undefined ? {} : { visible: props.visible })}
     />
   );
@@ -476,6 +510,54 @@ it("hands thread navigation shortcuts from a focused terminal back to the app", 
   ]);
 });
 
+it("hands a focused right-panel terminal's keys to the app only for commands that apply there", async () => {
+  const { other: threadRef } = setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  const keybindings = compileResolvedKeybindingsConfig([
+    ...DEFAULT_KEYBINDINGS,
+    { key: "ctrl+shift+y", command: "usage.open", when: "terminalFocus && !previewFocus" },
+  ]);
+  using commands = new DisposableStack();
+  commands.defer(
+    registerCommands(
+      {
+        "preview.toggle": () => {},
+        "preview.refresh": () => {},
+        "commandPalette.toggle": () => {},
+        "usage.open": () => {},
+      },
+      { keybindings: () => keybindings },
+    ),
+  );
+  await using _screen = await render(
+    <div data-preview-panel-mode="inline">
+      <Drawer
+        threadRef={threadRef}
+        mode="panel"
+        onCloseTerminal={() => {}}
+        keybindings={keybindings}
+      />
+    </div>,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  fixture.surfaceMounts.at(-1)!.focus();
+  const terminalHandles = (key: string, shiftKey: boolean) =>
+    fixture.surfaceOptions.at(-1)!.beforeKey(
+      new KeyboardEvent("keydown", {
+        key,
+        code: `Key${key.toUpperCase()}`,
+        ctrlKey: true,
+        shiftKey,
+      }),
+    );
+
+  expect([terminalHandles("J", true), terminalHandles("Y", true)]).toEqual([false, false]);
+  // `!terminalFocus` and `previewFocus` defaults stay with the shell.
+  expect([terminalHandles("k", false), terminalHandles("r", false)]).toEqual([true, true]);
+});
+
 it("refocuses and selects the find query when the find shortcut is pressed inside the find bar", async () => {
   const { other: threadRef } = setup();
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
@@ -508,6 +590,53 @@ it("refocuses and selects the find query when the find shortcut is pressed insid
   expect(event.defaultPrevented).toBe(true);
   expect(document.activeElement).toBe(input);
   expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["needle", 0, 6]);
+});
+
+it("types a found path where the cursor is, and nothing else", async () => {
+  const { other: threadRef } = setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  fixture.shellCwd = "/repo/src";
+  await using screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      keybindings={compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS)}
+    />,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const press = (init: KeyboardEventInit) =>
+    act(async () =>
+      fixture.surfaceOptions
+        .at(-1)!
+        .beforeKey(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ...init })),
+    );
+  const field = screen.getByRole("combobox", { name: "Find a file for the terminal" });
+
+  // Ctrl+P is the shell's previous command.
+  expect(await press({ ctrlKey: true })).toBe(true);
+  expect(await press({ metaKey: true })).toBe(false);
+  await expect.element(field).toHaveFocus();
+  // A name that would send a line is never offered.
+  await expect.element(screen.getByRole("option")).toHaveLength(5);
+  const focused = fixture.focused;
+  await userEvent.keyboard("{Escape}");
+  await expect.element(field).not.toBeInTheDocument();
+  expect([fixture.writes, fixture.focused]).toEqual([[], focused + 1]);
+
+  await press({ metaKey: true });
+  await userEvent.type(field, "total");
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await vi.waitFor(() =>
+    expect(fixture.writes.map((write) => write.data)).toEqual(["cart/total.test.ts"]),
+  );
+  await expect.element(field).not.toBeInTheDocument();
+
+  await press({ metaKey: true });
+  await userEvent.type(field, "plan");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(fixture.writes.at(-1)?.data).toBe("'../docs/Launch plan.md'"));
 });
 
 it("only activates terminal paths confirmed to exist on their environment", async () => {

@@ -23,6 +23,18 @@
       ]
     },
     {
+      "bundles": ["ios", "mobile"],
+      "license": "MIT",
+      "name": "Voicebridge (the intent that records from a locked iPhone)",
+      "sourceUrl": "https://github.com/s10ege/voicebridge",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 Soner Eroglu"]
+        }
+      ]
+    },
+    {
       "name": "opencode Office viewers",
       "bundles": ["web"],
       "license": "MIT",

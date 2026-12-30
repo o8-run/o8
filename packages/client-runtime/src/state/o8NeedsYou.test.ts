@@ -1,6 +1,8 @@
 import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@oper8/contracts/environment";
+import type { O8CustomerReport, O8CustomerReportsState } from "@oper8/contracts/o8CustomerReports";
 import type { O8JobLineState } from "@oper8/contracts/o8JobLine";
+import type { O8MailState } from "@oper8/contracts/o8Mail";
 import type { O8ReviewLoop, O8ReviewLoopState } from "@oper8/contracts/o8ReviewLoop";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -10,7 +12,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { dismissedO8ReviewsAtom, withO8ReviewDismissed } from "../o8Reviews.ts";
 import { threadKey } from "./entities.ts";
 import { presentThreadShell } from "./models.ts";
-import { createO8NeedsAtom } from "./o8NeedsYou.ts";
+import { createO8NeedsAtom, createO8NeedsKnownAtom } from "./o8NeedsYou.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import type { PendingThreadRequests } from "./threadRequests.ts";
 
@@ -77,6 +79,23 @@ const review = (id: string, patch: Partial<O8ReviewLoop>): O8ReviewLoop => ({
   ...patch,
 });
 
+const report = (id: string, status: O8CustomerReport["status"]): O8CustomerReport => ({
+  projectId: ProjectId.make("project"),
+  id,
+  text: "The page is blank",
+  expected: null,
+  page: null,
+  version: null,
+  at: at(0),
+  status,
+  attempt: 0,
+  threadId: null,
+  pullRequest: null,
+  stopped: null,
+  startedAt: null,
+  endedAt: null,
+});
+
 it("lists what waits for the owner, the most urgent first, and loads only chats that ask", () => {
   const stopped = review("stopped", { status: "failed", readyReason: null });
   const shells = Atom.make([
@@ -115,6 +134,30 @@ it("lists what waits for the owner, the most urgent first, and loads only chats 
       ],
     }),
   );
+  const mail = Atom.make(
+    AsyncResult.success<O8MailState>({
+      ready: true,
+      accounts: [],
+      items: [
+        {
+          id: "me@example.com/1",
+          account: "me@example.com",
+          from: "Dana",
+          subject: "The lease",
+          ask: "Dana wants the lease signed",
+          text: "Can you sign it?",
+          at: at(0),
+          url: "https://mail.google.com",
+        },
+      ],
+    }),
+  );
+  const reports = Atom.make(
+    AsyncResult.success<O8CustomerReportsState>({
+      sites: [],
+      reports: [report("from a customer", "new"), report("being fixed", "fixing")],
+    }),
+  );
   const line = Atom.make(AsyncResult.success(stoppedLine));
   const children = Atom.make([shell("child", { hasPendingApprovals: true })]);
   const readRequests = vi.fn((ref: ScopedThreadRef) => requests(threadKey(ref)));
@@ -125,6 +168,8 @@ it("lists what waits for the owner, the most urgent first, and loads only chats 
     connectedEnvironmentIdsAtom: Atom.make([local]),
     linesAtom: () => line,
     openReviewsAtom: () => reviews,
+    reportsAtom: () => reports,
+    mailAtom: () => mail,
   });
   const registry = AtomRegistry.make();
   const unmount = registry.mount(needs);
@@ -136,9 +181,21 @@ it("lists what waits for the owner, the most urgent first, and loads only chats 
           ? need.loop.id
           : need.kind === "job"
             ? `job, ${need.behind} behind`
-            : need.title,
+            : need.kind === "mail"
+              ? need.item.ask
+              : need.kind === "report"
+                ? need.report.id
+                : need.title,
       );
-  expect(listed()).toEqual(["child", "asks", "job, 1 behind", "ready", "stopped"]);
+  expect(listed()).toEqual([
+    "child",
+    "asks",
+    "job, 1 behind",
+    "from a customer",
+    "Dana wants the lease signed",
+    "ready",
+    "stopped",
+  ]);
   expect(readRequests).toHaveBeenCalledTimes(2);
 
   // A chat's row changes with every step of its agent; the list must not.
@@ -148,6 +205,44 @@ it("lists what waits for the owner, the most urgent first, and loads only chats 
 
   registry.update(dismissedO8ReviewsAtom, (dismissed) => withO8ReviewDismissed(dismissed, stopped));
   expect(listed()).not.toContain("stopped");
+  unmount();
+  registry.dispose();
+});
+
+it("knows that nothing waits only once every computer and chat has answered", () => {
+  const nothing = { lines: [], projects: [], loops: [], sites: [], reports: [] };
+  const answer = Atom.make<AsyncResult.AsyncResult<typeof nothing, never>>(
+    AsyncResult.success(nothing),
+  );
+  const mail = Atom.make<AsyncResult.AsyncResult<O8MailState, string>>(AsyncResult.initial());
+  const connected = Atom.make<ReadonlyArray<EnvironmentId>>([]);
+  const chats = Atom.make(false);
+  const requests = Atom.make<PendingThreadRequests | null>(null);
+  const known = createO8NeedsKnownAtom({
+    threadShellsAtom: Atom.make([shell("asks", { hasPendingApprovals: true }), shell("quiet", {})]),
+    childThreadInputsAtom: () => Atom.make([]),
+    pendingRequestsAtom: () => requests,
+    connectedEnvironmentIdsAtom: connected,
+    linesAtom: () => answer,
+    openReviewsAtom: () => answer,
+    reportsAtom: () => answer,
+    mailAtom: () => mail,
+    chatsKnownAtom: chats,
+  });
+  const registry = AtomRegistry.make();
+  const unmount = registry.mount(known);
+  registry.set(chats, true);
+  registry.set(requests, { approvals: [], userInputs: [] });
+  // A computer that cannot answer has nothing to say, so nobody waits for it.
+  registry.set(mail, AsyncResult.fail("no mail here"));
+  expect(registry.get(known)).toBe(false);
+  registry.set(connected, [local]);
+  expect(registry.get(known)).toBe(true);
+  registry.set(mail, AsyncResult.initial());
+  expect(registry.get(known)).toBe(false);
+  registry.set(mail, AsyncResult.fail("no mail here"));
+  registry.set(requests, null);
+  expect(registry.get(known)).toBe(false);
   unmount();
   registry.dispose();
 });

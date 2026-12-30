@@ -83,7 +83,12 @@ const heldFor = (
 
 describe("what always waits for the owner", () => {
   it("knows an area by the names of its files, and leaves ordinary files alone", () => {
-    for (const path of ["src/lib/auth/session.ts", "app/LoginForm.tsx", ".env.example"])
+    for (const path of [
+      "src/lib/auth/session.ts",
+      "app/LoginForm.tsx",
+      ".env.example",
+      "app/docs/login/route.ts",
+    ])
       expect(heldName(path)).toBe(
         `It changes sign-in or permissions (${path}), so it waits for you.`,
       );
@@ -96,6 +101,8 @@ describe("what always waits for the owner", () => {
       "Dockerfile",
       "vercel.json",
       "scripts/deploy.sh",
+      ".npmrc",
+      "crates/a/.cargo/config.toml",
     ])
       expect(heldName(path)).toContain("how the project is released or deployed");
     for (const path of [
@@ -104,6 +111,7 @@ describe("what always waits for the owner", () => {
       "src/components/Button.tsx",
       "src/tokenizer.ts",
       "docs/payments.md",
+      "src/i18n/translations/checkout.ts",
       "public/login.png",
       "src/lib/release-notes-view.tsx",
       "package.json",
@@ -192,6 +200,24 @@ describe("what always waits for the owner", () => {
       expect(takenOut).toBe("It takes out tests (src/totals.test.ts), so it waits for you.");
       expect(skipped).toBe("It switches off tests (src/totals.test.ts), so it waits for you.");
       expect(script).toBe("It changes which tests run (package.json), so it waits for you.");
+    }),
+  );
+
+  it.live("holds what is written so that a search by line would miss it", () =>
+    Effect.gen(function* () {
+      const nul = String.fromCharCode(0);
+      const [install, script, moved, stray, text] = yield* heldFor([
+        { "package.json": '{"version":"1.0.0","scripts":{"test":"vitest","postinstall":"x"}}' },
+        { "package.json": '{"version":"1.0.0","scripts":{"test":"true"}}' },
+        { "package.json": '{"version":"1.0.0","scripts":{"lint":"oxlint","test":"vitest"}}' },
+        { "src/totals.ts": `// ${nul}\nexport const ok = await bcrypt.compare(a, b);\n` },
+        { "src/i18n/en.ts": "export const ok = await stripe.refunds.create(all);\n" },
+      ]);
+      expect(install).toContain("released or deployed (package.json)");
+      expect(script).toContain("which tests run (package.json)");
+      expect(moved).toBeNull();
+      expect(stray).toContain("sign-in or permissions (src/totals.ts)");
+      expect(text).toContain("payments (src/i18n/en.ts)");
     }),
   );
 

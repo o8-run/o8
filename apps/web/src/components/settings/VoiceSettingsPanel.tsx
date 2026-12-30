@@ -101,6 +101,7 @@ import {
   APPLE_SPEECH_LABEL,
   useVoiceTranscriptionDestination,
 } from "../../speech/useEnvironmentSpeechInput";
+import { O8SettingsSections } from "../../o8/webExtensions"; // oper8
 import { ComposerSpeechControls } from "../chat/ComposerSpeechButton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { SpeechProviderIcon as CloudSpeechLogo } from "./SpeechProviderIcon";
@@ -143,7 +144,7 @@ import {
   SettingsSection,
   useSettingsControlLock,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { separateModelSeed, useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -662,6 +663,7 @@ function CleanupModelRow() {
                   instanceEntries={instanceEntries}
                   modelOptionsByInstance={modelOptionsByInstance}
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  settingLabel={gt`Cleanup model`}
                   getModelDisabledReason={modelDisabledReason}
                   onInstanceModelChange={(instanceId, model) =>
                     setModel(pickModelSelection(selection, instanceId, model))
@@ -1440,6 +1442,7 @@ function TranscriptionTest(props: {
 }
 
 export function VoiceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const [rawAudio, setRawAudio] = useRawAudioChoice();
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1561,6 +1564,7 @@ export function VoiceSettingsPanel() {
     "transcription-test",
     "voice-dictionary",
     "speech-project-dictionary",
+    "speech-cleanup-instructions",
     "speech-post-processing-model",
     "speech-correction-word",
   ];
@@ -1584,12 +1588,13 @@ export function VoiceSettingsPanel() {
           : !model || model.state === "missing-model"
             ? "speech-models"
             : undefined,
+        "speech-cleanup-instructions": cleanupEnabled ? undefined : "speech-post-processing",
         "speech-post-processing-model":
           cleanupEnabled && settingsScope ? undefined : "speech-post-processing",
         "speech-correction-word": cleanupEnabled ? undefined : "speech-post-processing",
       }}
     >
-      <SettingsSection id="voice-transcription" title={gt`Transcription`}>
+      <SettingsSection {...subsection("voice-transcription")}>
         <SettingsRow
           {...setting("voice-transcription-destination")}
           devicePreference
@@ -2031,6 +2036,8 @@ export function VoiceSettingsPanel() {
           {cleanupEnabled ? (
             <AdvancedGroup title={gt`Cleanup`}>
               <SettingsRow
+                // The model list above can push Cleanup off screen after the initial scroll.
+                id={catalog.loading ? undefined : setting("speech-cleanup-instructions").id}
                 title={gt`Instructions`}
                 devicePreference
                 description={
@@ -2119,6 +2126,7 @@ export function VoiceSettingsPanel() {
           ) : null}
         </AdvancedSettings>
       </SettingsSection>
+      <O8SettingsSections page="/settings/voice" /> {/* oper8 */}
       <ReadAloudSettingsSection />
     </SettingsPageContainer>
   );

@@ -31,7 +31,9 @@ import {
   ChevronUpIcon,
   Clock3Icon,
   MessagesSquareIcon,
+  PauseIcon,
   PencilIcon,
+  PlayIcon,
   XIcon,
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
@@ -55,10 +57,12 @@ import { Kbd, KbdGroup } from "../ui/kbd";
 import { toastManager } from "../ui/toast";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import type { ModelSelection } from "@oper8/contracts/modelSelection";
 import type { TimestampFormat } from "@oper8/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
+import { useModelSwitchNote } from "./V2LifecycleRow";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -90,12 +94,27 @@ function queuedImageResources(projection: ThreadQueueProjection | undefined) {
   );
 }
 
+function WaitingModel(props: {
+  environmentId: EnvironmentId;
+  chat: ModelSelection;
+  once: ModelSelection;
+}) {
+  const note = useModelSwitchNote(props.environmentId, {
+    from: props.chat,
+    to: props.once,
+    once: true,
+  });
+  return note && <span className="shrink-0 px-1">{note}</span>;
+}
+
 export function QueuedRunsControl({
   ref,
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
   readonly canOperateThread: boolean;
+  /** The server can skip one waiting message until it is resumed. */
+  readonly canPause: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
@@ -127,6 +146,7 @@ export function QueuedRunsControl({
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
+  const pause = useAtomCommand(threadEnvironment.pauseQueuedRun);
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
@@ -141,6 +161,8 @@ export function QueuedRunsControl({
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
+  // The line skips a paused message, so the shortcut does too.
+  const nextIndex = queued.findIndex(({ run }) => run.queuePaused !== true);
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
     !props.workspaceMissing &&
     (workflow?.canSendNow === true ||
@@ -165,6 +187,8 @@ export function QueuedRunsControl({
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
       serverIndex,
+      paused: run.queuePaused === true,
+      modelOnce: run.modelOnce === true ? run.modelSelection : null,
       text,
       // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
       editable: context?.guest === undefined,
@@ -187,6 +211,8 @@ export function QueuedRunsControl({
       startsOwnTurn: false,
       stopBlocksPromotion: false,
       serverIndex: null,
+      paused: false,
+      modelOnce: null,
       text: message.text,
       editable: true,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
@@ -230,7 +256,7 @@ export function QueuedRunsControl({
 
   useImperativeHandle(ref, () => ({
     steerNext(repeat) {
-      const next = queued[0];
+      const next = queued[nextIndex];
       if (!next) return optimisticQueued.length > 0;
       // Keep the chord whenever a queued head exists, even if blocked or being edited,
       // so it cannot fall through to submit the composer draft or insert a line break.
@@ -289,6 +315,23 @@ export function QueuedRunsControl({
     const result = await reorder({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId, beforeRunId },
+    });
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title:
+          errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+          messages(msg("An error occurred.")),
+      });
+    }
+  };
+
+  const setPaused = async (runId: RunId, paused: boolean) => {
+    setBusyRunId(runId);
+    const result = await pause({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId, paused },
     });
     setBusyRunId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -389,12 +432,24 @@ export function QueuedRunsControl({
                     )}
                   </span>
                 ) : null}
+                {item.modelOnce && projection && !isEditing ? (
+                  <WaitingModel
+                    environmentId={props.environmentId}
+                    chat={projection.thread.modelSelection}
+                    once={item.modelOnce}
+                  />
+                ) : null}
+                {item.paused && !isEditing ? (
+                  <span className="px-1 text-muted-foreground">
+                    <T context="a waiting message the line skips">Paused</T>
+                  </span>
+                ) : null}
                 {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}
                       label={
-                        item.serverIndex === 0 && steerShortcutLabel
+                        item.serverIndex === nextIndex && steerShortcutLabel
                           ? workflow?.canSendNow
                             ? gt`Start a turn with this message (${{ shortcut: steerShortcutLabel }})`
                             : workflow?.promoteSkipsCompaction
@@ -423,7 +478,7 @@ export function QueuedRunsControl({
                       >
                         <ArrowUpIcon />
                         <T>Send now</T>
-                        {item.serverIndex === 0 && steerShortcutKeyParts ? (
+                        {item.serverIndex === nextIndex && steerShortcutKeyParts ? (
                           <span aria-hidden className="inline-flex pointer-coarse:hidden">
                             <KbdGroup>
                               {steerShortcutKeyParts.map((part, index) => (
@@ -498,6 +553,30 @@ export function QueuedRunsControl({
                         <PencilIcon />
                       </Button>
                     </SharedTooltipTrigger>
+                    {props.canOperateThread && props.canPause ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <Button
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            aria-label={
+                              item.paused ? gt`Resume queued message` : gt`Pause queued message`
+                            }
+                            disabled={item.runId === null || busyRunId !== null}
+                            onClick={() => {
+                              if (item.runId !== null) void setPaused(item.runId, !item.paused);
+                            }}
+                          />
+                        }
+                        label={
+                          item.paused
+                            ? gt`Resume: it goes out when its turn comes`
+                            : gt`Pause: the messages behind it go first`
+                        }
+                      >
+                        {item.paused ? <PlayIcon /> : <PauseIcon />}
+                      </SharedTooltipTrigger>
+                    ) : null}
                     <SharedTooltipTrigger
                       render={
                         <Button

@@ -2,9 +2,6 @@ import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type { ContextMenuSource } from "@oper8/contracts/ipc";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { assistantCitationsToPlainText } from "@oper8/shared/assistantCitations";
-import { replaceComposerContextReferences } from "@oper8/shared/composerContextReferences";
-import { composerFileLinksToPlainText } from "@oper8/shared/composerInlineTokens";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -16,7 +13,7 @@ import {
 } from "react";
 import type { EnvironmentProject } from "@oper8/client-runtime/state/shell";
 import { useShallow } from "zustand/react/shallow";
-import { terminalContextDisplayLabels } from "~/lib/terminalContext";
+import { composerDraftPreview } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
@@ -147,21 +144,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const composer = props.composer ?? EMPTY_COMPOSER_PARTS;
   const gt = useGT();
   const resolve = useMessages();
-  const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
-  const promptPreview =
-    assistantCitationsToPlainText(
-      composerFileLinksToPlainText(
-        replaceComposerContextReferences(
-          composer.prompt,
-          (occurrence) =>
-            (occurrence.kind === "terminal"
-              ? terminalLabels.get(occurrence.contextId)
-              : undefined) ?? occurrence.label,
-        ),
-      ),
-    )
-      .trim()
-      .split("\n", 1)[0] ?? "";
+  const promptPreview = composerDraftPreview(composer, resolve);
   // images mirrors persistedAttachments once rehydration finishes; before
   // that only the persisted list is populated, hence max not sum.
   const attachmentCount =

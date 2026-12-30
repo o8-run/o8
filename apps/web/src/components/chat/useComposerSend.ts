@@ -10,6 +10,7 @@ import {
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
+  isCompactCommandMessage,
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
   shouldDockDraftHeroForSubmission,
@@ -25,7 +26,7 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@oper8/shared/usageLimits";
-import { isSkillReloadCommand } from "@oper8/client-runtime/providerSkills";
+import { skillReloadRefresh } from "@oper8/client-runtime/providerSkills";
 import { AuthOrchestrationOperateScope } from "@oper8/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type {
@@ -66,6 +67,7 @@ import {
   type ComposerSubmissionIntent,
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
+import { offerUndoSend } from "../../state/o8UndoSend";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -483,6 +485,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
+    modelOnce?: ModelSelection,
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -531,7 +534,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // Read before any wait; the composer on screen may belong to another thread after it.
     let sendCtx = detachedOverride
       ? detachedOverride.sendContext
-      : composerRef.current?.getSendContext();
+      : composerRef.current?.getSendContext(modelOnce);
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing
@@ -748,6 +751,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setThreadError(activeThread.id, capabilities.fileBlockReason);
         return;
       }
+      const targetAtSend = composerRef.current?.getAttachmentTargetKey();
       const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
       sendInFlightRef.current = true;
       if (capabilities.supportsAttachmentUploads) startDraftAttachmentUploads(snapshot.attachments);
@@ -822,7 +826,18 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       // Answering a question, the composer shows the answer, which lives apart from this draft.
       if (startedOk && currentRouteThreadKeyRef.current === routeThreadKey) {
-        if (!sendCtx.answeringPendingUserInput && promptRef.current === promptAtSend) {
+        if (sendCtx.answeringPendingUserInput) {
+          const composer = composerRef.current;
+          if (
+            composer &&
+            composer.getAttachmentTargetKey() === targetAtSend &&
+            promptRef.current === promptAtSend
+          ) {
+            composer.clearPendingAnswer();
+          }
+          return;
+        }
+        if (promptRef.current === promptAtSend) {
           setComposerDraftPrompt(composerDraftTarget, "");
           promptRef.current = "";
         }
@@ -891,6 +906,7 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedProviderModels: ctxSelectedProviderModels,
       selectedPromptEffort: ctxSelectedPromptEffort,
       selectedModelSelection: ctxSelectedModelSelection,
+      modelOnce: answersOnce,
     } = sendCtx;
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
@@ -1660,7 +1676,7 @@ export function useComposerSend(input: ComposerSendInput) {
             attachments: [],
             idleCompaction: "onReturn",
           },
-          modelSelection: ctxSelectedModelSelection,
+          ...(answersOnce ? {} : { modelSelection: ctxSelectedModelSelection }),
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           waitForSession: true,
@@ -1670,6 +1686,20 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = compactResult;
       }
     }
+
+    const reportSent =
+      failure === null &&
+      turnAttachmentsResult._tag === "Success" &&
+      // A steer joins a turn that is already under way.
+      optimisticMessage.inputIntent !== "steer" &&
+      !isCompactCommandMessage(optimisticMessage)
+        ? offerUndoSend({
+            threadRef: scopeThreadRef(environmentId, threadIdForSend),
+            messageId: messageIdForSend,
+            snapshot: sendSnapshot,
+            startsChat: isLocalDraftThread,
+          })
+        : null;
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
@@ -1745,6 +1775,7 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
+          ...(answersOnce ? { modelOnce: true } : {}),
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
@@ -1785,16 +1816,13 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        if (isSkillReloadCommand(trimmed)) {
-          void refreshProviders({
-            environmentId,
-            input: {
-              instanceId: ctxSelectedModelSelection.instanceId,
-              cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
-              fresh: true,
-            },
-          });
-        }
+        const skillRefresh = skillReloadRefresh({
+          prompt: trimmed,
+          environmentId,
+          instanceId: ctxSelectedModelSelection.instanceId,
+          cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
+        });
+        if (skillRefresh) void refreshProviders(skillRefresh);
         if (checkoutPullRequestUrl) {
           linkCheckoutPullRequest(
             scopeThreadRef(environmentId, threadIdForSend),
@@ -1841,6 +1869,7 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
 
+    reportSent?.(turnStartSucceeded);
     // A message can wait while its server is removed, which cleared the drafts of its threads.
     const serverRemoved = readEnvironmentPresentation(environmentId) === undefined;
     if (failure !== null && !serverRemoved) {

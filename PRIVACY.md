@@ -10,6 +10,8 @@ oper8 collects no usage data. It sends no crash reports or traces, to us or anyo
 - **Version lists.** It asks where each agent is published (npm, Anthropic, Google) for the newest version, and this repository for the current list of models. A downloaded release of oper8 also checks here for a newer one.
 - **A public price list** of AI models on GitHub, to work out what your usage costs.
 - **Google, for site icons.** When a chat shows a link to a public site, the small icon beside it comes from Google. Google gets the site's name, such as `example.com`, and not the page.
+- **Your Gmail**, only if you turn a mailbox on. It is read on your computer with your own Google sign-in, and new messages go to the text model you chose. oper8 saves drafts and never sends mail.
+- **Your app's list of customer reports**, only if you enter its address. oper8 fetches new reports from there and tells it when one is answered.
 - **Your own monitoring server**, only if you enter its address in Diagnostics. oper8 has no monitoring address built in.
 
 The version and price lists are plain requests for public files. They carry no account, no ID, and nothing from your chats or code.

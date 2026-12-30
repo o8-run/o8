@@ -319,5 +319,5 @@ function DrawTalkSettingsSection() {
 export const DrawTalkWebFeature = defineO8WebFeature({
   id: "o8.draw-talk",
   host: DrawTalkHost,
-  settingsSection: DrawTalkSettingsSection,
+  settings: { page: "/settings/voice", section: DrawTalkSettingsSection },
 });

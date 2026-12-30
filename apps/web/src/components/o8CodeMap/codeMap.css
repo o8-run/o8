@@ -1,0 +1,99 @@
+/* The code map is a table seen at a slant. Areas are thin slabs on it, and blocks stand on them. */
+@property --o8-tall {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+[data-o8-code-map] {
+  /* In a card the theme's background is see-through, and a block never is. */
+  --o8-ground: oklch(from var(--popover) l c h / 1);
+  --o8-slab: color-mix(in oklab, var(--o8-ground) 22%, white);
+  --o8-slab-wall: color-mix(in oklab, var(--foreground) 17%, var(--o8-slab));
+  --o8-plain: color-mix(in oklab, var(--foreground) 7%, var(--o8-slab));
+  --o8-plain-wall: color-mix(in oklab, var(--foreground) 30%, var(--o8-slab));
+  --o8-shadow: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+.dark [data-o8-code-map] {
+  --o8-slab: color-mix(in oklab, var(--foreground) 13%, var(--o8-ground));
+  --o8-slab-wall: color-mix(in oklab, black 42%, var(--o8-slab));
+  --o8-plain: color-mix(in oklab, var(--foreground) 8%, var(--o8-slab));
+  --o8-plain-wall: color-mix(in oklab, black 34%, var(--o8-slab));
+  --o8-shadow: color-mix(in oklab, black 42%, transparent);
+}
+
+[data-map-slab] {
+  --o8-wall: var(--o8-slab-wall);
+  background: var(--o8-slab);
+}
+[data-map-ground] {
+  background: var(--o8-shadow);
+  filter: blur(11px);
+}
+
+[data-map-part] {
+  --o8-tall: var(--o8-rest);
+  --o8-top: color-mix(in oklab, var(--primary) var(--o8-tint), var(--o8-slab));
+  --o8-wall: color-mix(
+    in oklab,
+    var(--foreground) 16%,
+    color-mix(in oklab, var(--primary) calc(var(--o8-tint) * 1.9 + 12%), var(--o8-slab))
+  );
+  transition: --o8-tall 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* On a dark table what stands higher is lighter, and its walls lie in its own shadow. */
+.dark [data-map-part] {
+  --o8-top: color-mix(
+    in oklab,
+    var(--primary) calc(var(--o8-tint) * 0.45),
+    color-mix(in oklab, var(--foreground) calc(var(--o8-tint) * 0.9 + 3%), var(--o8-slab))
+  );
+  --o8-wall: color-mix(in oklab, black 36%, var(--o8-top));
+}
+/* It keeps covering the lines under it, so it pales and does not turn see-through. */
+[data-map-part][data-map-part][data-aside] {
+  --o8-top: color-mix(in oklab, var(--primary) calc(var(--o8-tint) * 0.3), var(--o8-slab));
+  --o8-wall: var(--o8-slab-wall);
+}
+[data-map-part][data-aside] > [data-map-face] > * {
+  opacity: 0.45;
+}
+/* Code that stands beside the real thing: tests, scripts, examples. */
+[data-map-part][data-map-part][data-plain] {
+  --o8-top: var(--o8-plain);
+  --o8-wall: var(--o8-plain-wall);
+}
+[data-map-face] {
+  background: var(--o8-top);
+  outline: 0 solid var(--primary);
+  outline-offset: -2px;
+}
+[data-map-part][data-plain] > [data-map-face] {
+  background: repeating-linear-gradient(
+      -45deg,
+      color-mix(in oklab, var(--foreground) 9%, transparent) 0 1px,
+      transparent 1px 5px
+    )
+    var(--o8-top);
+}
+[data-map-tile] {
+  background: color-mix(in oklab, var(--o8-slab) 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--o8-wall) 22%, transparent);
+}
+[data-map-tile="here"] {
+  background: color-mix(in oklab, var(--primary) 34%, var(--o8-slab));
+}
+[data-map-part]:hover {
+  --o8-tall: calc(var(--o8-rest) + 3px);
+}
+[data-map-part][data-held] {
+  --o8-tall: calc(var(--o8-rest) + 9px);
+}
+[data-map-part]:is([data-picked], [data-busy], :focus-visible) > [data-map-face] {
+  outline-width: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-map-part] {
+    transition: none;
+  }
+}

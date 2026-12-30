@@ -13,6 +13,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 
 function SymonVoiceSettingsSection() {
@@ -20,12 +21,24 @@ function SymonVoiceSettingsSection() {
   const m = useMessages();
   const locale = useLocale();
   const environmentId = usePrimaryEnvironmentId();
-  const state = useEnvironmentQuery(
+  const { data: state, error } = useEnvironmentQuery(
     environmentId === null ? null : o8Symon.live({ environmentId, input: {} }),
     m,
-  ).data;
+  );
   const setVoice = useAtomCommand(o8Symon.setVoice, { label: "Symon's voice" });
-  if (environmentId === null || !state) return null;
+  if (environmentId === null || (state === null && error !== null)) return null;
+  // First in the page, so its place is kept until the server says how he sounds.
+  if (state === null) {
+    return (
+      <SettingsSection id="symon" title={gt`Symon`}>
+        <SettingsRow
+          title={gt`Symon's voice on calls`}
+          description={<Skeleton className="my-1 h-7 w-full max-w-md" />}
+          control={<Skeleton shape="card" className="h-8 w-28 sm:h-7" />}
+        />
+      </SettingsSection>
+    );
+  }
 
   const save = async (voice: O8SymonVoice) => {
     const result = await setVoice({ environmentId, input: { voice } });
@@ -83,6 +96,6 @@ function SymonVoiceSettingsSection() {
 export const SymonWebFeature = defineO8WebFeature({
   id: "o8.symon",
   sidebarSection: withSymon(SymonSidebarRow),
-  settingsSection: withSymon(SymonVoiceSettingsSection),
+  settings: { page: "/settings/voice", section: withSymon(SymonVoiceSettingsSection) },
   host: SymonCallPill,
 });

@@ -1,10 +1,12 @@
 import { scopeThreadRef } from "@oper8/client-runtime/environment";
+import { weekShareText } from "@oper8/client-runtime/state/o8-limits";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import type { ThreadCostRow } from "@oper8/contracts/usage";
 import { ThreadId } from "@oper8/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 
+import { o8Limits } from "../../state/o8Limits";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -20,6 +22,14 @@ function formatTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
   if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
   return String(tokens);
+}
+
+/** What each chat used of the running week's limit, by chat. */
+function useWeekShares(environmentId: EnvironmentId | null): ReadonlyMap<string, number> {
+  const { data } = useEnvironmentQuery(
+    environmentId === null ? null : o8Limits.weekShares({ environmentId, input: {} }),
+  );
+  return new Map(data?.threads.map(({ threadId, weekPercent }) => [threadId, weekPercent]));
 }
 
 /**
@@ -42,6 +52,7 @@ export function UsageThreadCosts(props: {
         }),
     m,
   );
+  const shares = useWeekShares(props.environmentId);
   if (props.environmentId === null || error || !data || data.rows.length === 0) return null;
   const environmentId = props.environmentId;
   const open = (row: ThreadCostRow) =>
@@ -78,7 +89,12 @@ export function UsageThreadCosts(props: {
                 {row.models.length > 0 ? ` · ${row.models.join(", ")}` : ""}
               </span>
             </span>
-            <span className="shrink-0 text-right text-sm text-foreground tabular-nums">
+            {shares.has(row.threadId) ? (
+              <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+                {gt`${{ share: weekShareText(shares.get(row.threadId)!) }} of this week`}
+              </span>
+            ) : null}
+            <span className="min-w-14 shrink-0 text-right text-sm text-foreground tabular-nums">
               {row.unpricedTurns === row.turns ? gt`No price` : formatCost(row.costUsd)}
               {row.unpricedTurns > 0 && row.unpricedTurns < row.turns ? "+" : ""}
             </span>

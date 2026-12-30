@@ -31,8 +31,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { openCard, threadPullRequest } from "./canvasCardActions";
 import type { CardTool } from "./canvasCards";
-import { FAR } from "./cardFace";
-import { useFreeCanvas } from "./freeCanvasStore";
+import { useCardStep } from "./cardSteps";
 import { MAIN_PANE } from "./splitLayout";
 
 const ALMOST_FULL = 0.85;
@@ -58,12 +57,10 @@ export function CardStatus(props: {
   readonly id: string;
   readonly mainRef: ScopedThreadRef | null;
 }) {
-  const near = useFreeCanvas(
-    (state) => state.free && (state.view.zoom >= FAR || state.cornered === props.id),
-  );
+  const full = useCardStep(props.id, false) === "full";
   const threadRef = props.id === MAIN_PANE ? props.mainRef : parseScopedThreadKey(props.id);
   const shell = useQuietThreadShell(threadRef);
-  return near && threadRef && shell ? <ChatStatus threadRef={threadRef} shell={shell} /> : null;
+  return full && threadRef && shell ? <ChatStatus threadRef={threadRef} shell={shell} /> : null;
 }
 
 function ChatStatus(props: {

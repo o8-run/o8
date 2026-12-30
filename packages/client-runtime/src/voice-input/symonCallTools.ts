@@ -1,4 +1,7 @@
-import type { EnvironmentSymonQuickRequest } from "@oper8/contracts/speech";
+import type {
+  EnvironmentSymonMessage,
+  EnvironmentSymonQuickRequest,
+} from "@oper8/contracts/speech";
 
 /** Shared with the computer's session: the tools his voice can call. */
 export const SYMON_CALL_TOOLS = {
@@ -52,6 +55,19 @@ export function placeCalls<
     placed.push(message);
   }
   return [...placed, ...spoken.slice(next)];
+}
+
+/** What he wrote since the last read, as a call uses it: answers to what was asked, and news. */
+export function sortSymonNews(messages: ReadonlyArray<EnvironmentSymonMessage>) {
+  const answers: string[] = [];
+  const notes: string[] = [];
+  for (const { from, kind, text, errand } of messages) {
+    if (from !== "symon" || kind === "update" || kind === "call" || !text.trim()) continue;
+    // Never an answer: it would be taken for the reply to whatever was asked last.
+    if (errand) notes.push(`The chat "${errand.title}" ended the work it had. It says:\n${text}`);
+    else (kind === "note" ? notes : answers).push(text);
+  }
+  return { answers, notes };
 }
 
 function readFields(args: unknown): Record<string, unknown> {

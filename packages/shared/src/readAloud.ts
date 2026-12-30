@@ -729,6 +729,36 @@ export function readAloudSentenceEnds(text: string) {
   return [...ends, text.length];
 }
 
+/** Letters a voice reads in a second at normal speed; one that writes a syllable counts for more. */
+export const READ_ALOUD_LETTERS_PER_SECOND = 15;
+const SYLLABLE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const LETTERS_PER_SYLLABLE = 3;
+
+/**
+ * The offset `seconds` of listening away from `at`, before it when negative, at the start of a
+ * sentence near there so nobody lands in the middle of one. Null when that is past the end.
+ */
+export function readAloudSkip(text: string, at: number, seconds: number, speed = 1) {
+  const step = Math.sign(seconds);
+  const edge = step < 0 ? 0 : text.length;
+  const letters = Math.abs(seconds) * speed * READ_ALOUD_LETTERS_PER_SECOND;
+  let target = at;
+  for (let read = 0; read < letters && target !== edge; target += step) {
+    read += SYLLABLE.test(text.charAt(target)) ? LETTERS_PER_SYLLABLE : 1;
+  }
+  if (target === 0) return 0;
+  const ends = readAloudSentenceEnds(text);
+  const near = (start: number | undefined) =>
+    start !== undefined && Math.abs(start - target) <= letters / 2 ? start : undefined;
+  if (step < 0) {
+    return near(ends.findLast((end) => end <= target) ?? 0) ?? spokenWordAt(text, target).start;
+  }
+  if (target === text.length) return null;
+  return (
+    near(ends.find((end) => end >= target && end < text.length)) ?? spokenWordAt(text, target).start
+  );
+}
+
 export function splitReadAloudText(text: string, limit = 3500) {
   return splitReadAloudSpans(text, limit).map((span) => span.text);
 }

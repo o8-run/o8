@@ -36,7 +36,6 @@ import {
   buildResolveConflictsPrompt,
   resolvePullRequestMergeMethod,
 } from "../../pullRequest/pullRequestDetail.logic";
-import { useInlineActionConfirm } from "../../pullRequest/useInlineActionConfirm";
 import {
   type PullRequestThreadTask,
   usePullRequestActionRunner,
@@ -50,6 +49,7 @@ import {
   usePullRequestDetail,
 } from "../../pullRequest/usePullRequestDetail";
 import { Button } from "../../ui/button";
+import { HoldButton } from "../../ui/hold-button";
 import { ScrollArea } from "../../ui/scroll-area";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { toastManager } from "../../ui/toast";
@@ -120,7 +120,7 @@ function StateText(props: {
         if (state.onItsOwn) return gt`Merged on its own`;
         return baseBranch === null ? gt`Merged` : gt`Merged into ${{ base: baseBranch }}`;
       case "merging":
-        return gt`Merging`;
+        return state.waits ? gt`Waiting to merge` : gt`Merging`;
       case "stopped":
         return gt`Stopped`;
       case "repairing-checks":
@@ -217,7 +217,6 @@ function MergeButton(props: {
     environmentId,
     detail.capabilities.stacks === true ? reference : null,
   );
-  const confirm = useInlineActionConfirm(pullRequestRefKey(reference));
   const mayMerge =
     detail.unresolvedThreadsBlockMerge !== true &&
     canPerformPullRequestAction(detail, "merge") &&
@@ -230,9 +229,13 @@ function MergeButton(props: {
     });
   if (!mayMerge) return null;
   return (
-    <Button size="xs" {...confirm.props("merge", onMerge)}>
-      {confirm.isArmed("merge") ? gt`Confirm merge?` : gt`Merge`}
-    </Button>
+    <HoldButton
+      key={detail.headSha}
+      size="xs"
+      label={gt`Hold to merge`}
+      question={`${gt`Merge #${{ number: reference.number }} into ${{ repository: reference.repository }}?`}\n${gt`It goes in right away.`}`}
+      onHeld={onMerge}
+    />
   );
 }
 
@@ -595,15 +598,15 @@ function LoopMergeButton(props: {
 }) {
   const gt = useGT();
   const actions = useReviewActions(props.environmentId, props.loop);
-  const confirm = useInlineActionConfirm(`${props.loop.id}:${props.loop.headSha}`);
   return (
-    <Button
+    <HoldButton
+      key={props.loop.headSha}
       size="xs"
+      label={gt`Hold to merge`}
+      question={actions.mergeQuestion}
       disabled={!actions.canApprove}
-      {...confirm.props("merge", () => void actions.approve({ confirmed: true }))}
-    >
-      {confirm.isArmed("merge") ? gt`Confirm merge?` : gt`Merge`}
-    </Button>
+      onHeld={() => void actions.approve({ confirmed: true })}
+    />
   );
 }
 

@@ -37,7 +37,7 @@ import { brain, symonBriefing, symonTalk, symonThreads } from "./symonBrain.ts";
 import * as SymonConversation from "./symonConversation.ts";
 import * as BotService from "../o8Bots/BotService.ts";
 import * as SymonJobs from "./symonJobs.ts";
-import { localCall, openSymonLive, type SymonMemory } from "./symonLive.ts";
+import { localCall, lockedCall, openSymonLive, type SymonMemory } from "./symonLive.ts";
 
 /** How long a call waits on a bot before Symon moves on; the answer still lands in its chat. */
 const CALL_BOT_WAIT_MS = 75_000;
@@ -472,6 +472,14 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         "symonAsk",
         Effect.fn("environment.voice.symonAsk")(function* (args) {
           yield* guard(args.endpoint.name);
+          const { requestId, text, threadId } = args.payload;
+          if (threadId !== undefined) {
+            if (Option.isNone(symonThreadWork))
+              return yield* failEnvironmentInvalidRequest("invalid_command");
+            return yield* symonThreadWork.value
+              .answer({ requestId, threadId, text })
+              .pipe(Effect.catch(() => failEnvironmentInvalidRequest("invalid_command")));
+          }
           return yield* symon
             .ask(
               args.payload.requestId,
@@ -558,7 +566,14 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         "symonTalk",
         Effect.fn("environment.voice.symonTalk")(function* (args) {
           yield* guard(args.endpoint.name);
-          const { callId, lines } = args.payload;
+          const { callId, lines, locked } = args.payload;
+          if (locked) {
+            const call = lockedCall(lines);
+            const { text, calls } = yield* symonTalk(call.system, call.tools, call.lines).pipe(
+              Effect.catch((error) => failEnvironmentInternal("internal_error", error)),
+            );
+            return { text, calls: [], needsUnlock: calls.length > 0 };
+          }
           let known = localCalls.get(callId);
           if (!known) {
             const { memory, roster, asked } = yield* callContext;

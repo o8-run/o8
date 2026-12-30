@@ -1,6 +1,8 @@
 import type { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@oper8/contracts/environment";
+import type { O8CustomerReport, O8CustomerReportsState } from "@oper8/contracts/o8CustomerReports";
 import { currentO8Job, type O8Job, type O8JobLineState } from "@oper8/contracts/o8JobLine";
+import type { O8MailItem, O8MailState } from "@oper8/contracts/o8Mail";
 import type { O8ReviewLoop, O8ReviewLoopState } from "@oper8/contracts/o8ReviewLoop";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -19,12 +21,15 @@ import { effectiveSnoozed } from "./threadSettled.ts";
 interface Waits {
   readonly key: string;
   readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
   /** When it began to wait. */
   readonly since: string | null;
 }
 
-interface InChat extends Waits {
+interface InProject extends Waits {
+  readonly projectId: ProjectId;
+}
+
+interface InChat extends InProject {
   readonly thread: ScopedThreadRef;
   /** The chat's own title. */
   readonly title: string;
@@ -36,8 +41,11 @@ export type O8Need =
   | (InChat & { readonly kind: "question"; readonly request: ThreadPendingUserInput })
   /** Something outside the chat that only a person can do, such as signing in. */
   | (InChat & { readonly kind: "chat"; readonly waitsFor: ReadonlyArray<string> })
-  | (Waits & { readonly kind: "job"; readonly job: O8Job; readonly behind: number })
-  | (Waits & { readonly kind: "review"; readonly loop: O8ReviewLoop });
+  | (InProject & { readonly kind: "job"; readonly job: O8Job; readonly behind: number })
+  | (InProject & { readonly kind: "review"; readonly loop: O8ReviewLoop })
+  /** What a customer of a site says is broken. */
+  | (InProject & { readonly kind: "report"; readonly report: O8CustomerReport })
+  | (Waits & { readonly kind: "mail"; readonly item: O8MailItem });
 
 export type O8NeedOf<Kind extends O8Need["kind"]> = Extract<O8Need, { readonly kind: Kind }>;
 
@@ -54,14 +62,23 @@ export const o8QuestionTitle = ({ questions }: O8NeedOf<"question">["request"]) 
     : null;
 };
 
-/** A waiting agent first, then a line that holds up other work, then what can be merged. */
+/** A waiting agent first, then a line that holds up other work, people, and what can be merged. */
 const RANK: Record<O8Need["kind"], number> = {
   approval: 0,
   question: 0,
   chat: 0,
   job: 1,
-  review: 2,
+  report: 2,
+  mail: 3,
+  review: 4,
 };
+
+/** A chat put away does not ask, and its requests are not loaded. */
+const isListed = (shell: EnvironmentThreadShell, now: string) =>
+  shell.archivedAt === null && !effectiveSnoozed(shell, { now });
+
+const asks = (shell: EnvironmentThreadShell) =>
+  shell.hasPendingApprovals || shell.hasPendingUserInput;
 
 /** What waits in the chats and in the work the chats handed out, the longest wait first. */
 function createO8ChatNeedsAtom(input: {
@@ -78,10 +95,7 @@ function createO8ChatNeedsAtom(input: {
       const thread = { environmentId, threadId: shell.id };
       const inChat = { environmentId, projectId, thread, title };
       // Only a chat that asks for something needs a detail subscription.
-      const requests =
-        shell.hasPendingApprovals || shell.hasPendingUserInput
-          ? get(input.pendingRequestsAtom(thread))
-          : null;
+      const requests = asks(shell) ? get(input.pendingRequestsAtom(thread)) : null;
       for (const approval of requests?.approvals ?? []) {
         const key = `approval:${threadKey(thread)}:${approval.requestId}`;
         needs.set(key, { ...inChat, kind: "approval", key, since: approval.createdAt, approval });
@@ -104,7 +118,7 @@ function createO8ChatNeedsAtom(input: {
     };
     const now = get(minuteAtom);
     for (const shell of get(input.threadShellsAtom)) {
-      if (shell.archivedAt !== null || effectiveSnoozed(shell, { now })) continue;
+      if (!isListed(shell, now)) continue;
       add(shell);
       if (shell.pendingSubagentRequest == null) continue;
       const thread = { environmentId: shell.environmentId, threadId: shell.id };
@@ -128,6 +142,10 @@ const subjectOf = (need: O8Need) => {
       return need.job;
     case "review":
       return need.loop;
+    case "report":
+      return need.report;
+    case "mail":
+      return need.item;
   }
 };
 
@@ -138,13 +156,16 @@ const sameNeed = (left: O8Need, right: O8Need | undefined) =>
   ("title" in left ? left.title : null) === ("title" in right ? right.title : null) &&
   ("behind" in left ? left.behind : 0) === ("behind" in right ? right.behind : 0);
 
-/** Everything that waits for the owner on every connected computer, the most urgent first. */
-export function createO8NeedsAtom({
-  threadShellsAtom,
-  childThreadInputsAtom,
-  pendingRequestsAtom,
-  ...input
-}: Parameters<typeof createO8ChatNeedsAtom>[0] & {
+/** What holds up one chat. */
+export const o8NeedIn = (needs: ReadonlyArray<O8Need>, thread: ScopedThreadRef) =>
+  needs.find(
+    (need) =>
+      "thread" in need &&
+      need.thread.threadId === thread.threadId &&
+      need.thread.environmentId === thread.environmentId,
+  );
+
+type O8NeedsInput = Parameters<typeof createO8ChatNeedsAtom>[0] & {
   readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
   readonly linesAtom: (
     environmentId: EnvironmentId,
@@ -152,7 +173,54 @@ export function createO8NeedsAtom({
   readonly openReviewsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<O8ReviewLoopState, unknown>>;
-}) {
+  readonly reportsAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<O8CustomerReportsState, unknown>>;
+  readonly mailAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<O8MailState, unknown>>;
+};
+
+/** False while a computer still has to say what waits there: an empty list then means nothing. */
+export function createO8NeedsKnownAtom({
+  chatsKnownAtom,
+  ...input
+}: O8NeedsInput & { readonly chatsKnownAtom: Atom.Atom<boolean> }) {
+  return Atom.make((get) => {
+    const environments = get(input.connectedEnvironmentIdsAtom);
+    const now = get(minuteAtom);
+    return (
+      environments.length > 0 &&
+      get(chatsKnownAtom) &&
+      get(input.threadShellsAtom).every(
+        (shell) =>
+          !asks(shell) ||
+          !isListed(shell, now) ||
+          get(
+            input.pendingRequestsAtom({
+              environmentId: shell.environmentId,
+              threadId: shell.id,
+            }),
+          ) !== null,
+      ) &&
+      environments.every(
+        (environmentId) =>
+          !AsyncResult.isInitial(get(input.linesAtom(environmentId))) &&
+          !AsyncResult.isInitial(get(input.openReviewsAtom(environmentId))) &&
+          !AsyncResult.isInitial(get(input.reportsAtom(environmentId))) &&
+          !AsyncResult.isInitial(get(input.mailAtom(environmentId))),
+      )
+    );
+  });
+}
+
+/** Everything that waits for the owner on every connected computer, the most urgent first. */
+export function createO8NeedsAtom({
+  threadShellsAtom,
+  childThreadInputsAtom,
+  pendingRequestsAtom,
+  ...input
+}: O8NeedsInput) {
   const chatNeedsAtom = createO8ChatNeedsAtom({
     threadShellsAtom,
     childThreadInputsAtom,
@@ -196,7 +264,30 @@ export function createO8NeedsAtom({
       since: loop.statusSince ?? loop.updatedAt,
       loop,
     }));
-    const next = [...get(chatNeedsAtom), ...stopped, ...reviews].sort(
+    const reports = environments.flatMap((environmentId) =>
+      (AsyncResult.getOrElse(get(input.reportsAtom(environmentId)), () => null)?.reports ?? [])
+        .filter((report) => report.status === "new")
+        .map((report): O8Need => ({
+          kind: "report",
+          key: `report:${environmentId}:${report.projectId}:${report.id}:${report.attempt}`,
+          environmentId,
+          projectId: report.projectId,
+          since: report.at,
+          report,
+        })),
+    );
+    // Two computers can read the same mailbox.
+    const mail = new Map<string, O8Need>();
+    for (const environmentId of environments) {
+      const items =
+        AsyncResult.getOrElse(get(input.mailAtom(environmentId)), () => null)?.items ?? [];
+      for (const item of items) {
+        if (mail.has(item.id)) continue;
+        const key = `mail:${environmentId}:${item.id}:${item.at}`;
+        mail.set(item.id, { kind: "mail", key, environmentId, since: item.at, item });
+      }
+    }
+    const next = [...get(chatNeedsAtom), ...stopped, ...reviews, ...reports, ...mail.values()].sort(
       (left, right) => RANK[left.kind] - RANK[right.kind],
     );
     if (

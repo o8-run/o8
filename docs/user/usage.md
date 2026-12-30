@@ -91,3 +91,16 @@ Open **Settings → Providers → Usage sources → Add source → HTTP quota so
 ```
 
 `kind` is `session`, `weekly`, `monthly`, or `other`. Setting `providerInstanceId` binds the quota windows to that instance's thread details card.
+
+## Agents know your limits
+
+Before each turn an agent hears how much of the plan is left and when it resets.
+
+- **Running low**: helpers get the smallest model that can do the work, and heavy jobs wait until the reset. A held job is a normal entry on the **Scheduled** page: start it early, or stop it.
+- **Plenty left near the reset**: held jobs start by themselves, one at a time.
+- Your own word wins. Say "do it now" and it runs.
+- Turn it off under **Settings → Messages → Plan limits**.
+
+**What a job used**: each finished reply shows its part of your week beside the time, helpers included. **Usage → Cost** shows the same per chat. Using the same plan outside the app makes these shares look larger than they are.
+
+**Hard calls**: an agent on another Claude model can ask Fable to settle one hard question. Fable gets a short brief and the pieces of code that matter, never the whole chat.

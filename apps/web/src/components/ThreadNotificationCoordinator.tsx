@@ -5,28 +5,25 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@oper8/client-runtime/state/models";
+import { changeText, threadNotice } from "@oper8/client-runtime/state/o8-run-story";
+import { executeAtomQuery } from "@oper8/client-runtime/state/runtime";
 import { resolveThreadAlertKinds } from "@oper8/client-runtime/state/thread-alert-kinds";
 import { isShownUnderParent } from "@oper8/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@oper8/client-runtime/state/entities";
-import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
+import type { EnvironmentId, RunId, ThreadId } from "@oper8/contracts/baseSchemas";
+import type { O8RunStory } from "@oper8/contracts/o8RunStory";
 import type { OrchestrationV2ThreadShell } from "@oper8/contracts/orchestrationV2";
 import { monitorHoldsWakeCompletion } from "@oper8/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@oper8/contracts/settings";
 import * as Option from "effect/Option";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  MessageCircleQuestionIcon,
-  ShieldQuestionIcon,
-} from "lucide-react";
-
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
+import { o8RunStory } from "../state/o8RunStory";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
@@ -38,6 +35,7 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { NoticeDetail, NoticePicture } from "./o8/ThreadNotice";
 import {
   resolveThreadListStatus,
   type ThreadListStatus,
@@ -77,6 +75,8 @@ const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new 
   "cancelled",
   "rolled_back",
 ]);
+
+const STORY_WAIT_MS = 1_500;
 
 /** No run is working or queued, and no background work holds the last run's completion. */
 const isAtRest = (thread: OrchestrationV2ThreadShell) =>
@@ -277,6 +277,7 @@ export function startThreadNotifications(
     environmentId: EnvironmentId,
     state: NotificationState,
     kind: ThreadNotificationKind,
+    story: O8RunStory | null,
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
@@ -295,18 +296,7 @@ export function startThreadNotifications(
       !resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
         ? "off"
         : notificationMode;
-    const title =
-      kind === "completion"
-        ? m(msg("Thread completed"))
-        : status === "approval"
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Thread failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
+    const notice = threadNotice(thread, status, kind === "completion", story, m);
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
@@ -328,32 +318,31 @@ export function startThreadNotifications(
       (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
     ) {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
+      // The newest notice about a chat tells its story; the ones before it are past.
+      closeToasts((key) => key === toastKey);
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
-        title,
-        description: thread.title,
+        title: notice.title,
+        description: <NoticeDetail title={thread.title} reason={notice.reason} />,
         data: {
           hideCopyButton: true,
-          leadingIcon:
-            kind === "completion" ? (
-              <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
-            ) : status === "approval" ? (
-              <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
-            ) : status === "limited" ? (
-              <CircleAlertIcon aria-hidden className="size-4 text-warning-foreground" />
-            ) : status === "failed" ? (
-              <CircleAlertIcon aria-hidden className="size-4 text-destructive-foreground" />
-            ) : (
-              <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
-            ),
+          picture: <NoticePicture notice={notice} />,
         },
         actionProps: {
-          children: m(msg("Open thread")),
+          children:
+            notice.action === "review"
+              ? m(msg("Review"))
+              : notice.action === "answer"
+                ? m(msg("Answer"))
+                : m(msg("Open")),
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;
             openThread();
+            if (notice.action === "review" && thread.lineage.sideChat !== true) {
+              useRightPanelStore.getState().open(threadRef, "diff");
+            }
           },
         },
       });
@@ -370,8 +359,10 @@ export function startThreadNotifications(
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
-      const notification = new Notification(title, {
-        body: thread.title,
+      const notification = new Notification(notice.title, {
+        body: [thread.title, notice.changes && changeText(notice.changes, m), notice.reason]
+          .filter(Boolean)
+          .join(" · "),
         // Closing the previous banner must not withdraw its replacement with the same native ID.
         tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
         silent: true,
@@ -390,6 +381,18 @@ export function startThreadNotifications(
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
     }
+  };
+
+  /** A server that cannot say, or a slow one, still gets its notice: without the numbers. */
+  const readStory = async (environmentId: EnvironmentId, threadId: ThreadId, runId: RunId) => {
+    const read = executeAtomQuery(
+      registry,
+      o8RunStory.read({ environmentId, input: { threadId, runId } }),
+      { reportFailure: false },
+    );
+    const late = new Promise<null>((resolve) => setTimeout(resolve, STORY_WAIT_MS, null));
+    const result = await Promise.race([read, late]);
+    return result?._tag === "Success" ? result.value : null;
   };
 
   const observeThreads = (
@@ -440,7 +443,10 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
-      let status = resolveThreadListStatus(thread);
+      // A waiting guest must not hide a side chat's result, or answering them announces it again.
+      let status = resolveThreadListStatus(
+        sideChat ? { ...thread, pendingGuestMessageCount: 0 } : thread,
+      );
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       // A side chat's requests notify through its parent.
       const needsAttention =
@@ -512,11 +518,14 @@ export function startThreadNotifications(
         if (!state) return;
         // A run that ended on blocked tool calls alerts like a finished one, but asks for the user.
         const kind = hasUnseenPermissionDenial(state.thread) ? "input" : gateKind;
-        void getMessages().then((m) => {
+        const runId = state.thread.latestRun?.runId;
+        const story =
+          kind === "completion" && runId ? readStory(environmentId, threadId, runId) : null;
+        void Promise.all([getMessages(), story]).then(([m, story]) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
           if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m);
+            present(environmentId, state, kind, story, m);
           }
         });
       }),

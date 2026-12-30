@@ -1,6 +1,9 @@
 import { type RunId, ThreadId } from "@oper8/contracts/baseSchemas";
 import { O8Brief, type O8BriefPage, type O8BriefStep } from "@oper8/contracts/o8Brief";
+import type { O8NextSteps } from "@oper8/contracts/o8StartPage";
 import * as Schema from "effect/Schema";
+
+import { plain } from "../o8StartPage/firstWords.ts";
 
 /** Where the briefs are kept, in the state folder. */
 export const BRIEFS_FILE = "o8-briefs.json";
@@ -42,6 +45,23 @@ export const briefOf = (state: BriefState, threadId: ThreadId): SavedBrief | nul
   state.briefs.find((brief) => brief.threadId === threadId) ?? null;
 
 export const toClient = ({ untold: _untold, ...brief }: SavedBrief): O8Brief => brief;
+
+const STEPS_SHOWN = 50;
+
+/** What comes next in every chat whose brief still has something left, the newest brief first. */
+export const nextStepsOf = (state: BriefState): O8NextSteps => ({
+  steps: state.briefs
+    .flatMap(({ threadId, left, updatedAt, carriedTo }) => {
+      const step =
+        left.find((one) => one.state === "now") ?? left.find((one) => one.state === "next");
+      // A chat that went on elsewhere has its steps there.
+      return step === undefined || carriedTo !== null
+        ? []
+        : [{ threadId, text: plain(step.text), at: updatedAt }];
+    })
+    .toSorted((left, right) => right.at.localeCompare(left.at))
+    .slice(0, STEPS_SHOWN),
+});
 
 /** Puts one brief in, newest last, and lets go of the oldest past the cap. */
 export const withBrief = (state: BriefState, brief: SavedBrief): BriefState => ({
@@ -127,8 +147,12 @@ const STEP: Record<O8BriefStep["state"], string> = {
   next: "[next]",
 };
 
+/** One line that cannot end the block it rides in, whatever the agent read before it wrote this. */
+const inPage = (text: string) =>
+  text.replaceAll(/\s*[\r\n]+\s*/gu, " ").replaceAll(/<(?=\/?o8_)/giu, "‹");
+
 const section = (title: string, lines: ReadonlyArray<string>) =>
-  lines.length === 0 ? [] : [`${title}\n${lines.map((text) => `- ${text}`).join("\n")}`];
+  lines.length === 0 ? [] : [`${title}\n${lines.map((text) => `- ${inPage(text)}`).join("\n")}`];
 
 const inForce = (brief: Pick<O8Brief, "rules">) =>
   brief.rules.filter(({ struckAt }) => struckAt === null).map(({ text }) => text);
@@ -138,7 +162,7 @@ const struck = (brief: Pick<O8Brief, "rules">) =>
 /** The page in words, as an agent reads it. */
 export const pageText = (brief: O8Brief): string =>
   [
-    `Goal: ${brief.goal}`,
+    `Goal: ${inPage(brief.goal)}`,
     ...section(`True when written (${brief.updatedAt}):`, brief.now),
     ...section("Rules the user set. Follow them:", inForce(brief)),
     ...section("Struck by the user. Don't follow these any more:", struck(brief)),

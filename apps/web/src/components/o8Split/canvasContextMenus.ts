@@ -6,14 +6,18 @@ import type { MouseEvent } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { readLocalApi } from "../../localApi";
+import { CANVAS_EDGES, o8Look, o8LookActive, setO8Look } from "../../o8Look";
 import {
   bringBackClosed,
+  canMoveToPanel,
   closePanes,
   moveCardToPanel,
   putPanesAside,
   sidePanes,
 } from "./canvasCardActions";
-import { isCardPane, isOwnPane } from "./canvasCards";
+import { cardOf } from "./canvasCards";
+import { useEdgeNames } from "./canvasEdge";
+import { type TourTopic, startCanvasTour } from "./canvasTour";
 import { choosePhotoGround, drawOnPhoto, setGround, useGround, useGrounds } from "./canvasGround";
 import { dropLines, labelsOf, useLabels } from "./canvasLabels";
 import { isMediaPane, mediaOf, readMediaFile } from "./canvasMedia";
@@ -41,8 +45,19 @@ interface Row {
   readonly children?: ReadonlyArray<Row>;
 }
 
+/** A row of a menu itself. Its topic is where the tour speaks of it. */
+interface TopRow extends Row {
+  readonly topic: TourTopic;
+}
+
+const row = (topic: TourTopic, label: string, run?: () => void): TopRow => ({
+  topic,
+  label,
+  ...(run ? { run } : {}),
+});
+
 /** Shows groups of rows at the pointer, and runs the one that is picked. */
-async function showRows(event: MouseEvent, groups: ReadonlyArray<ReadonlyArray<Row>>) {
+async function showRows(event: MouseEvent, groups: ReadonlyArray<ReadonlyArray<TopRow>>) {
   event.preventDefault();
   const runs: Array<(() => void) | undefined> = [];
   const itemOf = (row: Row, separatorBefore: boolean): ContextMenuItem => ({
@@ -68,6 +83,7 @@ export function useCanvasContextMenu(
   const gt = useGT();
   const ground = useGround((state) => state.ground);
   const grounds = useGrounds();
+  const edges = useEdgeNames();
   return (event: MouseEvent) => {
     const canvas = event.currentTarget.getBoundingClientRect();
     const at = pointOnCanvas({ x: event.clientX - canvas.x, y: event.clientY - canvas.y });
@@ -75,22 +91,22 @@ export function useCanvasContextMenu(
     const mainKey = threadRef === null ? null : scopedThreadKey(threadRef);
     void showRows(event, [
       [
-        { label: gt`Add here…`, run: () => openAt({ screen, at }) },
-        { label: gt`Write here`, run: () => writeLabel({ at }) },
+        row("add-here", gt`Add here…`, () => openAt({ screen, at })),
+        row("text", gt`Write here`, () => writeLabel({ at })),
       ],
       [
         ...((useClosings.getState().closings.at(-1)?.panes.length ?? 0) > 0
-          ? [{ label: gt`Bring back closed card`, run: () => void bringBackClosed(mainKey) }]
+          ? [row("bring-back", gt`Bring back closed card`, () => void bringBackClosed(mainKey))]
           : []),
         ...(shownBoxes().length > 0
           ? [
-              { label: gt`Show everything`, run: showEverything },
-              { label: gt`Tidy up`, run: tidyFreeCanvas },
+              row("show-everything", gt`Show everything`, showEverything),
+              row("tidy", gt`Tidy up`, tidyFreeCanvas),
             ]
           : []),
-        ...(shownBoxes().length > 1 ? [{ label: gt`Pick several cards`, run: askToPick }] : []),
+        ...(shownBoxes().length > 1 ? [row("pick", gt`Pick several cards`, askToPick)] : []),
         {
-          label: gt`Backdrop`,
+          ...row("backdrop", gt`Backdrop`),
           children: [
             ...grounds.map(({ ground: value, name }) => ({
               label: name,
@@ -100,6 +116,19 @@ export function useCanvasContextMenu(
             { label: gt`Choose a photo…`, run: choosePhotoGround },
           ],
         },
+        ...(o8LookActive()
+          ? [
+              {
+                ...row("edge", gt`Left edge`),
+                children: CANVAS_EDGES.map((edge) => ({
+                  label: edges[edge],
+                  checked: edge === o8Look().edge,
+                  run: () => setO8Look({ edge }),
+                })),
+              },
+            ]
+          : []),
+        row("tour", gt`Take the canvas tour`, startCanvasTour),
       ],
     ]);
   };
@@ -112,10 +141,10 @@ export function useLabelContextMenu() {
     const lines = labelsOf(useFreeCanvas.getState())[id]?.to.length ?? 0;
     void showRows(event, [
       [
-        { label: gt`Edit`, run: () => useLabels.setState({ writing: id }) },
-        ...(lines > 0 ? [{ label: gt`Remove its lines`, run: () => dropLines(id) }] : []),
+        row("text", gt`Edit`, () => useLabels.setState({ writing: id })),
+        ...(lines > 0 ? [row("text", gt`Remove its lines`, () => dropLines(id))] : []),
       ],
-      [{ label: gt`Delete`, run: () => putPanesAside([id]) }],
+      [row("text", gt`Delete`, () => putPanesAside([id]))],
     ]);
   };
 }
@@ -132,35 +161,34 @@ export function usePaneContextMenu() {
     const others = sidePanes().filter((other) => other !== id);
     const { free, cornered } = useFreeCanvas.getState();
     const fills = useSplitLayoutStore.getState().expanded === id;
+    const card = cardOf(id);
     void showRows(event, [
       [
-        {
-          label: fills ? gt`Back to its place` : gt`Fill the canvas`,
-          run: () => togglePaneExpanded(id),
-        },
+        row("fill", fills ? gt`Back to its place` : gt`Fill the canvas`, () =>
+          togglePaneExpanded(id),
+        ),
         ...(free && !fills && id !== MAIN_PANE
           ? [
-              {
-                label: cornered === id ? gt`Back on the canvas` : gt`Keep in the corner`,
-                run: () => toggleCorner(id),
-              },
+              row("corner", cornered === id ? gt`Back on the canvas` : gt`Keep in the corner`, () =>
+                toggleCorner(id),
+              ),
             ]
           : []),
         ...(free && !fills && cornered !== id
-          ? [{ label: gt`Write a label`, run: () => writeLabel({ card: id }) }]
+          ? [row("label", gt`Write a label`, () => writeLabel({ card: id }))]
           : []),
-        ...(isCardPane(id) && !isOwnPane(id)
-          ? [{ label: gt`Move to side panel`, run: () => moveCardToPanel(id) }]
+        ...(card && canMoveToPanel(card.tool)
+          ? [row("side-panel", gt`Move to side panel`, () => moveCardToPanel(id))]
           : []),
-        ...(itemsOf(id).length > 1 ? [{ label: gt`Spread out`, run: () => spreadStack(id) }] : []),
+        ...(itemsOf(id).length > 1 ? [row("spread", gt`Spread out`, () => spreadStack(id))] : []),
         ...(isMediaPane(id) && mediaOf(id)?.kind === "image"
-          ? [{ label: gt`Use as backdrop`, run: () => void drawOnPhotoOf(id) }]
+          ? [row("use-as-backdrop", gt`Use as backdrop`, () => void drawOnPhotoOf(id))]
           : []),
       ],
       [
-        { label: gt`Close`, run: () => void closePanes([id]) },
+        row("close", gt`Close`, () => void closePanes([id])),
         ...(others.length > 0
-          ? [{ label: gt`Close others`, run: () => void closePanes(others) }]
+          ? [row("close", gt`Close others`, () => void closePanes(others))]
           : []),
       ],
     ]);

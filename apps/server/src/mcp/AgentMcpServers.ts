@@ -19,6 +19,7 @@ import {
 } from "@oper8/contracts/settings";
 import { expandHomeVariable } from "@oper8/provider-core/server/pathExpansion";
 import * as HostProcess from "@oper8/shared/HostProcess";
+import { workspaceRelativeFilePath } from "@oper8/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -414,8 +415,11 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
   providerInstances: ProviderInstanceConfigMap,
 ) {
   const home = yield* HostProcess.HomeDirectory;
-  const tilde = (file: string) =>
-    file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  const tilde = (file: string) => {
+    const relative = workspaceRelativeFilePath(file, home);
+    if (relative === null) return file;
+    return relative === "." ? "~" : `~/${relative}`;
+  };
   const merged = new Map<
     string,
     {

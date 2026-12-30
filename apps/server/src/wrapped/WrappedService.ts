@@ -1,4 +1,5 @@
 import { type WrappedHistory, type WrappedModel, WrappedReadError } from "@oper8/contracts/wrapped";
+import { isSlashCommand } from "@oper8/shared/composerTrigger";
 import { readOnly } from "@oper8/shared/nodeSqliteClient";
 import { COMPARED_FROM, WRAPPED_FROM, WRAPPED_UNTIL } from "@oper8/shared/wrappedEveryone";
 import { wrappedFamilyOf } from "@oper8/shared/wrappedReport";
@@ -35,7 +36,7 @@ interface PromptRow {
   readonly threadId: string;
   readonly sentAt: string;
   readonly source: string | null;
-  readonly firstCharacter: string | null;
+  readonly opening: string | null;
   readonly runId: string | null;
   readonly driver: string | null;
   readonly model: string | null;
@@ -80,7 +81,8 @@ const make = Effect.gen(function* () {
       message.thread_id AS "threadId",
       message.created_at AS "sentAt",
       json_extract(message.payload_json, '$.creationSource') AS "source",
-      substr(ltrim(json_extract(message.payload_json, '$.text')), 1, 1) AS "firstCharacter",
+      -- Past the 255 bytes a file name can have, so a path always shows its second slash.
+      substr(ltrim(json_extract(message.payload_json, '$.text')), 1, 300) AS "opening",
       run.run_id AS "runId",
       COALESCE(run.provider, thread.default_provider) AS "driver",
       json_extract(COALESCE(run.payload_json, thread.payload_json), '$.modelSelection.model')
@@ -283,7 +285,7 @@ const make = Effect.gen(function* () {
       .map((row): WrappedHistory["prompts"][number] => {
         const named = model(row.driver, row.model);
         const typed =
-          row.firstCharacter !== "/" &&
+          !isSlashCommand({ text: row.opening ?? "", attachments: [] }) &&
           !row.messageId.startsWith("async-answer:") &&
           (row.source !== "server" || row.runId === null);
         return {
@@ -319,6 +321,7 @@ const make = Effect.gen(function* () {
       threads: Array.from(threads.keys()),
       models,
       namesRetired: 1,
+      countsPaths: 1,
     } satisfies WrappedHistory;
   });
 

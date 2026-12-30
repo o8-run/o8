@@ -43,6 +43,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
+import { addOwnWords } from "../o8OwnWords/ownWords.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -103,6 +104,12 @@ const readDelegatedTaskStatusTranscript = Effect.fn("readDelegatedTaskStatusTran
     const transcript = yield* decodeProviderReplayNdjson(
       text
         .replaceAll(queuedFollowupResult, followupResult)
+        // The recording predates the person's words going along with the brief.
+        .replace(
+          `${delegatedPrompt}","type":"text"`,
+          () =>
+            `${JSON.stringify(addOwnWords(delegatedPrompt, [parentPrompt])).slice(1, -1)}","type":"text"`,
+        )
         .replace(
           /"name":"Replay fixture: delegated_task_status"/g,
           () => `"name":${JSON.stringify(threadNames.shift())}`,
@@ -441,6 +448,26 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ).toBe(true);
 
+        const beforeSelfRead = threadRecordReads.length;
+        yield* invoke("oper8_thread_read", { threadId: parentThreadId, limit: 1 });
+        expect(
+          threadRecordReads
+            .slice(beforeSelfRead)
+            .some(({ fields }) => fields.includes("subagents")),
+        ).toBe(false);
+
+        const beforeProgress = threadRecordReads.length;
+        const progress = yield* invoke("oper8_thread_read", {
+          threadId: delegated.childThreadId,
+          limit: 1,
+        });
+        const progressPage = yield* decodeThreadRead(progress.structuredContent);
+        expect(progressPage.items.map((item) => item.runId)).toEqual([runningFollowup.runId]);
+        expect(
+          threadRecordReads
+            .slice(beforeProgress)
+            .some(({ fields }) => fields.includes("turnItems")),
+        ).toBe(false);
         const recordReadCountBefore = threadRecordReads.length;
         const pendingStatusCall = yield* invoke("task_status", {
           taskId: delegated.taskId,

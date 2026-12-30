@@ -350,6 +350,27 @@ export interface ThreadPendingUserInput {
   readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
   readonly responseMode?: "message";
   readonly dismissible: boolean;
+  /** Nobody answered while messages waited, so the agent went on without this one. */
+  readonly setAside?: true;
+}
+
+/**
+ * Which questions take over the message box and which wait as a line above it. One that was set
+ * aside only takes the box when the owner opens it, and never ahead of an agent that waits now.
+ */
+export function splitSetAsideQuestions<Question extends ThreadPendingUserInput>(
+  questions: ReadonlyArray<Question>,
+  openedRequestId: RuntimeRequestId | null,
+): { readonly shown: Question[]; readonly aside: Question[] } {
+  if (questions.every((question) => question.setAside === undefined)) {
+    return { shown: [...questions], aside: [] };
+  }
+  const waiting = questions.filter((question) => question.setAside === undefined);
+  const shown =
+    waiting.length > 0
+      ? waiting
+      : questions.filter((question) => question.requestId === openedRequestId);
+  return { shown, aside: questions.filter((question) => !shown.includes(question)) };
 }
 
 export function questionAnswerModel(
@@ -571,6 +592,9 @@ export function derivePendingThreadRequests(
         ...(item.responseMode === "message" || responseCapability === "message"
           ? { responseMode: "message" as const }
           : {}),
+        ...(request.setAsideAt === undefined && item.setAside !== true
+          ? {}
+          : { setAside: true as const }),
       });
       continue;
     }

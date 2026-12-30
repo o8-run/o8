@@ -24,6 +24,7 @@ function place(change: Partial<Options> = {}) {
   const made: Array<{ name: string; args: unknown[] }> = [];
   const sent: Array<Record<string, unknown>> = [];
   const told = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
   const news = Promise.withResolvers<void>();
   let handlers: Parameters<Options["openLive"]>[0] | undefined;
   const line: SymonCallLine = {
@@ -35,13 +36,17 @@ function place(change: Partial<Options> = {}) {
     setMicEnabled: vi.fn(),
     close: vi.fn(),
   };
+  let readsLost = 0;
   const answers: Record<string, (args: any[]) => unknown> = {
     live: () => ({ billing: "chatgpt" }),
-    messages: ([after]) => ({
-      messages: messages.filter((message) => Number(message.seq) > after),
-      waiting,
-    }),
-    ask: ([id]) => void waiting.push(id),
+    messages: ([after]) => {
+      if (readsLost-- > 0) throw new Error("The computer did not answer.");
+      return { messages: messages.filter((message) => Number(message.seq) > after), waiting };
+    },
+    ask: ([id]) => {
+      waiting.push(id);
+      asked.resolve();
+    },
   };
   const session = createSymonCallSession({
     prepared: {} as Options["prepared"],
@@ -71,8 +76,10 @@ function place(change: Partial<Options> = {}) {
     line,
     made,
     sent,
+    loseNextRead: () => void (readsLost = 1),
     /** Something was told to the voice. */
     told: told.promise,
+    asked: asked.promise,
     open: async () => {
       await session.start();
       handlers?.onOpen();
@@ -146,6 +153,22 @@ it("gives his brain's answer back to the voice, in the same turn", async () => {
     "Checking. She said yes.",
   ]);
   expect(call.session.isOwnRequest("me:id-2")).toBe(true);
+  await call.session.end();
+});
+
+it("never takes an old answer for the new one when it could not read the old ones at first", async () => {
+  const call = place();
+  call.answer("The answer from yesterday.");
+  call.loseNextRead();
+  await call.open();
+  call.event({
+    type: "response.function_call_arguments.done",
+    call_id: "c1",
+    name: "ask_symon",
+    arguments: '{"request":"What is due?"}',
+  });
+  await call.asked;
+  expect(call.made.map(({ name }) => name)).toEqual(["live", "messages", "messages", "ask"]);
   await call.session.end();
 });
 

@@ -14,106 +14,153 @@ import { textDirection } from "../../textDirection";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { SymonMark } from "../o8/O8Wordmark";
-import { ThreadTopStatusLabel, resolveSidebarThreadStatus } from "../sidebar/SidebarThreadRow";
-import { type Card, REVIEWS_PANE, SYMON_PANE, useCardStore } from "./canvasCards";
+import {
+  ThreadTopStatusLabel,
+  TopStatusIcon,
+  resolveSidebarThreadStatus,
+} from "../sidebar/SidebarThreadRow";
+import { type Card, REVIEWS_PANE, SYMON_PANE, isCardPane, useCardStore } from "./canvasCards";
 import { isMediaPane } from "./canvasMedia";
 import { CARD_ICONS, useNameCard } from "./cardNames";
+import { type CardStep, useCardStep } from "./cardSteps";
 import { goToCard } from "./freeCanvasActions";
-import { useFreeCanvas } from "./freeCanvasStore";
 import { MAIN_PANE } from "./splitLayout";
 
-/** Further out than this, the text on a card is too small to read. */
-export const FAR = 0.55;
 const ASKS = new Set(["approval", "input", "action", "request"]);
 
 /**
- * What a card says while the canvas is too far out to read it: its name and how it is doing, at the
- * size the rest of the app is. A photo says enough by itself.
+ * What a card says while it is too small to read or to use: its name and how it is doing, at the
+ * size the rest of the app is, and as much of its text as fits. A photo says enough by itself.
  */
 export function CardFace(props: { readonly id: string; readonly mainRef: ScopedThreadRef | null }) {
   const { id } = props;
-  const far = useFreeCanvas(
-    (state) => state.free && state.view.zoom < FAR && state.cornered !== props.id,
-  );
   const card = useCardStore((state) => state.cards[id]);
-  if (!far || isMediaPane(id)) return null;
-  if (id === SYMON_PANE) return <SymonFace />;
-  if (id === REVIEWS_PANE) return <ReviewsFace />;
-  if (card) return <ToolFace id={id} card={card} mainRef={props.mainRef} />;
-  const threadRef = id === MAIN_PANE ? props.mainRef : parseScopedThreadKey(id);
-  return threadRef === null ? <NewChatFace id={id} /> : <ChatFace id={id} threadRef={threadRef} />;
+  const own = isCardPane(id);
+  const threadRef = own ? null : id === MAIN_PANE ? props.mainRef : parseScopedThreadKey(id);
+  // A chat with nothing said yet has only its message box to show.
+  const step = useCardStep(id, threadRef === null);
+  if (step === "full" || step === "bare" || isMediaPane(id)) return null;
+  if (id === SYMON_PANE) return <SymonFace step={step} />;
+  if (id === REVIEWS_PANE) return <ReviewsFace step={step} />;
+  if (card) return <ToolFace id={id} step={step} card={card} mainRef={props.mainRef} />;
+  return threadRef === null ? (
+    <NewChatFace id={id} step={step} />
+  ) : (
+    <ChatFace id={id} step={step} threadRef={threadRef} />
+  );
 }
 
-/** Where the toolbar of a Changes or Files card ends, at the size the canvas shows it. Set on the
-    face, as only it inherits the zoom. */
+type FaceStep = Exclude<CardStep, "full" | "bare">;
+
+/**
+ * Where the header of a chat, and the header and toolbar of any other card, end at the size the canvas
+ * shows them, so a name covers all of it and never a slice. Set on the face, as only it inherits the zoom.
+ */
+const HEADER_END = "calc(var(--workspace-topbar-height) * var(--o8-zoom))";
 const TOOLBAR_END = "calc((var(--workspace-topbar-height) + 2.5rem) * var(--o8-zoom))";
+
+/** Where a file name or an address may go on in the next line: before its ending, after a slash. */
+const BREAKS = /(?=\.[a-z])|(?<=\/)(?=\w)/gi;
 
 function Face(props: {
   readonly id: string;
+  readonly step: FaceStep;
   readonly title: string;
   readonly icon?: ReactNode;
-  readonly children?: ReactNode;
+  /** How it is doing, or what more there is to say of it. */
+  readonly status?: ReactNode;
+  readonly text?: string;
   /** The chat waits for the person, so the theme's accent goes around the card. */
   readonly asks?: boolean;
-  /**
-   * Only a readable name over the card's own bars, with the card itself small below it. For a page
-   * nothing else is covered: the app draws one in front of anything over it.
-   */
-  readonly strip?: "card" | "page";
-  /** The card has a toolbar under its header. The strip covers all of it, never a slice. */
-  readonly toolbar?: boolean;
+  readonly chat?: boolean;
 }) {
+  const { step, title, text } = props;
+  const live = step === "live";
+  const name = (
+    <span
+      className={cn(
+        "min-w-0",
+        live
+          ? "truncate"
+          : step === "name"
+            ? "line-clamp-3 wrap-anywhere"
+            : "line-clamp-2 break-words",
+      )}
+      dir={textDirection(title)}
+    >
+      {/\s/.test(title) ? title : title.replace(BREAKS, "\u200b")}
+    </span>
+  );
   return (
     <div
       aria-hidden
-      data-o8-face=""
+      data-o8-face={step}
       data-o8-handle=""
       className={cn(
-        "pointer-events-auto absolute z-50 flex flex-col gap-1.5 text-sm",
-        "inset-0 origin-top-left overflow-hidden rounded-o8-card",
-        props.strip ? "rounded-b-none" : "bg-(--o8-pane-fill) px-2.5 pb-2.5",
-        props.strip === "page" && "h-8",
+        "pointer-events-auto absolute inset-0 z-50 flex origin-top-left flex-col gap-1.5 overflow-hidden rounded-o8-card",
+        "transition-opacity duration-150 ease-out motion-reduce:transition-none starting:opacity-0",
+        !live && "bg-(--o8-pane-fill)",
+        (step === "text" || step === "line") && "p-2.5",
+        step === "name" && "@container-size items-center justify-center p-1 text-center",
         props.asks && "inset-ring-2 inset-ring-primary",
       )}
       style={
         {
           width: "calc(100% * var(--o8-zoom))",
-          ...(props.strip === "page" ? {} : { height: "calc(100% * var(--o8-zoom))" }),
-          "--o8-toolbar-end": TOOLBAR_END,
+          height: "calc(100% * var(--o8-zoom))",
+          "--o8-top": props.chat ? HEADER_END : TOOLBAR_END,
           "--o8-corner": "calc(1.7 * var(--o8-zoom))",
           transform: "scale(calc(1 / var(--o8-zoom)))",
         } as CSSProperties
       }
       onClick={() => goToCard(props.id)}
     >
-      <div
-        className={cn(
-          "flex min-w-0 gap-1.5 font-medium text-foreground",
-          props.strip ? "shrink-0 items-center bg-(--o8-pane-fill) px-2.5" : "items-start",
-          // As thin as it reads: the card's first line starts right under it.
-          props.strip === "card" ? "h-5" : props.strip && "h-8",
-        )}
-        style={
-          props.toolbar
-            ? { height: "auto", paddingBottom: "max(0px, calc(var(--o8-toolbar-end) - 1.25rem))" }
-            : undefined
-        }
-      >
-        {props.icon}
-        <span
-          className={cn("min-w-0", props.strip ? "truncate" : "line-clamp-2 break-words")}
-          dir={textDirection(props.title)}
+      {live ? (
+        <div
+          data-o8-face-name=""
+          className={cn(
+            "flex h-[max(1.25rem,var(--o8-top))] min-w-0 shrink-0 items-center gap-1.5 bg-(--o8-pane-fill) px-2.5 text-sm font-medium text-foreground",
+            // Messages scroll away under the name, as they do under the chat's own header.
+            props.chat &&
+              "relative after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-(--o8-pane-fill) after:to-transparent",
+          )}
         >
-          {props.title}
-        </span>
-        {props.strip ? props.children : null}
-      </div>
-      {props.strip ? null : props.children}
+          {props.icon}
+          {name}
+          {props.status}
+        </div>
+      ) : step === "name" ? (
+        <>
+          <div className="flex shrink-0 [@container(max-height:3.75rem)]:hidden">{props.icon}</div>
+          <div className="max-h-[round(down,100cqh-0.5rem,1lh)] max-w-full overflow-hidden text-xs font-medium text-foreground">
+            {name}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="text-sm font-medium text-foreground">{name}</div>
+          {props.status}
+          {/* Whole lines only: the last one is not cut through by the card's edge. */}
+          <div className="min-h-0 flex-1">
+            <p
+              className={cn(
+                "max-h-[round(down,100%,1lh)] overflow-hidden break-words",
+                step === "text"
+                  ? "text-sm whitespace-pre-line text-foreground/80"
+                  : "line-clamp-5 text-xs text-muted-foreground",
+              )}
+              dir={textDirection(text ?? "")}
+            >
+              {text}
+            </p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-const SAID_CHARS = 400;
+const SAID_CHARS = 1200;
 
 /** The last thing the agent finished saying, without the marks that style it. */
 function lastSaid(thread: EnvironmentThread | null): string {
@@ -123,8 +170,11 @@ function lastSaid(thread: EnvironmentThread | null): string {
     if (item?.type !== "assistant_message" || item.streaming || !item.text.trim()) continue;
     return item.text
       .slice(0, SAID_CHARS)
+      .replace(/^```.*$/gm, "")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/\*\*|`|^[#>\s]+/gm, "")
+      .replace(/^(\s*)[-*+] /gm, "$1• ")
+      .replace(/\*\*|`|^[#>]+ */gm, "")
+      .replace(/\n{2,}/g, "\n\n")
       .trim();
   }
   return "";
@@ -132,7 +182,12 @@ function lastSaid(thread: EnvironmentThread | null): string {
 
 const ICON = "size-4 shrink-0 text-muted-foreground";
 
-function ChatFace({ id, threadRef }: { readonly id: string; readonly threadRef: ScopedThreadRef }) {
+function ChatFace(props: {
+  readonly id: string;
+  readonly step: FaceStep;
+  readonly threadRef: ScopedThreadRef;
+}) {
+  const { step, threadRef } = props;
   const gt = useGT();
   const shell = useQuietThreadShell(threadRef);
   const key = scopedThreadKey(threadRef);
@@ -143,31 +198,35 @@ function ChatFace({ id, threadRef }: { readonly id: string; readonly threadRef: 
   const { status, topStatus } = resolveSidebarThreadStatus(shell, visitedAt, null, gt);
   return (
     <Face
-      id={id}
+      id={props.id}
+      step={step}
+      chat
       title={shell.title.trim() || gt`Thread`}
       asks={topStatus !== null && topStatus !== undefined && ASKS.has(topStatus.icon)}
-    >
-      {topStatus ? (
-        <span className="text-xs">
-          <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={shell} />
-        </span>
-      ) : null}
-      <p
-        className="line-clamp-5 text-xs break-words text-muted-foreground"
-        dir={textDirection(said)}
-      >
-        {said}
-      </p>
-    </Face>
+      icon={
+        topStatus && step === "name" ? (
+          <TopStatusIcon icon={topStatus.icon} className={cn("size-4", topStatus.className)} />
+        ) : null
+      }
+      status={
+        topStatus ? (
+          <span className={cn("text-xs", step === "live" && "ml-auto shrink-0")}>
+            <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={shell} />
+          </span>
+        ) : null
+      }
+      text={said}
+    />
   );
 }
 
 function ToolFace(props: {
   readonly id: string;
+  readonly step: FaceStep;
   readonly card: Card;
   readonly mainRef: ScopedThreadRef | null;
 }) {
-  const { id, card, mainRef } = props;
+  const { id, step, card, mainRef } = props;
   const gt = useGT();
   const nameCard = useNameCard();
   const { tool } = card;
@@ -186,42 +245,42 @@ function ToolFace(props: {
   return (
     <Face
       id={id}
+      step={step}
       title={title}
       icon={<Icon className={ICON} />}
-      strip={tool.kind === "web" ? "page" : "card"}
-      toolbar={tool.kind === "changes" || tool.kind === "files"}
-    >
-      <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
-        {busy ? <span className="text-info-foreground">{gt`Running`}</span> : null}
-        {busy ? null : ofMain ? detail : shell?.title}
-      </span>
-    </Face>
-  );
-}
-
-/** A chat with nothing said yet keeps its message box in view, under a name that can be read. */
-function NewChatFace({ id }: { readonly id: string }) {
-  const gt = useGT();
-  return (
-    <Face id={id} title={gt`New chat`} icon={<SquarePenIcon className={ICON} />} strip="card" />
-  );
-}
-
-function ReviewsFace() {
-  const gt = useGT();
-  return (
-    <Face
-      id={REVIEWS_PANE}
-      title={gt`Reviews`}
-      icon={<ScanSearchIcon className={ICON} />}
-      strip="card"
+      status={
+        <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
+          {busy ? <span className="text-info-foreground">{gt`Running`}</span> : null}
+          {busy ? null : ofMain ? detail : shell?.title}
+        </span>
+      }
     />
   );
 }
 
-function SymonFace() {
+/** A chat with nothing said yet keeps its message box in view, under a name that can be read. */
+function NewChatFace({ id, step }: { readonly id: string; readonly step: FaceStep }) {
   const gt = useGT();
   return (
-    <Face id={SYMON_PANE} title={gt`Symon`} icon={<SymonMark className={ICON} />} strip="card" />
+    <Face id={id} step={step} chat title={gt`New chat`} icon={<SquarePenIcon className={ICON} />} />
+  );
+}
+
+function ReviewsFace({ step }: { readonly step: FaceStep }) {
+  const gt = useGT();
+  return (
+    <Face
+      id={REVIEWS_PANE}
+      step={step}
+      title={gt`Reviews`}
+      icon={<ScanSearchIcon className={ICON} />}
+    />
+  );
+}
+
+function SymonFace({ step }: { readonly step: FaceStep }) {
+  const gt = useGT();
+  return (
+    <Face id={SYMON_PANE} step={step} title={gt`Symon`} icon={<SymonMark className={ICON} />} />
   );
 }

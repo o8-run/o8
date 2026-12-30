@@ -69,6 +69,8 @@ export interface ThreadTitleGenerationInput {
   projectTitle?: string | undefined;
   previousTitle?: string | undefined;
   forkSource?: ThreadTitleForkSource | undefined;
+  /** Titles of the existing threads the message names by chip, link, or id. */
+  referencedThreadTitles?: ReadonlyArray<string> | undefined;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   instructions?: string | undefined;
   modelSelection: ModelSelection;
@@ -115,6 +117,8 @@ export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;
+  /** Replaces the provider's own limit, for a prompt a model thinks about for minutes. */
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
 }
 
 export interface TranscriptionPostProcessingResult {

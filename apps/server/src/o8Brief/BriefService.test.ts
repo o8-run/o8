@@ -28,7 +28,13 @@ const page: O8BriefPage = {
 const makeWorld = () => ({
   activeRunId: null as RunId | null,
   launchFails: false,
-  launched: [] as Array<{ threadId: ThreadId; workspaceStrategy: object; text: string }>,
+  launched: [] as Array<{
+    threadId: ThreadId;
+    workspaceStrategy: object;
+    text: string;
+    linkOrigin: unknown;
+  }>,
+  linkOrigin: { sessionId: "session:laptop", label: "Laptop", access: "approval-required" },
   settled: [] as Array<string>,
 });
 type World = ReturnType<typeof makeWorld>;
@@ -50,6 +56,7 @@ const layerWorld = (world: World) =>
               worktreePath: "/work/launch",
               lineage: { relationshipToParent: null },
               activeRunId: world.activeRunId,
+              linkOrigin: world.linkOrigin,
               pendingBackgroundTasks: [],
             } as never),
           closeThread: (input) =>
@@ -67,6 +74,7 @@ const layerWorld = (world: World) =>
                     threadId: input.threadId!,
                     workspaceStrategy: input.workspaceStrategy,
                     text: input.initialMessage!.text,
+                    linkOrigin: input.linkOrigin,
                   });
                   return {} as never;
                 }),
@@ -93,6 +101,7 @@ it.effect("a fresh chat gets the page once, without what the person struck", () 
       {
         threadId: fresh,
         workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/launch" },
+        linkOrigin: world.linkOrigin,
       },
     ]);
     expect(world.settled).toEqual([`settle:${threadId}`]);

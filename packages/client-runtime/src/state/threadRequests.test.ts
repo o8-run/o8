@@ -37,6 +37,7 @@ import {
   displacedCustomAnswer,
   pruneResolvedUserInputDrafts,
   seedUserInputDraftAnswers,
+  splitSetAsideQuestions,
   unsentCustomAnswers,
   userInputDraftKey,
   type ApprovalResponder,
@@ -67,26 +68,17 @@ describe("declining approvals before sending", () => {
     const respond = vi.fn<ApprovalResponder>(async (id) =>
       id === requestId ? firstResponse : AsyncResult.success(undefined),
     );
-    const send = vi.fn();
-    const submission = (async () => {
-      if (await declinePendingApprovals([approval, second], respond)) send();
-    })();
-    expect(respond).toHaveBeenCalledWith(requestId, "decline");
-    expect(send).not.toHaveBeenCalled();
+    const submission = declinePendingApprovals([approval, second], respond);
+    expect(respond.mock.calls).toEqual([[requestId, "decline"]]);
     resolve(AsyncResult.success(undefined));
-    await submission;
-    expect(respond).toHaveBeenCalledWith(second.requestId, "decline");
-    expect(send).toHaveBeenCalledOnce();
+    await expect(submission).resolves.toBe(true);
+    expect(respond).toHaveBeenNthCalledWith(2, second.requestId, "decline");
   });
 
-  it.each([AsyncResult.failure(Cause.fail("decline failed"))])(
-    "does not send when a decline is unsuccessful: %s",
-    async (response) => {
-      const send = vi.fn();
-      if (await declinePendingApprovals([approval], async () => response)) send();
-      expect(send).not.toHaveBeenCalled();
-    },
-  );
+  it("blocks submission when a decline fails", async () => {
+    const failure = AsyncResult.failure(Cause.fail("decline failed"));
+    expect(await declinePendingApprovals([approval], async () => failure)).toBe(false);
+  });
 
   it("skips approvals the provider can no longer answer", async () => {
     const respond = vi.fn(async () => AsyncResult.success(undefined));
@@ -612,4 +604,24 @@ it("shows the beginning and the end of approval text that passes its limit", () 
     expect(hiddenLength > 0).toBe(text.length > limit.length);
     expect(`${read(parts)}|${read(tail)}`).not.toMatch(/\p{Cs}/u);
   }
+});
+
+it("keeps a set-aside question off the message box until it is opened, and behind a live one", () => {
+  const ask = (id: string, setAside?: true) => ({
+    requestId: RuntimeRequestId.make(id),
+    createdAt: "2026-12-28T10:00:00.000Z",
+    questions: [],
+    responseCapability: "message" as const,
+    dismissible: true,
+    ...(setAside ? { setAside } : {}),
+  });
+  const aside = ask("aside", true);
+  const live = ask("live");
+
+  expect(splitSetAsideQuestions([aside], null)).toEqual({ shown: [], aside: [aside] });
+  expect(splitSetAsideQuestions([aside], aside.requestId)).toEqual({ shown: [aside], aside: [] });
+  expect(splitSetAsideQuestions([aside, live], aside.requestId)).toEqual({
+    shown: [live],
+    aside: [aside],
+  });
 });

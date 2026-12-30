@@ -8,10 +8,13 @@ import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as O8Ask from "./o8Ask/AskService.ts";
+import * as O8CustomerReports from "./o8CustomerReports/CustomerReportsService.ts";
 import * as O8JobLine from "./o8JobLine/JobLineService.ts";
 import * as O8CombinedTest from "./o8ReviewLoop/CombinedTest.ts";
 import * as O8ReviewLoop from "./o8ReviewLoop/ReviewLoopService.ts";
 import * as O8ReviewPictures from "./o8ReviewLoop/ReviewPictures.ts";
+import * as O8SetAside from "./o8SetAside/SetAsideService.ts";
+import * as O8UndoSend from "./o8UndoSend/UndoSendService.ts";
 import { O8ExtensionServicesLayer } from "./o8/serverExtensions.ts";
 import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -865,9 +868,15 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
     ),
   ),
+  O8SetAside.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  O8UndoSend.layer,
   O8ReviewLoop.layer.pipe(
     Layer.provide(O8CombinedTest.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
     Layer.provide(O8ReviewPictures.layer),
+    Layer.provide(layerPullRequestService),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
+  O8CustomerReports.layer.pipe(
     Layer.provide(layerPullRequestService),
     Layer.provide(ProjectionStoreV2.layer),
   ),

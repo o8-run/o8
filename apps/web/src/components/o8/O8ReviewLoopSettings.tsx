@@ -3,7 +3,6 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@oper8/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import {
   isO8ReviewerModelEligible,
   O8_REVIEW_LOOP_ALLOWED_DRIVERS,
@@ -11,7 +10,6 @@ import {
   type O8HeldArea,
   type O8ReviewLoopSetProjectInput,
 } from "@oper8/contracts/o8ReviewLoop";
-import type { ProjectScript } from "@oper8/contracts/project";
 import type { ProviderInstanceId } from "@oper8/contracts/providerInstance";
 import { createModelSelection, pickModelSelection } from "@oper8/shared/model";
 import { resolveProjectScripts } from "@oper8/shared/projectScripts";
@@ -20,6 +18,11 @@ import { XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import {
+  defineO8WebFeature,
+  type O8SettingsProjectSummary,
+  type O8SettingsSectionProps,
+} from "../../o8/webFeature";
 import {
   deriveProviderInstanceEntries,
   NO_PROVIDER_MODEL_SELECTION,
@@ -46,6 +49,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { SavedSwitch } from "./SavedSwitch";
 
 const ROUNDS = [1, 2, 3, 4, 5] as const;
 const TEST_EXAMPLE = "npm test";
@@ -54,16 +58,9 @@ const NO_TEST = "none";
 const OWN_TEST = "own";
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
-interface ReviewedProject {
-  readonly id: ProjectId;
-  readonly environmentId: EnvironmentId;
-  readonly title: string;
-  readonly scripts: ReadonlyArray<ProjectScript>;
-}
-
 /** The one command that tests a change before it merges: a saved action, or one typed here. */
 function TestCommandRow(props: {
-  readonly project: ReviewedProject;
+  readonly project: O8SettingsProjectSummary;
   readonly command: string | null;
   readonly onChange: (testCommand: string | null) => void;
 }) {
@@ -215,7 +212,7 @@ function AlwaysWaitsRow(props: {
   );
 }
 
-function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
+function ReviewLoopRows({ project }: { readonly project: O8SettingsProjectSummary }) {
   const { environmentId, id: projectId, title } = project;
   const gt = useGT();
   const m = useMessages();
@@ -327,11 +324,11 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
       <SettingsRow
         title={title}
         control={
-          <Switch
-            aria-label={gt`Review pull requests in ${{ project: title }}`}
-            checked={enabled}
-            disabled={state.data === undefined}
-            onCheckedChange={(checked) => void save({ enabled: Boolean(checked) })}
+          <SavedSwitch
+            saved={state}
+            read={() => enabled}
+            label={gt`Review pull requests in ${{ project: title }}`}
+            onChange={(checked) => void save({ enabled: checked })}
           />
         }
       />
@@ -357,13 +354,13 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 popupAlign="end"
-                disabled={state.data === undefined || instanceEntries.length === 0}
+                disabled={instanceEntries.length === 0}
                 triggerClassName={cn(
                   "group/model-trigger",
                   MODEL_TRIGGER_STATES,
                   SETTINGS_PICKER_TRIGGER_CLASSNAME,
                 )}
-                triggerAriaLabel={gt`Reviewer`}
+                settingLabel={gt`Reviewer`}
                 triggerSuffix={effort.suffix}
                 triggerDetail={effort.detail}
                 effortColumn={<ComposerEffortColumn traits={traitsInput} />}
@@ -381,6 +378,19 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
             command={settings?.testCommand ?? null}
             onChange={(testCommand) => void save({ testCommand })}
           />
+          {settings?.testCommand == null ? null : (
+            <SettingsRow
+              title={gt`Break it on purpose`}
+              description={gt`Once the test passed, one or two small mistakes go into a copy that is thrown away. If the test still passes there, the author has to add a test that catches them.`}
+              control={
+                <Switch
+                  aria-label={gt`Break it on purpose in ${{ project: title }}`}
+                  checked={settings.breaks !== false}
+                  onCheckedChange={(checked) => void save({ breaks: Boolean(checked) })}
+                />
+              }
+            />
+          )}
           <SettingsRow
             title={gt`Merge on its own`}
             description={gt`Merges without asking you once another model passed it and its checks and test did too. What nothing tested, drafts, other people's pull requests and changes that add an outside package still wait for you.`}
@@ -401,7 +411,7 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
           ) : null}
           <SettingsRow
             title={gt`Lock the main branch`}
-            description={gt`Agents can't merge or push to the main branch themselves. A change gets there when its review passed, or when you say yes to that one on a card.`}
+            description={gt`Agents can't merge or push to the main branch themselves. A change gets there when its review passed, or when you say yes to that one on a card. In a shell, only Claude is stopped.`}
             control={
               <Switch
                 aria-label={gt`Lock the main branch of ${{ project: title }}`}
@@ -449,7 +459,7 @@ function ReviewLoopRows({ project }: { readonly project: ReviewedProject }) {
 }
 
 /** oper8's review loop switch for every project. Off by default. */
-export function O8ReviewLoopSettings(props: { readonly projects: ReadonlyArray<ReviewedProject> }) {
+function O8ReviewLoopSettings(props: O8SettingsSectionProps) {
   const gt = useGT();
   if (props.projects.length === 0) return null;
   return (
@@ -464,3 +474,8 @@ export function O8ReviewLoopSettings(props: { readonly projects: ReadonlyArray<R
     </SettingsSection>
   );
 }
+
+export const O8ReviewLoopWebFeature = defineO8WebFeature({
+  id: "o8.review-loop",
+  settings: { page: "/settings/review-loop", section: O8ReviewLoopSettings },
+});

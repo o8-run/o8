@@ -154,6 +154,22 @@ export const requestSymonAsk = (
       client.symonAsk({ headers, payload: { requestId, text, attachments, about } }),
   });
 
+/** Sends the person's words straight to a chat Symon handed work to. */
+export const requestSymonAnswerChat = (
+  prepared: PreparedConnection,
+  requestId: string,
+  text: string,
+  threadId: string,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.symonAsk(),
+    run: ({ client, headers }) =>
+      client.symonAsk({ headers, payload: { requestId, text, threadId } }),
+  });
+
 /** The conversation with Symon after message `after`; 0 reads all of it. */
 export const requestSymonMessages = (prepared: PreparedConnection, after: number) =>
   request({
@@ -213,6 +229,7 @@ export const requestSymonTalk = (
   prepared: PreparedConnection,
   callId: string,
   lines: ReadonlyArray<EnvironmentSymonTalkLine>,
+  locked = false,
 ) =>
   request({
     group: "voice",
@@ -220,7 +237,8 @@ export const requestSymonTalk = (
     method: "POST",
     timeoutMs: 45_000,
     path: (urls) => urls.symonTalk(),
-    run: ({ client, headers }) => client.symonTalk({ headers, payload: { callId, lines } }),
+    run: ({ client, headers }) =>
+      client.symonTalk({ headers, payload: { callId, lines, ...(locked ? { locked } : {}) } }),
   });
 
 /** Keeps a finished voice call on Symon's machine, so he remembers what was said. */

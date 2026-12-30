@@ -91,6 +91,9 @@ it("keeps the newest reply playing when an older reply's math finishes loading",
   try {
     math.resolve((tex) => tex);
     await first;
+    const leaving = controller.start("1", "First formula: $x$.", settings);
+    controller.stopMatching((id) => id === "1");
+    await leaving;
     expect(controller.getSnapshot()).toMatchObject({ id: "2", status: "playing" });
     expect(heard).toEqual(["Second reply."]);
   } finally {
@@ -906,4 +909,53 @@ it("reads with the computer's own voice until the device chooses, and off stays 
   expect(settings(imac)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
   expect(settings(null)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
   registry.dispose();
+});
+
+it("skips inside the audio when it can, and otherwise reads on from there", async () => {
+  const sentence = (n: number) => `Sentence number ${n} runs for a little while here.`;
+  const markdown = Array.from({ length: 12 }, (_, index) => sentence(index + 1)).join(" ");
+  const texts: string[] = [];
+  const seeks: number[] = [];
+  let seekable = true;
+  const controller = createReadAloudController(async (text) => {
+    texts.push(text);
+    const finished = deferred<void>();
+    return {
+      play: async () => {},
+      pause: () => {},
+      stop: () => finished.resolve(),
+      finished: finished.promise,
+      seek: (at) => {
+        seeks.push(at);
+        return seekable;
+      },
+    };
+  });
+  expect(controller.skip(10)).toBeNull();
+  void controller.start("1", markdown, {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "local" as const,
+    speed: 1,
+  });
+  await vi.waitFor(() => expect(controller.getSnapshot().status).toBe("playing"));
+
+  // Two quick presses add up, though no word has been reported in between.
+  await controller.skip(10);
+  await controller.skip(10);
+  expect(seeks.map((at) => markdown.slice(at, at + 17))).toEqual([
+    "Sentence number 5",
+    "Sentence number 9",
+  ]);
+  expect(texts).toHaveLength(1);
+
+  // Skipping while paused moves the place and stays paused.
+  seekable = false;
+  controller.pause();
+  void controller.skip(-10);
+  await vi.waitFor(() => expect(texts).toHaveLength(2));
+  expect(texts[1]).toMatch(/^Sentence number 5/);
+  expect(controller.getSnapshot().status).toBe("paused");
+
+  void controller.skip(1_000);
+  expect(controller.getSnapshot().status).toBe("idle");
 });

@@ -17,6 +17,10 @@ import type {
   OrchestrationV2TurnItem,
 } from "@oper8/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@oper8/contracts/providerInstance";
+import {
+  forwardedAnswerRecord,
+  withForwardedAnswer,
+} from "@oper8/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -456,6 +460,30 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
           8_000,
         ),
         { attachedExcerpts: "[Terminal terminal zsh lines 1-2]\n$ vp test\nFAIL cart.test.ts" },
+      );
+      const forwarded = forwardedAnswerRecord({
+        source: {
+          environmentId: EnvironmentId.make("env-remote"),
+          threadId: ThreadId.make("thread:source"),
+        },
+        title: "Find the bug",
+        label: "Forwarded from Find the bug",
+        messageId: MessageId.make("message:answer"),
+        itemId: TurnItemId.make("turn-item:answer"),
+        text: "The cache key is wrong.",
+      });
+      assert.deepEqual(
+        ContextHandoffService.attachedContext(
+          {
+            ...commented,
+            text: withForwardedAnswer("Fix it", forwarded),
+            context: { version: 1, records: [forwarded] },
+          },
+          8_000,
+        ),
+        {
+          attachedExcerpts: `[Forwarded answer ${forwarded.contextId} from Find the bug]\nThe cache key is wrong.`,
+        },
       );
     }),
   );

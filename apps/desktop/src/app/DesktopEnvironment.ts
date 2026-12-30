@@ -204,7 +204,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
       ? Option.getOrUndefined(config.userDataDirectoryOverride)
       : undefined,
     baseDir,
-    configuredOper8Home: config.oper8Home,
+    configuredOper8Home: Option.as(config.oper8Home, baseDir),
     stateDir,
     desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),
     clientSettingsPath: path.join(stateDir, CLIENT_SETTINGS_FILE_NAME),

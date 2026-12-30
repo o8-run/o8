@@ -146,9 +146,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(oper8-mo
   --floating-content-inset: 0.75rem;
   /* App layer order: the bottom terminal drawer (45, above the timeline minimap),
      docked sheets, then the floating preview player (47–49, see
-     previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up), including the
-     thread details card when it opens as a popover and the composer suggestion menu. */
+     previewMiniPlayerLayout.ts), then the mobile sidebar sheet (49, portaled after
+     the player so it paints over the player's top layer), then dialogs and popovers
+     (50 and up), including the thread details card when it opens as a popover and the
+     composer suggestion menu. */
   --z-sheet: 46;
+  --z-navigation-sheet: 49;
   --glass-blur: 12px;
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
@@ -558,15 +561,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(oper8-mo
 /* Formulas take the find tint whole; a text highlight through their SVG hides glyphs. Highlight
    selectors never match the dark variant, so these keep the colours text matches really show. */
 [data-thread-find-highlights] [data-markdown-math="inline"][data-thread-find-match="match"],
-[data-thread-find-highlights] [data-markdown-math="display"][data-thread-find-match="match"] > svg {
+[data-thread-find-highlights] [data-markdown-math="display"][data-thread-find-match="match"] > svg,
+[data-file-find-highlights] [data-markdown-math="inline"][data-file-find-match="match"],
+[data-file-find-highlights] [data-markdown-math="display"][data-file-find-match="match"] > svg {
   color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
   background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
 }
 
 [data-thread-find-highlights] [data-markdown-math="inline"][data-thread-find-match="active"],
-[data-thread-find-highlights]
-  [data-markdown-math="display"][data-thread-find-match="active"]
-  > svg {
+[data-thread-find-highlights] [data-markdown-math="display"][data-thread-find-match="active"] > svg,
+[data-file-find-highlights] [data-markdown-math="inline"][data-file-find-match="active"],
+[data-file-find-highlights] [data-markdown-math="display"][data-file-find-match="active"] > svg {
   color: var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423));
   background-color: var(
     --app-theme-search-match-active-background,
@@ -2704,6 +2709,8 @@ code {
   --diff-deletion: light-dark(var(--color-orange-600), var(--color-orange-400));
   --diff-addition-foreground: var(--diff-addition);
   --diff-deletion-foreground: var(--diff-deletion);
+  /* Teal, not purple: red-green color blindness turns purple into the blue of added lines. */
+  --diff-selection: light-dark(var(--color-teal-600), var(--color-teal-400));
   --diffs-addition-color-override: var(--diff-addition);
   --diffs-deletion-color-override: var(--diff-deletion);
   --trees-status-added-override: var(--diff-addition);
@@ -2738,6 +2745,8 @@ code {
 /* A headerless file preview stays on the code surface, as the editable file view does. */
 .diff-render-surface.file-preview-virtualizer {
   --code-background: inherit;
+  /* No added lines here, so a linked line keeps the default blue, as in the editable file view. */
+  --diff-selection: initial;
 }
 
 /* Pierre's file renderer owns its own surface tokens. Keep the root of a file
@@ -3200,12 +3209,54 @@ html[data-o8-look]:not([data-o8-float])
   border-left-width: 0;
   border-radius: 0;
 }
+[data-composer-near-ring] {
+  opacity: var(--composer-near, 0);
+  box-shadow: 0 0 18px -6px color-mix(in oklab, var(--primary) 50%, transparent);
+}
+:focus-within > [data-composer-near-ring] {
+  opacity: 1;
+}
 /* The line that shows the sidebar can be resized runs along the straight part of the card's edge,
-   fading into it before the rounded corners. */
+   fading into it before the rounded corners. It stays long on purpose: the short mark below is for
+   the other edges. */
 html[data-o8-look] [data-slot="sidebar"][data-side="left"] [data-slot="sidebar-rail"]::after {
   top: calc(var(--o8-float) + var(--o8-corner-outer) - 12px);
   bottom: calc(var(--o8-float) + var(--o8-corner-outer) - 12px);
   mask-image: linear-gradient(transparent, #000 40px calc(100% - 40px), transparent);
+}
+/* Any other edge that can be dragged shows a short mark where it is pointed at. */
+[data-edge-grip] {
+  --edge-grip-line: clamp(40px, var(--edge-grip-at, 50%), 100% - 40px);
+  position: absolute;
+  pointer-events: none;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+  opacity: 0;
+  border-radius: 999px;
+  background: currentColor;
+  scale: 0.7;
+  translate: -50% -50%;
+  transition:
+    opacity 140ms ease-out,
+    scale 140ms ease-out;
+}
+[data-edge-grip="y"] {
+  top: var(--edge-grip-line);
+  left: 50%;
+  width: 4px;
+  height: 44px;
+}
+[data-edge-grip="x"] {
+  top: 50%;
+  left: var(--edge-grip-line);
+  width: 44px;
+  height: 4px;
+}
+:is(:hover, :active, :focus-visible) > [data-edge-grip] {
+  opacity: 1;
+  scale: 1;
+}
+:is(:active, :focus-visible) > [data-edge-grip] {
+  color: var(--primary);
 }
 /* oper8's type, a switch on the Appearance page: every weight steps down one, so text is 300 and
    nothing is heavier than 500. Active states are told apart by fill and colour, not weight. */
@@ -3247,6 +3298,10 @@ html[data-o8-look="glass"] [data-slot="sidebar-inset"] {
     transparent
   );
   --background: transparent;
+}
+/* A switch's knob is cut out of the page colour, so it needs that colour back to be seen. */
+html[data-o8-look="glass"] [data-slot="switch-thumb"] {
+  --background: var(--app-chrome-background);
 }
 /* The composer is as see-through as Glass opacity says. On a see-through window a blur is laid over
    what is behind it, not in place of it, so text there would stay sharp under a thin fill: the

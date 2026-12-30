@@ -196,6 +196,24 @@ export const overlapOf = (a: Rect, b: Rect, pad = 0) =>
   Math.max(0, Math.min(right(a), right(b) + pad) - Math.max(a.x, b.x - pad)) *
   Math.max(0, Math.min(bottom(a), bottom(b) + pad) - Math.max(a.y, b.y - pad));
 
+const isFreeAmong = (taken: ReadonlyArray<Rect>) => (box: Rect) =>
+  taken.every((other) => overlapOf(box, other, GAP - 1) === 0);
+
+/** The first of the cheapest. */
+const leastOf = (boxes: ReadonlyArray<Rect>, cost: (box: Rect) => number) =>
+  boxes.reduce<Rect | null>(
+    (best, box) => (best === null || cost(box) < cost(best) ? box : best),
+    null,
+  );
+
+const spotsAround = ({ width: w, height: h }: Size, boxes: ReadonlyArray<Rect>) =>
+  boxes.flatMap((box): ReadonlyArray<Rect> => [
+    { x: right(box) + GAP, y: box.y, w, h },
+    { x: box.x - GAP - w, y: box.y, w, h },
+    { x: box.x, y: bottom(box) + GAP, w, h },
+    { x: box.x, y: box.y - GAP - h, w, h },
+  ]);
+
 /**
  * Where a new card goes: in line with another card where that is in view, else the free spot in view
  * nearest to `near`, and otherwise next to the card that the view has to move least for. It never
@@ -208,7 +226,7 @@ export function freePlace(
   near: Point = { x: within.x + within.w / 2, y: within.y + within.h / 2 },
 ): Rect {
   const at = (x: number, y: number): Rect => ({ x, y, w: size.width, h: size.height });
-  const isFree = (box: Rect) => taken.every((other) => overlapOf(box, other, GAP - 1) === 0);
+  const isFree = isFreeAmong(taken);
   const far = (box: Rect) => Math.hypot(box.x + box.w / 2 - near.x, box.y + box.h / 2 - near.y);
   const outside = (start: number, end: number, low: number, high: number) =>
     Math.max(0, low + GAP - start, end + GAP - high);
@@ -218,9 +236,7 @@ export function freePlace(
       outside(box.y, bottom(box), within.y, bottom(within)),
     );
   const least = (boxes: ReadonlyArray<Rect>, cost: (box: Rect) => number) =>
-    boxes.filter(isFree).reduce<Rect | null>((best, box) => {
-      return best === null || cost(box) < cost(best) ? box : best;
-    }, null);
+    leastOf(boxes.filter(isFree), cost);
 
   const inView: Array<Rect> = [];
   const lastX = right(within) - GAP - size.width;
@@ -228,12 +244,7 @@ export function freePlace(
   for (let y = within.y + GAP; y <= lastY; y += 40) {
     for (let x = within.x + GAP; x <= lastX; x += 40) inView.push(at(x, y));
   }
-  const beside = taken.flatMap((other) => [
-    at(right(other) + GAP, other.y),
-    at(other.x - GAP - size.width, other.y),
-    at(other.x, bottom(other) + GAP),
-    at(other.x, other.y - GAP - size.height),
-  ]);
+  const beside = spotsAround(size, taken);
   const middle = at(near.x - size.width / 2, near.y - size.height / 2);
   const inLine = beside.filter((box) => slide(box) === 0);
   return least(inLine, far) ?? least([middle, ...inView], far) ?? least(beside, slide) ?? middle;
@@ -266,6 +277,27 @@ export function placeBeside(
             : { ...next, y: under.y - GAP - next.h };
   }
   return next;
+}
+
+/**
+ * Like `placeBeside`, but past a long row of cards is not beside it any more: then the free spot
+ * closest to the box, on any side.
+ */
+export function placeNear(
+  size: Size,
+  near: Rect,
+  side: "left" | "right" | "top" | "bottom",
+  taken: ReadonlyArray<Rect>,
+): Rect {
+  const away = (box: Rect) =>
+    Math.hypot(
+      Math.max(0, box.x - right(near), near.x - right(box)),
+      Math.max(0, box.y - bottom(near), near.y - bottom(box)),
+    );
+  const asked = placeBeside(size, near, side, taken);
+  if (away(asked) <= Math.max(size.width, size.height)) return asked;
+  const free = spotsAround(size, [near, ...taken]).filter(isFreeAmong(taken));
+  return leastOf(free, away) ?? asked;
 }
 
 /** The shift that lines one of `edges` up with one of `lines`, if any is within reach. */

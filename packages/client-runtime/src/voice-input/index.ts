@@ -18,6 +18,7 @@ export { symonPageHtml } from "./symonPage.ts";
 export {
   callLines,
   placeCalls,
+  sortSymonNews,
   isQuickTool,
   readBotRequest,
   readQuickRequest,
@@ -37,8 +38,10 @@ export {
   SYMON_KOKORO,
   type SymonCallEars,
   type SymonCallMouth,
+  type SymonHandsFree,
   type SymonLocalCallPhase,
 } from "./symonLocalCall.ts";
+export { createSymonLockedTalk } from "./symonLockedTalk.ts";
 export {
   cancelEnvironmentSpeechModelDownload,
   downloadEnvironmentSpeechModel,
@@ -46,6 +49,7 @@ export {
   getCloudSpeechKeys,
   getCloudSpeechModels,
   requireCloudSpeechKey,
+  requestSymonAnswerChat,
   requestSymonAsk,
   requestSymonAskBot,
   requestSymonBriefing,

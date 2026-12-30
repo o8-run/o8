@@ -49,6 +49,8 @@ export const O8Bot = Schema.Struct({
   runtimeMode: RuntimeMode,
   memoryMode: O8BotMemoryMode,
   avatar: O8BotAvatar,
+  /** What it is for, in one line. */
+  about: Schema.optional(Schema.String),
   archivedAt: Schema.NullOr(IsoDateTime),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -65,6 +67,16 @@ export const O8BotMemory = Schema.Struct({
 });
 export type O8BotMemory = typeof O8BotMemory.Type;
 
+/**
+ * What set a run off: the person from its page, its schedule, the bot itself, another chat that
+ * named it, or a voice call. Any string, so one added later doesn't break a client's whole list.
+ */
+export const O8BotRunStart = Schema.Union([
+  Schema.Literals(["person", "schedule", "bot", "chat", "call"]),
+  Schema.String,
+]);
+export type O8BotRunStart = typeof O8BotRunStart.Type;
+
 export const O8BotRun = Schema.Struct({
   id: TrimmedNonEmptyString,
   botId: O8BotId,
@@ -72,15 +84,29 @@ export const O8BotRun = Schema.Struct({
   title: TrimmedNonEmptyString,
   status: O8BotRunStatus,
   summary: Schema.NullOr(Schema.String),
+  /** Its status says failed, and a person did that. Older clients know no status of its own. */
+  stopped: Schema.optional(Schema.Boolean),
+  startedBy: Schema.optional(O8BotRunStart),
+  /** The chat that named the bot, when one did. */
+  startedFrom: Schema.optional(ThreadId),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
 export type O8BotRun = typeof O8BotRun.Type;
 
+/** What a bot's newest finished run said, in full. Its summary in `runs` is cut. */
+export const O8BotReport = Schema.Struct({
+  botId: O8BotId,
+  runId: TrimmedNonEmptyString,
+  text: Schema.String,
+});
+export type O8BotReport = typeof O8BotReport.Type;
+
 export const O8BotState = Schema.Struct({
   bots: Schema.Array(O8Bot),
   memories: Schema.Array(O8BotMemory),
   runs: Schema.Array(O8BotRun),
+  reports: Schema.optional(Schema.Array(O8BotReport)),
 });
 export type O8BotState = typeof O8BotState.Type;
 
@@ -88,12 +114,15 @@ export class O8BotError extends Schema.TaggedError<O8BotError>()("O8BotError", {
   message: Schema.String,
 }) {}
 
+const O8BotAbout = Schema.String.check(Schema.isMaxLength(200));
+
 export const O8BotCreateInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
   handle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(48))),
+  about: Schema.optional(O8BotAbout),
   instructions: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
   projectId: ProjectId,
-  /** Optional existing thread to promote into this bot's permanent conversation. */
+  /** A chat that becomes the bot. It keeps its own project, model and permissions. */
   existingThreadId: Schema.optional(ThreadId),
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   runtimeMode: Schema.optional(RuntimeMode),
@@ -106,6 +135,7 @@ export const O8BotUpdateInput = Schema.Struct({
   botId: O8BotId,
   name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   handle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(48))),
+  about: Schema.optional(O8BotAbout),
   instructions: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   runtimeMode: Schema.optional(RuntimeMode),
@@ -123,6 +153,8 @@ export type O8BotDeleteInput = typeof O8BotDeleteInput.Type;
 export const O8BotMemoryUpsertInput = Schema.Struct({
   botId: O8BotId,
   id: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  /** Who said it. The person's own by default; the bot's when they take back forgetting it. */
+  owner: Schema.optional(O8BotMemoryOwner),
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
 });
 export type O8BotMemoryUpsertInput = typeof O8BotMemoryUpsertInput.Type;
@@ -147,6 +179,13 @@ export const O8BotMentionResult = Schema.Struct({
 });
 export type O8BotMentionResult = typeof O8BotMentionResult.Type;
 
+/** Something for the bot to do, from its page. */
+export const O8BotAskInput = Schema.Struct({
+  botId: O8BotId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(16_000)),
+});
+export type O8BotAskInput = typeof O8BotAskInput.Type;
+
 export const O8_BOTS_WS_METHODS = {
   subscribe: "o8Bots.subscribe",
   create: "o8Bots.create",
@@ -155,6 +194,7 @@ export const O8_BOTS_WS_METHODS = {
   upsertMemory: "o8Bots.upsertMemory",
   deleteMemory: "o8Bots.deleteMemory",
   mention: "o8Bots.mention",
+  ask: "o8Bots.ask",
 } as const;
 
 const BotRpcError = Schema.Union([O8BotError, EnvironmentAuthorizationError]);
@@ -196,6 +236,11 @@ export const O8BotRpcs = [
     success: O8BotMentionResult,
     error: BotRpcError,
   }),
+  Rpc.make(O8_BOTS_WS_METHODS.ask, {
+    payload: O8BotAskInput,
+    success: O8BotRun,
+    error: BotRpcError,
+  }),
 ] as const;
 
 export const O8_BOTS_CLIENT_GUARDED_RPC_SCOPES = {
@@ -205,6 +250,7 @@ export const O8_BOTS_CLIENT_GUARDED_RPC_SCOPES = {
   [O8_BOTS_WS_METHODS.upsertMemory]: AuthSettingsWriteScope,
   [O8_BOTS_WS_METHODS.deleteMemory]: AuthSettingsWriteScope,
   [O8_BOTS_WS_METHODS.mention]: AuthOrchestrationOperateScope,
+  [O8_BOTS_WS_METHODS.ask]: AuthOrchestrationOperateScope,
 } as const;
 
 export const O8_BOTS_RPC_SCOPES = {

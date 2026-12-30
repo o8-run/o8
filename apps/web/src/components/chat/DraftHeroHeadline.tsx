@@ -38,7 +38,7 @@ import {
   type SidebarProjectPickerEntry,
   type SidebarProjectSnapshot,
 } from "~/sidebarProjectGrouping";
-import { useProjects } from "~/state/entities";
+import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -129,6 +129,7 @@ export function DraftHeroHeadline({
   const canChooseProject = pickableGroups.some((group) =>
     group.memberProjects.some(isPickableProjectMember),
   );
+  const projectsKnown = useAllEnvironmentShellsBootstrapped();
   const shouldShowProjectMenu = canChooseProject;
   const activeProject =
     activeProjectRef === null
@@ -256,7 +257,7 @@ export function DraftHeroHeadline({
         </DraftHeroProjectHeading>
       ) : (
         <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
-          {isScratchDraft ? (
+          {isScratchDraft || (!projectsKnown && !canChooseProject) ? (
             <T>What should we work on?</T>
           ) : canChooseProject ? (
             <T>

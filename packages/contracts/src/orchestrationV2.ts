@@ -165,6 +165,8 @@ export const OrchestrationV2LinkedSender = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: Schema.String,
+  /** This environment's name when the message arrived, so its agent knows which machine it is on. */
+  receiverLabel: Schema.optional(Schema.String),
 });
 export type OrchestrationV2LinkedSender = typeof OrchestrationV2LinkedSender.Type;
 
@@ -178,6 +180,13 @@ export const OrchestrationV2ThreadReference = Schema.Struct({
   title: Schema.optional(Schema.String),
 });
 export type OrchestrationV2ThreadReference = typeof OrchestrationV2ThreadReference.Type;
+
+/** The thread in a linked environment that moved here and continues as this one. */
+export const OrchestrationV2MovedFrom = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+});
+export type OrchestrationV2MovedFrom = typeof OrchestrationV2MovedFrom.Type;
 
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
@@ -402,6 +411,8 @@ export const OrchestrationV2TurnCapabilities = Schema.Struct({
   supportsInterrupt: Schema.Boolean,
   // Continues an interrupted turn without a new message; absent on sessions recorded before it existed.
   supportsNativeResume: Schema.optional(Schema.Boolean),
+  // A live question or permission can be answered with "nobody is here", and the turn goes on without it.
+  supportsRequestSetAside: Schema.optional(Schema.Boolean),
   supportsActiveSteering: Schema.Boolean,
   // Some native steering mechanisms cancel pending tools before consuming the message.
   activeSteeringInterruptsTools: Schema.optional(Schema.Boolean),
@@ -634,6 +645,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
+  movedFrom: Schema.optional(OrchestrationV2MovedFrom),
   /** Local branches from a previous move. The original child threads stay on the source. */
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
   lineage: OrchestrationV2AppThreadLineage,
@@ -796,7 +808,7 @@ export function withMessageSenderNote(
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[oper8: the agent in oper8 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
+      ? `[oper8: the agent in oper8 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user. You are running on ${message.linkedSender.receiverLabel === undefined ? "the machine it was sent to" : JSON.stringify(message.linkedSender.receiverLabel)}, not on that environment.]`
       : agent && message.senderThreadId !== undefined
         ? `[oper8: the agent in oper8 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
@@ -989,6 +1001,8 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
+  /** A person paused this one message; the line skips it. Always set together with `queueHeld`. */
+  queuePaused: Schema.optional(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
@@ -1015,6 +1029,8 @@ export const OrchestrationV2Run = Schema.Struct({
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
+  /** `modelSelection` was picked for this one message; the thread keeps its own. */
+  modelOnce: Schema.optional(Schema.Literal(true)),
   /** The JSON Schema of the result this run was asked to return as data. */
   outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   /**
@@ -1678,8 +1694,15 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  /** Nobody answered in time while messages waited, so the agent went on without the answer. */
+  setAsideAt: Schema.optional(Schema.DateTimeUtc),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
+
+/** Whether this waiting message shows that the whole line is held, not only that one message is paused. */
+export const holdsQueue = (
+  run: Pick<OrchestrationV2Run, "status" | "queueHeld" | "queuePaused">,
+): boolean => run.status === "queued" && run.queueHeld === true && run.queuePaused !== true;
 
 /** Live questions a running provider turn waits on. A message steered into that turn never reaches them. */
 export function liveQuestionRequestIds(projection: {
@@ -1766,6 +1789,8 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     Schema.Struct({
       kind: Schema.Literal("monitor"),
       pullRequest: Schema.optional(MonitorPullRequestStamp),
+      /** A snapshot of failing checks can replace an earlier queued one for this head. */
+      failureBatch: Schema.optional(Schema.Literal(true)),
       /** Only for an approval-only notice. Keep the bounded list so later scans can extend it while queued. */
       approvalBatch: Schema.optional(
         Schema.Struct({
@@ -2111,6 +2136,8 @@ const OrchestrationV2McpSignIn = Schema.Struct({
 export const OrchestrationV2ModelSwitch = Schema.Struct({
   from: ModelSelection,
   to: ModelSelection,
+  /** The switch lasted for this one message. */
+  once: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
 
@@ -2280,6 +2307,11 @@ const OrchestrationV2FeedbackRequestFields = {
   feedbackStatus: AgentFeedbackRequestStatus,
 } as const;
 
+/** Stored tool starts can lack `input`: a provider may leave the arguments out of its first frame. */
+export const OrchestrationV2DynamicToolInput = Schema.Unknown.pipe(
+  Schema.withDecodingDefault(Effect.succeed({})),
+);
+
 // Cached previews need the same omission markers as live items to fetch the full body.
 function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromString>(timestamp: T) {
   const base = {
@@ -2358,6 +2390,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       /** The thread whose agent answered, when a person did not. */
       answeredBy: Schema.optional(OrchestrationV2ThreadReference),
       responseMode: Schema.optional(Schema.Literal("message")),
+      /** Set with the request's `setAsideAt`, for clients that only read the item. */
+      setAside: Schema.optional(Schema.Literal(true)),
     }),
     Schema.Struct({
       ...base,
@@ -2543,7 +2577,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       viewedImagePath: Schema.optional(TrimmedNonEmptyString),
       /** Read when the tool finished, so clients reserve the image's space before it loads. */
       viewedImageDimensions: Schema.optional(AssetImageDimensions),
-      input: Schema.Unknown,
+      input: OrchestrationV2DynamicToolInput,
       output: Schema.optional(Schema.Unknown),
       /** Set on the wire when output was withheld; fetch it with getTurnItem. */
       outputOmitted: Schema.optional(Schema.Boolean),
@@ -2821,6 +2855,7 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
   blocking: Schema.optional(Schema.Boolean),
   /** Secret and link cards: only the user can answer them, never a coordinating agent. */
   userOnly: Schema.optional(Schema.Boolean),
+  setAside: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;
@@ -2858,6 +2893,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
+  movedFrom: Schema.optional(OrchestrationV2MovedFrom),
   latestRunId: Schema.NullOr(RunId),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2971,6 +3007,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   delegatedFrom: OrchestrationV2ThreadShell.fields.delegatedFrom,
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
+  movedFrom: OrchestrationV2ThreadShell.fields.movedFrom,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),
   latestRunRequestedAt: OrchestrationV2ThreadShell.fields.latestRunRequestedAt,
   latestRunStartedAt: OrchestrationV2ThreadShell.fields.latestRunStartedAt,
@@ -3384,6 +3421,7 @@ export const OrchestrationV2RuntimeRequestJson = OrchestrationV2RuntimeRequest.m
     ...fields,
     createdAt: Schema.DateTimeUtcFromString,
     resolvedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+    setAsideAt: Schema.optional(Schema.DateTimeUtcFromString),
   }),
 );
 export type OrchestrationV2RuntimeRequestJson = typeof OrchestrationV2RuntimeRequestJson.Type;
@@ -4030,6 +4068,8 @@ export const OrchestrationV2Command = Schema.Union([
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
+    /** `modelSelection` is for this message only; the thread keeps its own. Never steers. */
+    modelOnce: Schema.optional(Schema.Literal(true)),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */
     outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
     commandId: CommandId,
@@ -4147,6 +4187,13 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("queued-run.pause"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    paused: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),
@@ -4267,6 +4314,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  // The server issues this once nobody answered a live request while messages wait behind it.
+  Schema.Struct({
+    type: Schema.Literal("runtime-request.set-aside"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

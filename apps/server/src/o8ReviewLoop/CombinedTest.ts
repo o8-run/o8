@@ -6,7 +6,7 @@
  * The idea comes from o8 Classic's integration queue: https://github.com/o8-run/o8/pull/6192
  */
 import type { ProjectId } from "@oper8/contracts/baseSchemas";
-import type { O8ReviewTest } from "@oper8/contracts/o8ReviewLoop";
+import type { O8ReviewBreak, O8ReviewTest } from "@oper8/contracts/o8ReviewLoop";
 import * as HostProcess from "@oper8/shared/HostProcess";
 import {
   projectScriptRuntimeEnv,
@@ -32,7 +32,12 @@ import { makeThrowawayCheckouts, QUIET_GIT } from "./throwawayCheckouts.ts";
 
 /** Setting up the checkout and testing it, together. */
 const TIME_LIMIT = "30 minutes";
+/** Trying the breaks, all together. */
+const BREAKS_TIME_LIMIT = "20 minutes";
 const KEPT_OUTPUT_CHARS = 64_000;
+
+/** The shell found no such command, or it was stopped: that says nothing about the change. */
+const saysNothing = (code: number | null) => code === null || code === 126 || code === 127;
 
 interface TestInput {
   readonly projectId: ProjectId;
@@ -40,11 +45,14 @@ interface TestInput {
   readonly baseSha: string;
   readonly headSha: string;
   readonly command: string;
+  /** Mistakes to make once the command passed, to see whether it notices each. */
+  readonly breaks: ReadonlyArray<O8ReviewBreak>;
 }
 
 interface Outcome {
   readonly outcome: NonNullable<O8ReviewTest["outcome"]>;
   readonly output?: string;
+  readonly breaks?: NonNullable<O8ReviewTest["breaks"]>;
 }
 
 class CombinedTestError extends Schema.TaggedError<CombinedTestError>()("CombinedTestError", {
@@ -103,6 +111,39 @@ const make = Effect.gen(function* () {
       : yield* new CombinedTestError({ reason: merged.stderr.trim() || merged.stdout.trim() });
   });
 
+  /** Makes each mistake in the tested checkout, runs the test on it, and takes it out again. */
+  const tryBreaks = Effect.fn("O8CombinedTest.tryBreaks")(function* <E>(
+    checkout: string,
+    breaks: ReadonlyArray<O8ReviewBreak>,
+    test: Effect.Effect<number | null, E>,
+  ) {
+    const noticed = new Map<string, boolean>();
+    // Files are compared with where they really are, so no link leads a break out of the checkout.
+    const root = yield* fs.realPath(checkout);
+    yield* Effect.forEach(
+      breaks,
+      Effect.fn(
+        function* ({ what, file, find, replace }) {
+          const target = yield* fs.realPath(path.join(root, file));
+          if (!target.startsWith(root + path.sep)) return;
+          const good = yield* fs.readFileString(target);
+          const parts = good.split(find);
+          if (parts.length !== 2) return;
+          const code = yield* fs
+            .writeFileString(target, parts.join(replace))
+            .pipe(
+              Effect.andThen(test),
+              Effect.ensuring(Effect.ignore(fs.writeFileString(target, good))),
+            );
+          if (!saysNothing(code)) noticed.set(what, code !== 0);
+        },
+        Effect.ignore({ log: true }),
+      ),
+      { discard: true },
+    ).pipe(Effect.timeoutOption(BREAKS_TIME_LIMIT));
+    return breaks.map(({ what }) => ({ what, noticed: noticed.get(what) ?? null }));
+  });
+
   const run = Effect.fn("O8CombinedTest.run")(
     function* (input: TestInput) {
       const { workspaceRoot } = input;
@@ -111,9 +152,10 @@ const make = Effect.gen(function* () {
         fs.makeTempDirectory({ directory: parent, prefix: "test-" }),
         clear,
       );
+      const checkout = path.join(folder, path.basename(workspaceRoot));
       let printed = "";
+      let testAgain: Effect.Effect<number | null, ProcessRunner.ProcessRunError> | null = null;
       const steps = Effect.gen(function* () {
-        const checkout = path.join(folder, path.basename(workspaceRoot));
         const conflicts = yield* mix(input, checkout);
         if (conflicts.length > 0)
           return { outcome: "conflict", output: usefulEnd(conflicts.join("\n")) } as const;
@@ -128,8 +170,7 @@ const make = Effect.gen(function* () {
           CI: "true",
           ...projectScriptRuntimeEnv({ project: { cwd: workspaceRoot }, worktreePath: cwd }),
         };
-        const setup = yield* setupCommand(input.projectId);
-        for (const command of setup === null ? [input.command] : [setup, input.command]) {
+        const codeOf = Effect.fn("O8CombinedTest.codeOf")(function* (command: string) {
           printed = "";
           const decoder = new TextDecoder();
           const { code } = yield* runner.run({
@@ -148,18 +189,23 @@ const make = Effect.gen(function* () {
               );
             },
           });
-          // The shell found no such command, which says nothing about the change.
-          if (code === 126 || code === 127)
+          return code;
+        });
+        const setup = yield* setupCommand(input.projectId);
+        for (const command of setup === null ? [input.command] : [setup, input.command]) {
+          const code = yield* codeOf(command);
+          if (saysNothing(code))
             return { outcome: "could-not-run", output: usefulEnd(printed) } as const;
           if (code !== 0) return { outcome: "failed", output: usefulEnd(printed) } as const;
         }
+        testAgain = codeOf(input.command);
         return { outcome: "passed" } as const;
       });
       const ended = yield* steps.pipe(Effect.timeoutOption(TIME_LIMIT));
-      return Option.getOrElse(
-        ended,
-        () => ({ outcome: "timed-out", output: usefulEnd(printed) }) as const,
-      );
+      if (Option.isNone(ended))
+        return { outcome: "timed-out", output: usefulEnd(printed) } as const;
+      if (testAgain === null || input.breaks.length === 0) return ended.value;
+      return { ...ended.value, breaks: yield* tryBreaks(checkout, input.breaks, testAgain) };
     },
     Effect.scoped,
     Effect.catch((cause) =>

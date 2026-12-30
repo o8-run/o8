@@ -17,6 +17,7 @@ import { setStacks, stacksNow } from "./mediaStacks";
 import { type SavedLayout, dropLayout, findLayout, putLayout } from "./savedLayouts";
 import { MAIN_ONLY, MAIN_PANE, listPanes, removePane } from "./splitLayout";
 import { setSplitLayout, useSplitLayoutStore } from "./splitLayoutStore";
+import { fitToWindow } from "./windowFit";
 
 /** The photos and videos of a layout, those in its stacks too. */
 const mediaIn = ({ root, stacks = {} }: Pick<SavedLayout, "root" | "stacks">) =>
@@ -75,7 +76,8 @@ function restoreLayout(layout: SavedLayout, mainKey: string | null): void {
         .closeTerminal(card, `terminal:${card.tool.terminalId}`, card.tool.terminalId);
     recheckPages(card, card.tool);
   }
-  setFreeCanvas({ cornered: null, ...layout.canvas });
+  setFreeCanvas({ cornered: null, arranged: null, ...layout.canvas });
+  fitToWindow();
   setStacks(layout.stacks ?? {});
   setSplitLayout(root);
   forgetUnkept(before);

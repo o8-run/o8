@@ -1,4 +1,5 @@
 import { plainTitle } from "@oper8/client-runtime/o8-reviews";
+import { o8ReportWords } from "@oper8/client-runtime/state/o8-customer-reports";
 import { o8JobTitle } from "@oper8/client-runtime/state/o8-job-line";
 import { type O8Need, o8QuestionTitle } from "@oper8/client-runtime/state/o8-needs-you";
 import { part, plural, useGT } from "gt-react";
@@ -55,8 +56,17 @@ export function useNeedText(need: O8Need): { readonly title: string; readonly wh
                 ? gt`asks before it reads a file`
                 : gt`asks for your permission`,
       };
+    case "mail":
+      return { title: need.item.ask, why: gt`Mail from ${{ from: need.item.from }}` };
     case "chat":
       return { title: need.title, why: gt`waits for something only you can do` };
+    case "report": {
+      const { page } = need.report;
+      return {
+        title: o8ReportWords(need.report).title,
+        why: page === null ? gt`reported by a customer` : gt`reported by a customer on ${{ page }}`,
+      };
+    }
     case "job": {
       const title = o8JobTitle(need.job.task);
       return {

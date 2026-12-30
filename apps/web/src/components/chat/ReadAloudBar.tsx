@@ -1,7 +1,17 @@
+import { READ_ALOUD_SKIP_SECONDS } from "@oper8/client-runtime/read-aloud";
 import { READ_ALOUD_SPEEDS } from "@oper8/contracts/readAloud";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, PauseIcon, PlayIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  RotateCwIcon,
+  SquareIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
@@ -52,6 +62,12 @@ export function ReadAloudBar() {
         <ComposerBanner.Row>
           <ComposerBanner.Content className="gap-1.5">
             <BarButton
+              label={gt`Back 10 seconds`}
+              onClick={() => void readAloudController.skip(-READ_ALOUD_SKIP_SECONDS)}
+            >
+              <SkipIcon icon={RotateCcwIcon} />
+            </BarButton>
+            <BarButton
               label={toggle}
               onClick={() =>
                 paused ? void readAloudController.resume() : readAloudController.pause()
@@ -62,6 +78,12 @@ export function ReadAloudBar() {
               ) : (
                 <PauseIcon className="fill-current" />
               )}
+            </BarButton>
+            <BarButton
+              label={gt`Ahead 10 seconds`}
+              onClick={() => void readAloudController.skip(READ_ALOUD_SKIP_SECONDS)}
+            >
+              <SkipIcon icon={RotateCwIcon} />
             </BarButton>
             {/* Trimmed to its capitals, so centering lines the letters up with the icon, not the line box. */}
             <span className="min-w-0 truncate py-1 font-medium [text-box:trim-both_cap_alphabetic]">
@@ -115,6 +137,18 @@ export function ReadAloudBar() {
         </ComposerBanner.Row>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
+  );
+}
+
+/** The turning arrow every player uses, with its seconds inside. */
+function SkipIcon({ icon: Icon }: { readonly icon: LucideIcon }) {
+  return (
+    <span className="relative grid place-items-center">
+      <Icon className="size-4.5" strokeWidth={1.75} />
+      <span aria-hidden className="absolute pt-px text-5xs leading-none font-bold tabular-nums">
+        {READ_ALOUD_SKIP_SECONDS}
+      </span>
+    </span>
   );
 }
 

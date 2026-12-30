@@ -2,6 +2,7 @@ import { ScheduledTaskId } from "@oper8/contracts/baseSchemas";
 import type { ChatAttachment, ChatFileAttachment } from "@oper8/contracts/chatAttachment";
 import type {
   ComposerContextRecord,
+  ForwardedAnswerRecord,
   GuestMessageAttribution,
   OrchestrationMessageContext,
   ReviewCommentContextRecord,
@@ -16,6 +17,7 @@ import type {
 import {
   collectComposerContextReferences,
   isAttachmentOnlyBootstrapPrompt,
+  isForwardedAnswer,
   replaceComposerContextReferences,
 } from "@oper8/shared/composerContextReferences";
 import { filePreviewKind } from "@oper8/shared/filePreview";
@@ -109,6 +111,30 @@ export function splitUserMessageFileQuotes(
     if (source[cursor] === " " && (!text || text.endsWith(" "))) cursor++;
   }
   return { text: text + source.slice(cursor), quotes };
+}
+
+/** Forwarded answers show as cards above the user's own words, without the line they left behind. */
+export function splitForwardedAnswers(
+  source: string,
+  records: readonly ComposerContextRecord[] | undefined,
+): { readonly text: string; readonly forwarded: readonly ForwardedAnswerRecord[] } {
+  const byId = new Map(records?.filter(isForwardedAnswer).map((item) => [item.contextId, item]));
+  if (byId.size === 0) return { text: source, forwarded: [] };
+  const forwarded = new Set<ForwardedAnswerRecord>();
+  let text = "";
+  let cursor = 0;
+  for (const ref of collectComposerContextReferences(source)) {
+    const record = byId.get(ref.contextId);
+    if (!record) continue;
+    forwarded.add(record);
+    text += source.slice(cursor, ref.start);
+    cursor = ref.end;
+    if (text === "" || /\s$/u.test(text)) {
+      cursor += /^[ \t]*\n?/u.exec(source.slice(cursor))![0].length;
+    }
+  }
+  text += source.slice(cursor);
+  return { text: text.trim() === "" ? "" : text, forwarded: [...forwarded] };
 }
 
 export function resolveUserMessageFileCards(message: {

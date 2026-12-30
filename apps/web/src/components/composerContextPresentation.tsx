@@ -55,6 +55,8 @@ import { isQueuedFileAttachment, isQueuedImageAttachment } from "./chat/queuedMe
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
 import { ThreadContextChip } from "./ThreadContextChip";
+import { ForwardedAnswerChip } from "./chat/ForwardedAnswer";
+import { isForwardedAnswer } from "@oper8/shared/composerContextReferences";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import {
   createContextPresentationRegistry,
@@ -688,7 +690,9 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       kind: "thread",
       canRender: (entry) => entry.kind === "thread",
       render: (entry, context) =>
-        entry.kind === "thread" ? (
+        entry.kind === "thread" && isForwardedAnswer(entry.record) ? (
+          <ForwardedAnswerChip record={entry.record} />
+        ) : entry.kind === "thread" ? (
           <ComposerThreadContextChip record={entry.record} />
         ) : (
           <UnresolvedContextChip label={context.label} />

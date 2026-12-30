@@ -24,4 +24,4 @@ Available in the desktop app on **macOS**.
 
 The answer to a message made this way is read out in the voice you chose in **Settings → Voice → Read aloud**, without its code. Press any key or click to stop it.
 
-Turn that off, change the shortcut, or have the message sent as soon as you finish in the **Draw and talk** settings.
+Turn that off, change the shortcut, or have the message sent as soon as you finish in **Settings → Voice → Draw and talk**.

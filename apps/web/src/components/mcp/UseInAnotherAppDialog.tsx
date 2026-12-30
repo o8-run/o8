@@ -53,6 +53,7 @@ import { useOper8ConnectAuthPrompt } from "../clerk/useOper8ConnectAuthPrompt";
 import { CommandBlock } from "../CommandBlock";
 import { AccessOption, accessConfig } from "../auth/ConnectAgentSurface";
 import { useAccessEnvironment } from "../settings/useAccessEnvironment";
+import { OutsideAppsLine } from "../o8OutsideApps/OutsideAppsProjects"; // oper8
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { RadioGroup } from "../ui/radio-group";
@@ -464,11 +465,13 @@ function GateScreen({
                 {connecting ? gt`Connecting…` : gt`Turn on`}
               </Button>
               {operationError ? (
-                <p className="text-xs text-destructive-foreground">{operationError}</p>
+                <p role="alert" className="text-xs text-destructive-foreground">
+                  {operationError}
+                </p>
               ) : null}
               {tunnelLimit !== null ? (
                 <>
-                  <p className="text-sm text-destructive-foreground">
+                  <p role="alert" className="text-sm text-destructive-foreground">
                     <T>Your o8 Connect account is out of tunnels.</T>
                   </p>
                   <ManageAccessButton environment={environment} label={gt`Manage tunnels`} />
@@ -599,6 +602,7 @@ function ConnectStep({
     const message = app?.handoff.kind === "copy-message" ? app.handoff.message(mcpUrl) : null;
     return (
       <section className="space-y-4">
+        <OutsideAppsLine environmentId={environment.environmentId} /> {/* oper8 */}
         <CopyRow label={gt`URL`} value={mcpUrl} />
         {message ? (
           <CopyRow label={gt({ context: "message to send" })`Message`} value={message} />
@@ -629,6 +633,7 @@ function ConnectStep({
   }
   return (
     <section className="space-y-4">
+      <OutsideAppsLine environmentId={environment.environmentId} /> {/* oper8 */}
       <PrimaryAction app={app} mcpUrl={mcpUrl} />
       <CopyRow label={gt`URL`} value={mcpUrl} />
       {code}
@@ -808,7 +813,11 @@ function ApprovalCode({
           </p>
         )
       ) : null}
-      {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

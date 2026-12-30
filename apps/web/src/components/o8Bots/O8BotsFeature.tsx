@@ -3,30 +3,25 @@ import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 import { isAtomCommandInterrupted } from "@oper8/client-runtime/state/runtime";
 import { ThreadId, type EnvironmentId } from "@oper8/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 
 import { defineO8WebFeature, type O8ComposerRecipient } from "../../o8/webFeature";
 import { o8Bots } from "../../state/o8Bots";
-import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { toastManager } from "../ui/toast";
 import { SidebarBotsSection } from "./SidebarBotsSection";
+import { useBots } from "./useBots";
 import { useHasSymon } from "../symon/hasSymon";
 
 function useBotComposerRecipients(
   environmentId: EnvironmentId | null,
 ): ReadonlyArray<O8ComposerRecipient> {
   const gt = useGT();
-  const m = useMessages();
   const navigate = useNavigate();
   const hasSymon = useHasSymon();
   const mentionBot = useAtomCommand(o8Bots.mention, { label: "oper8 mention bot" });
-  const stateResult = useEnvironmentQuery(
-    environmentId !== null ? o8Bots.live({ environmentId, input: {} }) : null,
-    m,
-  );
-  const activeBots = (stateResult.data?.bots ?? []).filter((bot) => bot.archivedAt === null);
+  const activeBots = useBots(environmentId);
 
   const recipients: Array<O8ComposerRecipient> = activeBots.map((bot) => ({
     id: bot.id,

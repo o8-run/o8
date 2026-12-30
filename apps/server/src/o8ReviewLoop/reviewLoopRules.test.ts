@@ -1,3 +1,4 @@
+import { ProjectId } from "@oper8/contracts/baseSchemas";
 import {
   isO8ReviewerModelEligible,
   resolveO8ReviewerModelFamily,
@@ -8,6 +9,7 @@ import { SourceControlProviderKind } from "@oper8/contracts/sourceControl";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
+import { fixIdsOf } from "../o8CustomerReports/reportRules.ts";
 import {
   decodeReviewOutput,
   isSameCommit,
@@ -233,6 +235,9 @@ it("keeps the owner for a stranger's change, a self-review, a draft and a failed
   expect(ownerNeededFor({ reviewerModel }, opus)).toBeNull();
   expect(ownerNeededFor({ reviewerModel, reviewOnly: true }, null)).not.toBeNull();
   expect(ownerNeededFor({ reviewerModel: opus }, opus)).not.toBeNull();
+  const fixChat = fixIdsOf({ projectId: ProjectId.make("shop"), id: "r1", attempt: 1 });
+  expect(ownerNeededFor({ reviewerModel }, opus, undefined, "a chat")).toBeNull();
+  expect(ownerNeededFor({ reviewerModel }, opus, undefined, fixChat)).not.toBeNull();
 
   const check = (status: "success" | "pending" | "failure") => ({
     name: "tests",

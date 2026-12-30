@@ -36,6 +36,8 @@ const CardTool = Schema.Union([
     folderTrail: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literals(["changes", "notes", "subagents"]) }),
+  /** The code map, at a folder of the project. */
+  Schema.Struct({ kind: Schema.Literal("map"), path: Schema.String }),
   Schema.Struct({
     kind: Schema.Literal("pull-request"),
     environmentId: Schema.optionalKey(Schema.String),
@@ -57,6 +59,13 @@ const CardTool = Schema.Union([
   }),
 ]);
 export type CardTool = typeof CardTool.Type;
+/** The tools with a toolbar under their card's header. */
+export const TOOLBARS: ReadonlySet<CardTool["kind"] | undefined> = new Set([
+  "web",
+  "files",
+  "changes",
+  "map",
+] as const);
 
 export const Card = Schema.Struct({
   environmentId: EnvironmentId,

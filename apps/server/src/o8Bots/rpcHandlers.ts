@@ -13,8 +13,9 @@ export const o8BotsRpcHandlers = (service: BotService["Service"]) => ({
   [O8_BOTS_WS_METHODS.update]: service.update,
   [O8_BOTS_WS_METHODS.delete]: service.remove,
   [O8_BOTS_WS_METHODS.upsertMemory]: (input: O8BotMemoryUpsertInput) =>
-    service.upsertMemory({ ...input, owner: "user" }),
+    service.upsertMemory({ ...input, owner: input.owner ?? "user" }),
   [O8_BOTS_WS_METHODS.deleteMemory]: (input: O8BotMemoryDeleteInput) =>
     service.deleteMemory({ ...input, actor: "user" }),
   [O8_BOTS_WS_METHODS.mention]: service.mention,
+  [O8_BOTS_WS_METHODS.ask]: service.ask,
 });

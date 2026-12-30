@@ -5,6 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily; importing it here keeps its first transform out of the timeout.
 import "~/components/ChatView";
+import "~/index.css";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {

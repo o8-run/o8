@@ -54,6 +54,7 @@ export interface RuntimeRequestServiceV2Shape {
     readonly decision?: ProviderApprovalDecision;
     readonly feedback?: string;
     readonly answers?: ProviderUserInputAnswers;
+    readonly setAside?: string;
   }) => Effect.Effect<void, RuntimeRequestResponseExecutionError>;
 }
 
@@ -85,7 +86,8 @@ export const layer: Layer.Layer<
             });
           }
           // Dispatch persists resolution before this effect runs; pending requests are not executable.
-          if (request.status !== "resolved") {
+          const isSetAside = input.setAside !== undefined && request.setAsideAt !== undefined;
+          if (!isSetAside && request.status !== "resolved") {
             return yield* new RuntimeRequestResponseExecutionError({
               reason: "request-not-ready",
               threadId: input.threadId,
@@ -94,8 +96,9 @@ export const layer: Layer.Layer<
             });
           }
           if (
-            request.responseCapability.type !== "live" ||
-            request.responseCapability.providerSessionId !== input.providerSessionId
+            !isSetAside &&
+            (request.responseCapability.type !== "live" ||
+              request.responseCapability.providerSessionId !== input.providerSessionId)
           ) {
             return yield* new RuntimeRequestResponseExecutionError({
               reason: "request-not-resumable",
@@ -118,6 +121,7 @@ export const layer: Layer.Layer<
             ...(input.decision === undefined ? {} : { decision: input.decision }),
             ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
             ...(input.answers === undefined ? {} : { answers: input.answers }),
+            ...(input.setAside === undefined ? {} : { setAside: input.setAside }),
           });
         },
         (effect, input) =>

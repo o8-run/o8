@@ -8,6 +8,7 @@ import {
   OrchestrationV2ContextHandoff,
 } from "@oper8/contracts/orchestrationV2";
 import type {
+  ComposerContextRecord,
   ElementContextDetails,
   KnownComposerContextRecord,
 } from "@oper8/contracts/composerContext";
@@ -37,6 +38,7 @@ import * as IdAllocator from "@oper8/provider-core/server/IdAllocator";
 import {
   collectComposerContextReferences,
   formatComposerContextProviderPayload,
+  isForwardedAnswer,
 } from "@oper8/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@oper8/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
@@ -484,9 +486,13 @@ function withContextSources(
       text += `\n[Reply ${record.contextId}: oper8_thread_read(${source})]`;
       emitted.add(key);
     } else if (record.kind === "thread" && "threadId" in record) {
-      const { threadId, environmentId } = record;
-      const source = escapeHandoffJson({ threadId, environmentId });
-      text += `\n[Thread ${record.contextId}: oper8_thread_read(${source})]`;
+      const { threadId, environmentId, forwarded } = record;
+      const source = escapeHandoffJson({
+        threadId,
+        environmentId,
+        ...(forwarded ? { itemId: forwarded.itemId } : {}),
+      });
+      text += `\n[${forwarded ? "Forwarded answer" : "Thread"} ${record.contextId}: oper8_thread_read(${source})]`;
       emitted.add(key);
     }
   }
@@ -500,6 +506,11 @@ const ATTACHED_KINDS = {
   element: "Element",
   terminal: "Terminal",
 } as const;
+
+const attachedKindName = (record: ComposerContextRecord): string | undefined =>
+  isForwardedAnswer(record)
+    ? "Forwarded answer"
+    : ATTACHED_KINDS[record.kind as keyof typeof ATTACHED_KINDS];
 
 const withoutCapture = <Element extends ElementContextDetails>(element: Element): Element => ({
   ...element,
@@ -524,9 +535,10 @@ export function attachedContext(
   const excerpts: Array<string> = [];
   let room = excerptChars;
   for (const record of item.context.records) {
-    if ("payload" in record || !(record.kind in ATTACHED_KINDS)) continue;
+    const kindName = attachedKindName(record);
+    if ("payload" in record || kindName === undefined) continue;
     if (!referenced.delete(record.contextId)) continue;
-    const name = `${ATTACHED_KINDS[record.kind as keyof typeof ATTACHED_KINDS]} ${record.contextId}`;
+    const name = `${kindName} ${record.contextId}`;
     const comment = (stripped: KnownComposerContextRecord) =>
       comments.push(`[${name}]\n${formatComposerContextProviderPayload(stripped)}`);
     const excerpt = (label: string, text: string) => {
@@ -558,6 +570,9 @@ export function attachedContext(
       case "terminal":
         excerpt(`${record.terminalLabel} lines ${record.lineStart}-${record.lineEnd}`, record.text);
         break;
+      case "thread":
+        if (record.forwarded) excerpt(`from ${record.title}`, record.forwarded.text);
+        break;
     }
   }
   if (comments.length === 0 && excerpts.length === 0) return undefined;
@@ -569,7 +584,7 @@ export function attachedContext(
 
 const hasAttachedContext = (item: OrchestrationV2TurnItem) =>
   item.type === "user_message" &&
-  item.context?.records.some((record) => record.kind in ATTACHED_KINDS) === true;
+  item.context?.records.some((record) => attachedKindName(record) !== undefined) === true;
 
 /** History without attached context passes nothing, so selecting it does what it always did. */
 const attachedFrom = (

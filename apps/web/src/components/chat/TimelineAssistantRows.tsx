@@ -19,14 +19,20 @@ import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
-import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
+import {
+  captureAssistantMessageOpening,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
+import { TurnChoices } from "../o8Choices/TurnChoices";
+import { JobCost } from "../o8Limits/JobCost";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
+import { ForwardAnswerButton } from "./ForwardAnswerButton";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -124,6 +130,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
+        ) : null}
+        {row.showAssistantMeta ? (
+          <TurnChoices threadRef={ctx.threadRef} runId={row.projectedItem?.item.runId} />
         ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
@@ -250,8 +259,10 @@ export function AssistantMetaTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
+  const ctx = use(TimelineRowCtx);
   return (
     <div className="px-1">
+      <TurnChoices threadRef={ctx.threadRef} runId={row.projectedItem?.item.runId} />
       <AssistantMessageMeta
         className="mt-0.5"
         projectedItem={row.projectedItem}
@@ -288,7 +299,7 @@ function AssistantMessageMeta({
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible
           ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
+          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100 has-data-popup-open:opacity-100",
         className,
       )}
     >
@@ -306,6 +317,14 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {!message.streaming && projectedItem && ctx.threadRef && message.text.trim() ? (
+        <ForwardAnswerButton
+          source={ctx.threadRef}
+          messageId={message.id}
+          itemId={projectedItem.sourceItemId}
+          text={message.text}
+        />
+      ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}
@@ -321,6 +340,9 @@ function AssistantMessageMeta({
         >
           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
         </SharedTooltipTrigger>
+      )}
+      {!message.streaming && (
+        <JobCost threadRef={ctx.threadRef} runId={projectedItem?.item.runId} />
       )}
     </div>
   );
@@ -445,7 +467,8 @@ export function HtmlRenderTimelineRow({
   const { threadRef } = ctx;
   const selectionAction = (action: typeof ctx.onCiteAssistantText) =>
     threadRef && action
-      ? (text: string) => action(htmlRenderCitation(threadRef, row.id, text))
+      ? (text: string, sourceAnchor?: AssistantCitationSourceAnchor) =>
+          action(htmlRenderCitation(threadRef, row.id, text), sourceAnchor)
       : undefined;
 
   if (ctx.renderHtmlRender) {

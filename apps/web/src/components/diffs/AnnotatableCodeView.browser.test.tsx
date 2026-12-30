@@ -51,7 +51,9 @@ vi.mock("./StyledDiffCodeView", () => ({
 }));
 
 import { AnnotatableCodeView } from "./AnnotatableCodeView";
+import { ChangeStoryToggle } from "./ChangeStoryRows";
 import type { StyledDiffCodeView } from "./StyledDiffCodeView";
+import { useChangeStory, type ChangeStory } from "./useChangeStory";
 
 const target = DraftId.make("diff-draft-test");
 const defaultRange: SelectedLineRange = { start: 1, end: 1, side: "additions" };
@@ -84,12 +86,14 @@ function view(
   files: ReturnType<typeof file>[],
   codeViewKey = "initial",
   pendingFiles: FileDiffMetadata[] = [],
+  story?: ChangeStory,
 ) {
   return (
     <StrictMode>
       <AnnotatableCodeView
         codeViewKey={codeViewKey}
         files={files}
+        {...(story ? { story } : {})}
         pendingFiles={pendingFiles}
         sectionId="unstaged"
         sectionTitle="Uncommitted"
@@ -175,5 +179,45 @@ describe("diff comment drafts", () => {
       }),
     ]);
     expect(container.querySelector("p")?.textContent).toBe("Keep this draft");
+  });
+});
+
+function Told({ files }: { files: ReturnType<typeof file>[] }) {
+  const story = useChangeStory(
+    files.map(({ fileDiff }) => fileDiff),
+    "scope",
+  );
+  return (
+    <>
+      <ChangeStoryToggle story={story} />
+      {view(files, "told", [], story)}
+    </>
+  );
+}
+
+describe("what happened", () => {
+  it("shows lines again on a press, all of them on the switch, and remembers the switch", async () => {
+    using _drafts = setup();
+    localStorage.clear();
+    const files = [
+      file("a.ts", 1, "change", undefined, "@@ -1,2 +1,2 @@\n-// one\n+// two\n const a = 1;\n"),
+    ];
+    const said = () => container.querySelector("[data-annotation]")?.textContent;
+    {
+      await using screen = await render(<Told files={files} />, { container });
+      expect(said()).toBe("Only comments changedShow");
+      await act(() => container.querySelector<HTMLElement>("[data-annotation] button")!.click());
+      expect(said()).toBeUndefined();
+
+      const toggle = screen.getByRole("button", { name: "Say what happened" });
+      await toggle.click();
+      await toggle.click();
+      expect(said()).toBe("Only comments changedShow");
+      await toggle.click();
+      expect(said()).toBeUndefined();
+    }
+    container = document.createElement("div");
+    await using _again = await render(<Told files={files} />, { container });
+    expect(said()).toBeUndefined();
   });
 });

@@ -118,6 +118,19 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
+    // A repository can hold this folder as a link to somewhere else on the disk.
+    const inWorkspace = yield* Effect.all([
+      fileSystem.realPath(destDir),
+      fileSystem.realPath(input.cwd),
+    ]).pipe(
+      Effect.map(([real, workspace]) => real === path.join(workspace, NOTES_ASSETS_DIR)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!inWorkspace) {
+      return yield* new O8NotesError({
+        message: "The notes folder of this project leads somewhere else, so nothing was saved.",
+      });
+    }
     yield* fileSystem.copyFile(sourcePath, destPath).pipe(
       Effect.mapError(
         (cause) =>

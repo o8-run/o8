@@ -5,6 +5,7 @@ import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useLabelContextMenu } from "./canvasContextMenus";
+import { edgeStyle, pastEdge } from "./canvasEdge";
 import {
   finishWriting,
   labelBox,
@@ -81,6 +82,7 @@ export function O8CanvasLabels() {
   const line = pull && linkPath(pull.from, { ...pull.to, w: 0, h: 0 });
   return (
     <div
+      data-o8-labels=""
       className="pointer-events-none absolute inset-y-0 left-0 overflow-clip"
       style={{ right: "var(--o8-dock, 0px)", zIndex: LABELS_Z }}
     >
@@ -130,7 +132,9 @@ function CanvasLabel(props: {
     return observeResize(box, measure);
   }, [id]);
 
+  const width = useLabels((state) => state.sizes[id]?.w ?? 0);
   const { x, y } = toScreen(view, { x: label.x, y: label.y, w: 0, h: 0 });
+  const past = pastEdge(x, width, view.zoom);
   const end = () => {
     if (heldRef.current?.moved) keepFreeCanvas();
     heldRef.current = null;
@@ -139,6 +143,7 @@ function CanvasLabel(props: {
     <div
       ref={boxRef}
       data-o8-label={id}
+      data-o8-past-edge={past ? "" : undefined}
       className={cn(
         "group/label pointer-events-auto absolute top-0 left-0 w-max max-w-[20em] touch-none bg-(--o8-pane-fill) font-medium leading-snug text-foreground [-webkit-app-region:no-drag]",
         writing ? "cursor-text" : "cursor-grab select-none active:cursor-grabbing",
@@ -150,6 +155,7 @@ function CanvasLabel(props: {
           fontSize: Math.max(TEXT, LEAST_TEXT / view.zoom),
           "--o8-px": `${1 / view.zoom}px`,
           outline: picked ? "calc(2 * var(--o8-px)) solid var(--primary)" : undefined,
+          ...edgeStyle(past),
         } as CSSProperties
       }
       onDoubleClick={() => useLabels.setState({ writing: id })}

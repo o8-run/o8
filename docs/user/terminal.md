@@ -36,6 +36,9 @@ Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the s
 | Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
 | Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
 | Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
+| Insert a file path         | `Cmd+P`                            | `Ctrl+Shift+P`                               |
+
+Inserting a path only types it, relative to the shell's current folder when that is known. Firefox on Windows and Linux keeps `Ctrl+Shift+P` for itself, so choose another shortcut there under **Settings → Keybindings**.
 
 On iOS/iPadOS, long-press the terminal to paste or choose **Select Text**.
 

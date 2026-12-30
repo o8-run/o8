@@ -78,6 +78,7 @@ import {
   asksOf,
   decodeFixOutput,
   decodeRepairOutput,
+  breaksOf,
   decodeReviewOutput,
   describe,
   FIX_OUTPUT_SCHEMA,
@@ -104,6 +105,7 @@ import {
   reviewPrompt,
   ruleFileOf,
   testSays,
+  wasRetargeted,
   turnKeyOf,
   withoutMadeUpRules,
 } from "./reviewLoopRules.ts";
@@ -118,6 +120,8 @@ const OWED_OUTPUT_WAIT_MS = 10 * 60_000;
 const WAITING_CHECK_EVERY = "10 minutes";
 /** How often a passed pull request whose checks still run, or that merges on its own, is read. */
 const PASSED_CHECK_EVERY = "1 minute";
+/** Right after a merge the host may still answer from before it, which looks like a merge called off. */
+const HOST_SETTLES_MS = 30_000;
 /** How long the reviewer's turn may take over pictures, waiting in its chat included. */
 const PICTURES_TIME_LIMIT = "30 minutes";
 /** The newest messages of the author's chat that are looked through for what was asked. */
@@ -300,6 +304,7 @@ const make = Effect.gen(function* () {
     if (detail.state === "open") return Option.some(detail);
     yield* updateLoop(loop.id, () => ({
       status: detail.state === "merged" ? "merged" : "closed",
+      waitsForHost: false,
       pending: null,
       ...(detail.state === "merged" && detail.headSha !== undefined
         ? { mergedSha: detail.headSha }
@@ -450,6 +455,13 @@ const make = Effect.gen(function* () {
     loop: O8ReviewLoop,
     round: O8ReviewRound,
   ) {
+    const settings = projectOf(yield* store.get, loop.projectId);
+    // They are tried with the project's own test, and a stranger's code never runs here.
+    const breaks =
+      settings.testCommand != null &&
+      settings.breaks !== false &&
+      loop.reviewOnly !== true &&
+      breaksOf(loop).length === 0;
     const key = turnKeyOf(loop, round.round, "review");
     const reviewerThreadId = loop.reviewerThreadId;
     if (reviewerThreadId !== null) {
@@ -464,10 +476,13 @@ const make = Effect.gen(function* () {
           commandId: CommandId.make(key),
           threadId: reviewerThreadId,
           messageId: MessageId.make(key),
-          text: reviewPrompt(loop, round, asks),
+          text: reviewPrompt(loop, round, asks, breaks),
           attachments: [],
           mode: "queue",
-          outputSchema: reviewOutputSchema(asks.length > 0 || seen !== undefined),
+          outputSchema: reviewOutputSchema({
+            asked: asks.length > 0 || seen !== undefined,
+            breaks,
+          }),
           createdBy: "system",
           creationSource: "server",
         });
@@ -504,9 +519,9 @@ const make = Effect.gen(function* () {
       workspaceStrategy: { type: "root" },
       initialMessage: {
         messageId,
-        text: reviewPrompt(loop, round, asks),
+        text: reviewPrompt(loop, round, asks, breaks),
         attachments: [],
-        outputSchema: reviewOutputSchema(asks.length > 0),
+        outputSchema: reviewOutputSchema({ asked: asks.length > 0, breaks }),
       },
       createdBy: "system",
       creationSource: "server",
@@ -604,16 +619,17 @@ const make = Effect.gen(function* () {
     const next = nextAfterReview(loop, reviewed);
     yield* settleReviewer(turn.threadId, `${turnKeyOf(loop, round.round, "review")}:settle`);
     const passed = next.status === "awaiting-approval" && next.readyReason === "passed";
-    const ownerNeeded =
-      passed && mergesOnItsOwn(yield* store.get, loop.projectId)
-        ? ownerNeededFor(
-            loop,
-            loop.reviewOnly === true
-              ? null
-              : ((yield* threads.getThreadShell(loop.authorThreadId))?.modelSelection ?? null),
-            found.asked,
-          )
-        : undefined;
+    let ownerNeeded: string | null | undefined;
+    if (passed && mergesOnItsOwn(yield* store.get, loop.projectId)) {
+      const author =
+        loop.reviewOnly === true ? null : yield* threads.getThreadShell(loop.authorThreadId);
+      ownerNeeded = ownerNeededFor(
+        loop,
+        author?.modelSelection ?? null,
+        found.asked,
+        author?.lineage.rootThreadId,
+      );
+    }
     yield* updateRound(loop.id, round.round, () => ({ ...found, reviewedAt }), {
       pending: null,
       status: next.status,
@@ -712,6 +728,7 @@ const make = Effect.gen(function* () {
   const reviewAgain = (loopId: string) =>
     updateLoop(loopId, (loop) => ({
       status: "reviewing",
+      waitsForHost: false,
       readyReason: null,
       extraRounds: loop.extraRounds + 1,
       error: null,
@@ -741,6 +758,32 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** Looks at a merge its host does in its own time. True asks for another look right away. */
+  const followHost = Effect.fn("O8ReviewLoop.followHost")(function* (loop: O8ReviewLoop) {
+    if (Date.parse(yield* now) - Date.parse(loop.updatedAt) < HOST_SETTLES_MS) return false;
+    const open = yield* readOpen(loop);
+    if (Option.isNone(open) || open.value.headSha === undefined || loop.headSha === null)
+      return false;
+    const { autoMergeEnabled, headSha, mergeQueue, mergeQueueRemoval } = open.value;
+    // The yes was for the reviewed commit, so the host must not merge a newer one on it.
+    if (!isSameCommit(headSha, loop.headSha) || wasRetargeted(loop, open.value)) {
+      if (autoMergeEnabled === true || mergeQueue !== undefined)
+        yield* pullRequests.runAction({ ...refOf(loop), action: "disable-auto-merge" });
+      yield* reviewAgain(loop.id);
+      return true;
+    }
+    // Absent means the host does not say, not that it let go of the merge.
+    if (mergeQueue !== undefined || autoMergeEnabled !== false) return false;
+    const reason = mergeQueueRemoval?.reason ?? null;
+    yield* updateLoop(loop.id, () => ({
+      status: "awaiting-approval",
+      waitsForHost: false,
+      mergesItself: false,
+      error: `Not merged: it left the merge queue before it went in${reason === null ? "" : ` (${reason})`}.`,
+    }));
+    return true;
+  });
+
   /** Merges the reviewed commit, or reviews again when it is no longer the head. */
   const merge = Effect.fn("O8ReviewLoop.merge")(function* (
     input: O8ReviewLoopApproveInput,
@@ -760,6 +803,7 @@ const make = Effect.gen(function* () {
         status: "merging",
         error: null,
         mergesItself: options.mergesItself,
+        waitsForHost: false,
       };
       return Effect.succeed([
         next,
@@ -781,7 +825,11 @@ const make = Effect.gen(function* () {
       if (detail.state !== "open") {
         return yield* updateLoop(claimed.id, () => ({ status: "closed" }));
       }
-      if (detail.headSha === undefined || !isSameCommit(detail.headSha, input.headSha)) {
+      if (
+        detail.headSha === undefined ||
+        !isSameCommit(detail.headSha, input.headSha) ||
+        wasRetargeted(claimed, detail)
+      ) {
         return yield* reviewAgain(claimed.id);
       }
       // The host would refuse it. The owner asked, so the loop's own limit on repairs is no bar.
@@ -799,15 +847,17 @@ const make = Effect.gen(function* () {
       if (detail.isDraft) {
         yield* pullRequests.runAction({ ...refOf(claimed), action: "ready" });
       }
-      yield* pullRequests.runAction({
+      const after = yield* pullRequests.runAction({
         ...refOf(claimed),
         action: "merge",
         expectedHeadSha: input.headSha,
+        replyWithSummary: true,
       });
-      return yield* updateLoop(claimed.id, () => ({
-        status: "merged",
-        mergedSha: input.headSha,
-      }));
+      return yield* updateLoop(claimed.id, () =>
+        after?.state === "merged"
+          ? { status: "merged", mergedSha: input.headSha }
+          : { waitsForHost: true },
+      );
     }).pipe(
       // A client that drops mid-merge must not leave the card stuck in "merging".
       Effect.uninterruptible,
@@ -856,6 +906,14 @@ const make = Effect.gen(function* () {
       endedAt: null,
       outcome: null,
     };
+    const tried =
+      projectOf(yield* store.get, loop.projectId).breaks === false ? [] : breaksOf(loop);
+    // What this commit's tests noticed once they notice on a newer base too.
+    const noticed =
+      loop.test !== undefined && isSameCommit(loop.test.headSha, pair.headSha)
+        ? (loop.test.breaks ?? []).filter((one) => one.noticed === true)
+        : [];
+    const breaks = tried.filter(({ what }) => !noticed.some((one) => one.what === what));
     yield* updateLoop(loop.id, () => ({ test: started }));
     const isWanted = (state: O8ReviewLoopState) => {
       const current = state.loops.find((candidate) => candidate.id === loop.id);
@@ -868,7 +926,9 @@ const make = Effect.gen(function* () {
       );
     };
     const ended = yield* Effect.raceFirst(
-      combinedTest.run({ projectId: loop.projectId, workspaceRoot, ...pair }).pipe(Effect.asSome),
+      combinedTest
+        .run({ projectId: loop.projectId, workspaceRoot, ...pair, breaks })
+        .pipe(Effect.asSome),
       store.changes.pipe(
         Stream.filter((state) => !isWanted(state)),
         Stream.runHead,
@@ -877,7 +937,16 @@ const make = Effect.gen(function* () {
     );
     const endedAt = yield* now;
     yield* updateLoop(loop.id, () => ({
-      test: Option.isSome(ended) ? { ...started, ...ended.value, endedAt } : undefined,
+      test: Option.isSome(ended)
+        ? {
+            ...started,
+            ...ended.value,
+            ...(ended.value.outcome === "passed" && tried.length > 0
+              ? { breaks: [...noticed, ...(ended.value.breaks ?? [])] }
+              : {}),
+            endedAt,
+          }
+        : undefined,
     }));
   });
 
@@ -896,7 +965,11 @@ const make = Effect.gen(function* () {
     const command = settings.testCommand ?? null;
     if (command === null && !mergesItself) return "done";
     let runsNothing = false;
-    if (detail.headSha === undefined || !isSameCommit(detail.headSha, headSha)) {
+    if (
+      detail.headSha === undefined ||
+      !isSameCommit(detail.headSha, headSha) ||
+      wasRetargeted(loop, detail)
+    ) {
       if (mergesItself) yield* reviewAgain(loop.id);
       return "done";
     }
@@ -904,7 +977,7 @@ const make = Effect.gen(function* () {
       // Also for a review that passed before its code was known to be someone else's.
       if (!mayRunItsCode(detail))
         return {
-          held: "Its code comes from someone else's copy of the project, so it waits for you.",
+          held: "Someone else opened it, so it waits for you.",
         };
       const change = yield* readChange({ git, cwd: workspaceRoot, baseBranch, headSha });
       const held =
@@ -924,7 +997,7 @@ const make = Effect.gen(function* () {
     } else {
       if (loop.reviewOnly === true || !mayRunItsCode(detail))
         return {
-          held: "Its code comes from someone else's copy of the project, so it was not run here and waits for you.",
+          held: "Someone else opened it, so its code was not run here and it waits for you.",
         };
       const tested = { command, headSha, baseSha: loop.test?.baseSha ?? "" };
       // One that waits for the owner is tested once; one that merges, against the newest base.
@@ -949,6 +1022,7 @@ const make = Effect.gen(function* () {
     function* (loop: O8ReviewLoop) {
       const { headSha, projectId } = loop;
       checksRunning.delete(loop.id);
+      if (loop.status === "merging" && loop.waitsForHost === true) return yield* followHost(loop);
       if (loop.status !== "awaiting-approval" || loop.readyReason !== "passed" || headSha === null)
         return false;
       const state = yield* store.get;
@@ -1261,14 +1335,18 @@ const make = Effect.gen(function* () {
         const existing = loops.find((loop) => loop.id === id);
         const state_ = link.snapshot?.state;
         if (existing !== undefined) {
-          // Merged or closed on the host while the card waited.
+          // Merged or closed on the host while the card, or the merge itself, waited.
           if (
-            (existing.status === "awaiting-approval" || existing.status === "failed") &&
+            (existing.status === "awaiting-approval" ||
+              existing.status === "failed" ||
+              existing.waitsForHost === true) &&
             (state_ === "merged" || state_ === "closed")
           ) {
             ended.push({ id, reviewerThreadId: existing.reviewerThreadId, status: state_ });
             loops = loops.map((loop) =>
-              loop.id === id ? { ...loop, status: state_, updatedAt: createdAt } : loop,
+              loop.id === id
+                ? { ...loop, status: state_, waitsForHost: false, updatedAt: createdAt }
+                : loop,
             );
           }
           continue;
@@ -1340,6 +1418,7 @@ const make = Effect.gen(function* () {
         ...(input.areasOff === undefined ? {} : { areasOff: input.areasOff }),
         ...(input.heldPaths === undefined ? {} : { heldPaths: input.heldPaths }),
         ...(input.pictures === undefined ? {} : { pictures: input.pictures }),
+        ...(input.breaks === undefined ? {} : { breaks: input.breaks }),
         ...(input.mergeLock === undefined ? {} : { mergeLock: input.mergeLock }),
       };
       // What waited only because nothing tested it has a test now.
@@ -1527,7 +1606,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { pictures: taken }),
         };
-        return loop.status === "merging"
+        return loop.status === "merging" && loop.waitsForHost !== true
           ? {
               ...loop,
               status: "awaiting-approval" as const,
@@ -1617,8 +1696,9 @@ const make = Effect.gen(function* () {
         Effect.forEach(
           loops.filter(
             (loop) =>
-              loop.status === "awaiting-approval" &&
-              (loop.mergesItself === true || checksRunning.has(loop.id)),
+              (loop.status === "merging" && loop.waitsForHost === true) ||
+              (loop.status === "awaiting-approval" &&
+                (loop.mergesItself === true || checksRunning.has(loop.id))),
           ),
           (loop) => runDriver(loop.id),
           { discard: true },

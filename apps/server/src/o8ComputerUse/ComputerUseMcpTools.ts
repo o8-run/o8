@@ -7,6 +7,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import { assertBroadestAccess, readCaller } from "../mcp/threadAccess.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ComputerUseService from "./ComputerUseService.ts";
 
@@ -65,7 +66,7 @@ const O8ComputerClickTool = Tool.make("o8_computer_click", {
   failureMode: "return" as const,
   dependencies: deps,
   description:
-    "Click an element in a desktop app by elementIndex (or x/y only when coordinate fallback is enabled in Settings → oper8).",
+    "Click an element in a desktop app by elementIndex (or x/y only when coordinate fallback is enabled in Settings → Tools).",
   parameters: Schema.Struct({
     app: Schema.String.check(Schema.isMinLength(1)),
     elementIndex: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -115,12 +116,16 @@ export const layerHandlers = McpToolAccess.toLayer(O8ComputerUseToolkit, {
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
       const snap = yield* service.getSnapshot;
+      const mayDrive = yield* readCaller().pipe(
+        Effect.flatMap((caller) => assertBroadestAccess(caller, "use this computer's desktop")),
+        Effect.isSuccess,
+      );
       return {
         enabled: snap.settings.enabled,
         allowCoordinateFallback: snap.settings.allowCoordinateFallback,
         sidecarAvailable: snap.resolvedBinaryPath !== null,
         chromeRunning: snap.chromeRunning,
-        chromeDebuggingPort: snap.chromeDebuggingPort,
+        chromeDebuggingPort: mayDrive ? snap.chromeDebuggingPort : null,
         blockedSensitiveAppRules: snap.blockedSensitiveAppRules,
       };
     }),

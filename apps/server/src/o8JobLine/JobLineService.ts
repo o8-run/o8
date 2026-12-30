@@ -25,18 +25,13 @@ import {
   type O8JobPullRequest,
   type O8JobStopReason,
 } from "@oper8/contracts/o8JobLine";
-import type { OrchestrationV2ThreadShell } from "@oper8/contracts/orchestrationV2";
 import type { RuntimeMode } from "@oper8/contracts/providerPolicy";
 import { makeDrainableWorker } from "@oper8/shared/DrainableWorker";
-import { replaceHiddenModel } from "@oper8/shared/listedModels";
-import { resolveProjectSettings } from "@oper8/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@oper8/shared/usageLimits";
 import { randomUuidV4 } from "@oper8/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -51,20 +46,14 @@ import { describe } from "../o8ReviewLoop/reviewLoopRules.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeysEqual,
-  visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
   jobIdsOf,
-  type JobPull,
   jobPrompt,
   jobTitleOf,
   judgeJob,
@@ -73,6 +62,7 @@ import {
   updateJob,
   updateLine,
 } from "./jobLineRules.ts";
+import { asStartFailed, makeChatWork, startFailed } from "./chatWork.ts";
 import { makeJobLineStore } from "./jobLineStore.ts";
 
 /** Failed starts are counted, not timed, so a sleeping computer uses none of them up. */
@@ -114,15 +104,6 @@ const refuse = (message: string) => new O8JobLineError({ message });
 const isRefusal = Schema.is(O8JobLineError);
 const asRefusal = (cause: unknown) => (isRefusal(cause) ? cause : refuse(describe(cause)));
 
-/** Why a job could not start. A `final` reason stays true however often it is tried. */
-class StartFailed extends Schema.TaggedError<StartFailed>()("O8JobStartFailed", {
-  detail: Schema.String,
-  final: Schema.Boolean,
-}) {}
-
-const startFailed = (detail: string, final = false) => new StartFailed({ detail, final });
-const asStartFailed = (cause: unknown) => startFailed(describe(cause));
-
 const emptyLine = (projectId: ProjectId): O8JobLine => ({
   projectId,
   paused: false,
@@ -134,17 +115,21 @@ const emptyLine = (projectId: ProjectId): O8JobLine => ({
 const lineIn = (state: O8JobLineState, projectId: ProjectId): O8JobLine =>
   state.lines.find((line) => line.projectId === projectId) ?? emptyLine(projectId);
 
+/** The pull requests of a line's other jobs. */
+const othersIn = (line: O8JobLine, jobId: string | null) =>
+  line.jobs.flatMap((job) =>
+    job.id === jobId || job.pullRequest === null ? [] : [job.pullRequest],
+  );
+
 const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const store = yield* makeJobLineStore(stateDir);
   const engine = yield* Orchestrator.OrchestratorV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
-  const pullRequests = yield* PullRequestService.PullRequestService;
-  const projects = yield* ProjectService.ProjectService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
-  const settings = yield* ServerSettings.ServerSettingsService;
-  const git = yield* GitVcsDriver.GitVcsDriver;
+
+  const { projectOf, defaultModel, freshBase, readPull, readPulls } = yield* makeChatWork;
 
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -206,70 +191,6 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const projectOf = Effect.fn("O8JobLine.projectOf")(function* (projectId: ProjectId) {
-    const project = yield* projects.getById(projectId);
-    if (Option.isNone(project)) return yield* refuse("That project is no longer here.");
-    const resolved = resolveProjectSettings(
-      yield* settings.getSettings,
-      projectId,
-      project.value,
-    ).settings;
-    return { cwd: project.value.workspaceRoot, settings: resolved };
-  });
-
-  const defaultModel = Effect.fn("O8JobLine.defaultModel")(function* (
-    projectId: ProjectId,
-    defaults: Effect.Success<ReturnType<typeof projectOf>>["settings"],
-  ) {
-    const models = { settings: defaults, providers: yield* providers.getProviders };
-    return resolveNewThreadModelSelection({
-      defaultSelection: replaceHiddenModel(models, projectId, defaults.defaultModelSelection),
-      fallbackSelection: replaceHiddenModel(models, projectId, defaults.fallbackModelSelection),
-      ...models,
-      projectId,
-      now: DateTime.toEpochMillis(yield* DateTime.now),
-    }).selection;
-  });
-
-  /** The remote branch the next job starts from, fetched now and holding the last merge. */
-  const freshBase = Effect.fn("O8JobLine.freshBase")(function* (cwd: string, line: O8JobLine) {
-    const remote = yield* git
-      .resolvePrimaryRemoteName(cwd)
-      .pipe(
-        Effect.mapError(() =>
-          startFailed("This project has no remote, so a pull request cannot be opened.", true),
-        ),
-      );
-    const named =
-      line.base ??
-      (yield* git.resolveDefaultBranchName(cwd, remote).pipe(Effect.mapError(asStartFailed)));
-    if (named === null) {
-      return yield* startFailed("The repository's main branch could not be found.");
-    }
-    const branch = named.startsWith(`${remote}/`) ? named.slice(remote.length + 1) : named;
-    const fetched = yield* git
-      .fetchWorktreeBaseCommit({ cwd, refName: `${remote}/${branch}` })
-      .pipe(Effect.mapError(asStartFailed));
-    // Launching anyway would quietly use the old local copy.
-    if (fetched === null) {
-      return yield* startFailed(`The newest ${branch} could not be fetched from ${remote}.`);
-    }
-    if (line.mergedSha !== null) {
-      const { exitCode } = yield* git
-        .execute({
-          operation: "O8JobLine.freshBase",
-          cwd,
-          args: ["merge-base", "--is-ancestor", line.mergedSha, fetched.commitSha],
-          allowNonZeroExit: true,
-        })
-        .pipe(Effect.mapError(asStartFailed));
-      if (exitCode !== 0) {
-        return yield* startFailed(`${branch} does not have the last job's merge yet.`);
-      }
-    }
-    return { branch: GitRefName.make(branch), ref: GitRefName.make(`${remote}/${branch}`) };
-  });
-
   /**
    * Starts a claimed job. Its chat's ids come from the job and attempt, so whatever cut an earlier
    * try short, the same chat is found or made again and never a second one.
@@ -286,7 +207,7 @@ const make = Effect.gen(function* () {
     if (modelSelection === null) {
       return yield* startFailed("This project has no model to start with. Pick one.", true);
     }
-    const base = yield* freshBase(project.cwd, line);
+    const base = yield* freshBase(project.cwd, line.base, line.mergedSha);
     // Fetching takes a while, and the owner may have paused or cleared the line meanwhile.
     const current = yield* lineOf(projectId);
     const still = current.jobs.find((candidate) => candidate.id === job.id);
@@ -352,66 +273,6 @@ const make = Effect.gen(function* () {
     yield* settleJob(line.projectId, job, { tries });
   });
 
-  const readPull = Effect.fn("O8JobLine.readPull")(function* (
-    projectId: ProjectId,
-    key: Pick<O8JobPullRequest, "host" | "repository" | "number">,
-    own: (headBranch: string) => boolean,
-  ) {
-    const { host, repository, number } = key;
-    const detail = yield* pullRequests.detail({
-      projectId,
-      host,
-      repository,
-      number,
-      allowStale: false,
-    });
-    return {
-      pullRequest: {
-        host,
-        repository,
-        number,
-        url: detail.url,
-        title: detail.title,
-        state: detail.state,
-      },
-      own: own(detail.headBranch),
-      endedAt: detail.state === "open" ? null : (detail.mergedAt ?? detail.closedAt),
-      baseBranch: detail.baseBranch,
-      mergeCommitSha: detail.mergeCommitSha ?? null,
-    } satisfies JobPull;
-  });
-
-  /** Every pull request the job could end with, read from its host. Links alone may be old. */
-  const readPulls = Effect.fn("O8JobLine.readPulls")(function* (
-    line: O8JobLine,
-    job: Pick<O8Job, "id" | "pullRequest">,
-    thread: OrchestrationV2ThreadShell | null,
-  ) {
-    const elsewhere = line.jobs.flatMap((other) =>
-      other.id === job.id || other.pullRequest === null ? [] : [other.pullRequest],
-    );
-    const links = visibleThreadPullRequests(thread?.pullRequests ?? []).filter(
-      (link) => !elsewhere.some((key) => threadPullRequestKeysEqual(key, link)),
-    );
-    const saved = job.pullRequest;
-    const keys = [
-      ...links,
-      ...(saved === null || links.some((link) => threadPullRequestKeysEqual(link, saved))
-        ? []
-        : [{ ...saved, source: "created" as const }]),
-    ];
-    return yield* Effect.forEach(
-      keys,
-      (key) =>
-        readPull(
-          line.projectId,
-          key,
-          (headBranch) => key.source === "created" || headBranch === thread?.branch,
-        ),
-      { concurrency: 3 },
-    );
-  });
-
   /** Looks at the line's current job once. True when the line moved on and the next is due. */
   const step = Effect.fn("O8JobLine.step")(function* (projectId: ProjectId) {
     const line = yield* lineOf(projectId);
@@ -448,7 +309,7 @@ const make = Effect.gen(function* () {
     if (job.threadId === null && job.pullRequest === null) return false;
 
     const thread = job.threadId === null ? null : yield* threads.getThreadShell(job.threadId);
-    const pulls = yield* readPulls(line, job, thread).pipe(
+    const pulls = yield* readPulls(projectId, job.pullRequest, thread, othersIn(line, job.id)).pipe(
       Effect.tapError((cause) =>
         Effect.logInfo("oper8 job's pull request could not be read", { jobId: job.id, cause }),
       ),
@@ -556,7 +417,7 @@ const make = Effect.gen(function* () {
     if (thread === null || thread.deletedAt !== null || thread.projectId !== projectId) {
       return yield* refuse("That chat is not in this project.");
     }
-    const pulls = yield* readPulls(line, { id: "", pullRequest: null }, thread);
+    const pulls = yield* readPulls(projectId, null, thread, othersIn(line, null));
     const verdict = judgeJob({
       job: { threadId, startedAt: null },
       thread,

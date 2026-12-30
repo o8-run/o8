@@ -256,10 +256,16 @@ const make = Effect.gen(function* () {
     };
   };
 
+  /** Whoever knows the port drives that browser, and no screen shows it. */
+  const forScreens = (snap: O8ComputerUseSnapshot): O8ComputerUseSnapshot => ({
+    ...snap,
+    chromeDebuggingPort: null,
+  });
+
   const publish = Effect.fn("O8ComputerUse.publish")(function* () {
     const snap = buildSnapshot();
-    yield* PubSub.publish(hub, snap);
-    return snap;
+    yield* PubSub.publish(hub, forScreens(snap));
+    return forScreens(snap);
   });
 
   yield* Effect.addFinalizer(() =>
@@ -305,7 +311,7 @@ const make = Effect.gen(function* () {
     if (current.chromeRunning) return current;
     if (current.resolvedChromePath === null) {
       return yield* refuse(
-        "No Chrome, Brave, or Edge executable was found. Set a path in Settings → oper8.",
+        "No Chrome, Brave, or Edge executable was found. Set a path in Settings → Tools.",
       );
     }
     const port = yield* Effect.tryPromise({
@@ -384,7 +390,7 @@ const make = Effect.gen(function* () {
     if (blocked !== null) return yield* refuse(blocked);
     if (snap.resolvedBinaryPath === null) {
       return yield* refuse(
-        "No open-computer-use binary found. Install open-computer-use or set its path in Settings → oper8.",
+        "No open-computer-use binary found. Install open-computer-use or set its path in Settings → Tools.",
       );
     }
     const binaryPath = snap.resolvedBinaryPath;
@@ -400,7 +406,9 @@ const make = Effect.gen(function* () {
   });
 
   const subscribe = Stream.unwrap(
-    Effect.sync(() => Stream.concat(Stream.make(buildSnapshot()), Stream.fromPubSub(hub))),
+    Effect.sync(() =>
+      Stream.concat(Stream.make(forScreens(buildSnapshot())), Stream.fromPubSub(hub)),
+    ),
   );
 
   return ComputerUseService.of({

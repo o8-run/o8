@@ -73,10 +73,17 @@ const finding = { severity: "major", title: "Off by one", detail: "Loop skips th
 interface World {
   head: string;
   state: "open" | "merged";
-  /** Where the pull request's code comes from, when the host says. */
-  from?: string;
+  /** What the host says of a merge it does in its own time; without it, it merges at once. */
+  queue?: { autoMergeEnabled: boolean; mergeQueueRemoval?: { reason: string } };
+  /** The copy of the project its code comes from, and who opened it. The owner is "owner". */
+  from: string;
+  by: string;
+  /** The branch it goes into. */
+  into: string;
   checks: ReadonlyArray<{ readonly name: string; readonly status: string }>;
   mergeability: "mergeable" | "conflicting";
+  /** The chat the author's chat grew out of, when that is another one. */
+  startedIn?: string;
   /** The author's chat. */
   readonly messages: Array<unknown>;
   /** The rule files on the branch the pull request goes into. */
@@ -92,8 +99,15 @@ interface World {
   /** The newest commit of the branch the pull request goes into. */
   base: string;
   /** What each run of the project's own test comes to, and the pairs it ran on. */
-  readonly tests: Array<Effect.Effect<{ readonly outcome: "passed" | "failed" | "conflict" }>>;
+  readonly tests: Array<
+    Effect.Effect<{
+      readonly outcome: "passed" | "failed" | "conflict";
+      readonly breaks?: ReadonlyArray<{ readonly what: string; readonly noticed: boolean | null }>;
+    }>
+  >;
   readonly tested: Array<string>;
+  /** The mistakes made on purpose in each of those runs. */
+  readonly broken: Array<ReadonlyArray<string>>;
   readonly reviews: Array<unknown>;
   readonly fixes: Array<{
     readonly output: unknown;
@@ -124,6 +138,9 @@ interface World {
 const makeWorld = (overrides: Partial<World> = {}): World => ({
   head: "aaaaaaa1",
   state: "open",
+  from: "o8-run/scratch",
+  by: "owner",
+  into: "main",
   checks: [{ name: "tests", status: "success" }],
   mergeability: "mergeable",
   messages: [],
@@ -135,6 +152,7 @@ const makeWorld = (overrides: Partial<World> = {}): World => ({
   base: "base0001",
   tests: [],
   tested: [],
+  broken: [],
   reviews: [],
   fixes: [],
   sent: [],
@@ -216,6 +234,7 @@ const testLayer = (
                     model: "claude-opus-5-5",
                   },
                   runtimeMode: "full-access",
+                  lineage: { rootThreadId: world.startedIn ?? threadId },
                 }) as never,
             ),
           closeThread: (input) =>
@@ -283,16 +302,17 @@ const testLayer = (
                 ({
                   state: world.state,
                   repository: "o8-run/scratch",
-                  ...(world.from === undefined
-                    ? {}
-                    : { headRepositoryNameWithOwner: world.from, author: { login: "stranger" } }),
+                  headRepositoryNameWithOwner: world.from,
+                  author: { login: world.by },
+                  viewer: "owner",
+                  ...world.queue,
                   title: "Add totals",
                   url: "https://github.com/o8-run/scratch/pull/7",
                   headSha: world.head,
                   isDraft: false,
                   mergeability: world.mergeability,
                   checks: world.checks,
-                  baseBranch: "main",
+                  baseBranch: world.into,
                   workspaceRoot: "/work/scratch",
                   additions: 17,
                   deletions: 1,
@@ -302,20 +322,22 @@ const testLayer = (
           runAction: (input) =>
             Effect.suspend(() => {
               world.actions.push(input);
-              return input.expectedHeadSha !== undefined && input.expectedHeadSha !== world.head
-                ? Effect.fail(
-                    new PullRequestOperationError({
-                      operation: "merge",
-                      detail: `The head is now ${world.head}, not ${input.expectedHeadSha}.`,
-                    }),
-                  )
-                : Effect.undefined;
+              if (input.expectedHeadSha !== undefined && input.expectedHeadSha !== world.head)
+                return Effect.fail(
+                  new PullRequestOperationError({
+                    operation: "merge",
+                    detail: `The head is now ${world.head}, not ${input.expectedHeadSha}.`,
+                  }),
+                );
+              if (input.action === "merge" && world.queue === undefined) world.state = "merged";
+              return Effect.succeed({ state: world.state } as never);
             }),
         }),
         Layer.mock(CombinedTest.CombinedTest)({
-          run: ({ baseSha, headSha }) =>
+          run: ({ baseSha, headSha, breaks }) =>
             Effect.suspend(() => {
               world.tested.push(`${headSha} on ${baseSha}`);
+              world.broken.push(breaks.map(({ what }) => what));
               return next(world.tests, "test");
             }),
           sweep: Effect.void,
@@ -426,7 +448,14 @@ const said = (
     createdBy: "user",
     creationSource: "web",
   },
-) => ({ role: "user", text, attachments: [], createdAt: DateTime.makeUnsafe(at), ...from });
+) => ({
+  id: `message:${at}`,
+  role: "user",
+  text,
+  attachments: [],
+  createdAt: DateTime.makeUnsafe(at),
+  ...from,
+});
 
 /** The first state in which the loop matches, drained from the service's own stream. */
 const loopWhen = (
@@ -894,9 +923,69 @@ describe("ReviewLoopService", () => {
     );
   });
 
+  it.effect("does not call a change merged while its host still holds the merge", () => {
+    const pass = { verdict: "pass", summary: "Good", findings: [] };
+    const world = makeWorld({ reviews: [pass, pass], queue: { autoMergeEnabled: true } });
+    return run(world, (service, events) =>
+      Effect.gen(function* () {
+        yield* service.setProject({ projectId, enabled: true });
+        yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+        yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+        const waiting = { status: "merging", waitsForHost: true, mergedSha: null };
+        expect(yield* service.approve({ loopId, headSha: "aaaaaaa1" })).toMatchObject(waiting);
+        yield* TestClock.adjust("5 minutes");
+        expect(yield* loopWhen(service, () => true)).toMatchObject(waiting);
+
+        // The queue let go of it, so it is the owner's move again.
+        world.queue = { autoMergeEnabled: false, mergeQueueRemoval: { reason: "failed checks" } };
+        yield* TestClock.adjust("1 minute");
+        const back = yield* loopWhen(service, (loop) => loop.status === "awaiting-approval");
+        expect(back.error).toContain("failed checks");
+
+        // A commit pushed while the host holds the merge was never approved.
+        world.queue = { autoMergeEnabled: true };
+        yield* service.approve({ loopId, headSha: "aaaaaaa1" });
+        world.head = "bbbbbbb2";
+        yield* TestClock.adjust("1 minute");
+        yield* loopWhen(service, (loop) => loop.headSha === "bbbbbbb2" && loop.pending === null);
+        expect(world.actions.map(({ action }) => action)).toEqual([
+          "merge",
+          "merge",
+          "disable-auto-merge",
+        ]);
+
+        yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+        yield* service.approve({ loopId, headSha: "bbbbbbb2" });
+        world.state = "merged";
+        yield* TestClock.adjust("1 minute");
+        const merged = yield* loopWhen(service, (loop) => loop.status === "merged");
+        expect(merged).toMatchObject({ mergedSha: "bbbbbbb2", waitsForHost: false });
+      }),
+    );
+  });
+
+  it.effect("never merges by itself a fix that a customer's report started", () => {
+    const world = makeWorld({
+      startedIn: "o8-customer-report:project:r_81",
+      reviews: [{ verdict: "pass", summary: "Good", findings: [] }],
+    });
+    return run(world, (service, events) =>
+      Effect.gen(function* () {
+        yield* service.setProject({ projectId, enabled: true, autoMerge: true });
+        yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+        const passed = yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+        yield* TestClock.adjust("30 minutes");
+        expect(world.actions).toEqual([]);
+        expect(passed).toMatchObject({ mergesItself: false });
+        expect(passed.error).toContain("customer");
+      }),
+    );
+  });
+
   it.effect("never merges by itself code from someone else's copy, even with green checks", () => {
     const world = makeWorld({
       from: "stranger/scratch",
+      by: "stranger",
       reviews: [{ verdict: "pass", summary: "Good", findings: [] }],
     });
     return run(world, (service, events) =>
@@ -910,6 +999,50 @@ describe("ReviewLoopService", () => {
         // Its reviewer is told it is a stranger's code, and does not get the chat's full access.
         expect(world.launched).toMatchObject([{ runtimeMode: "auto" }]);
         expect(world.launched[0]!.text).toContain("Someone outside this project");
+      }),
+    );
+  });
+
+  it.effect("never merges by itself a branch of this project that someone else opened", () => {
+    const world = makeWorld({
+      by: "teammate",
+      reviews: [{ verdict: "pass", summary: "Good", findings: [] }],
+      tests: [Effect.succeed({ outcome: "passed" })],
+    });
+    return run(world, (service, events) =>
+      Effect.gen(function* () {
+        yield* service.setProject({
+          projectId,
+          enabled: true,
+          autoMerge: true,
+          testCommand: "npm test",
+        });
+        yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+        const passed = yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+        yield* TestClock.adjust("30 minutes");
+        expect(world.actions).toEqual([]);
+        expect(world.tested).toEqual([]);
+        expect(passed).toMatchObject({ reviewOnly: true, mergesItself: false });
+      }),
+    );
+  });
+
+  it.effect("reviews again when a passed change was pointed at another branch", () => {
+    const pass = { verdict: "pass", summary: "Good", findings: [] };
+    const world = makeWorld({ reviews: [pass, pass] });
+    return run(world, (service, events) =>
+      Effect.gen(function* () {
+        yield* service.setProject({ projectId, enabled: true });
+        yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+        const ready = yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+        world.into = "production";
+        yield* service.approve({ loopId: ready.id, headSha: world.head });
+        expect(world.actions).toEqual([]);
+        const again = yield* loopWhen(
+          service,
+          (loop) => loop.status === "awaiting-approval" && loop.baseBranch === "production",
+        );
+        expect(again.rounds).toHaveLength(ready.rounds.length + 1);
       }),
     );
   });
@@ -1039,6 +1172,37 @@ describe("ReviewLoopService", () => {
         yield* TestClock.adjust("30 minutes");
         expect(world.tested).toHaveLength(2);
         expect(world.actions).toEqual([]);
+      }),
+    );
+  });
+
+  it.effect("has the author add a test for a mistake the tests missed, then makes it again", () => {
+    const what = "The discount is taken off twice";
+    const swap = { what, file: "src/totals.ts", find: "- discount", replace: "- 2 * discount" };
+    const pass = { verdict: "pass", summary: "Good", findings: [] };
+    const world = makeWorld({
+      reviews: [{ ...pass, breaks: [swap, { ...swap, file: "src/totals.test.ts" }] }, pass],
+      tests: [
+        Effect.succeed({ outcome: "passed", breaks: [{ what, noticed: false }] }),
+        Effect.succeed({ outcome: "passed", breaks: [{ what, noticed: true }] }),
+      ],
+      fixes: [{ output: { how: "A test now covers a discount." }, push: "bbbbbbb2" }],
+    });
+    return run(world, (service, events) =>
+      Effect.gen(function* () {
+        yield* service.setProject({
+          projectId,
+          enabled: true,
+          autoMerge: true,
+          testCommand: "npm test",
+        });
+        yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+        const merged = yield* loopWhen(service, (loop) => loop.status === "merged");
+        expect(merged).toMatchObject({ mergedSha: "bbbbbbb2", mergesItself: true });
+        expect(merged.repairs).toMatchObject([{ kind: "checks", pushed: true }]);
+        expect(world.broken).toEqual([[what], [what]]);
+        expect(world.sent[0]).toMatchObject({ threadId: authorId });
+        expect(world.sent[0]?.text).toContain("> - 2 * discount");
       }),
     );
   });

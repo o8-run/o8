@@ -77,4 +77,6 @@ Import `oper8.json` scripts or define local actions in **Settings → Projects �
 | `previewUrl`          | Opens this URL in the in-app browser when the script runs (desktop only).                                                                                                                     |
 | `autoOpenPreview`     | Automatically opens the browser panel at `previewUrl` on script start.                                                                                                                        |
 
+A project can have one `runOnWorktreeCreate` action and one `runOnSettle` action. Saving or importing another one in Settings moves the role to it. To run several commands at either point, combine them in one action.
+
 > Note: In multi-repo projects, only the project folder's `oper8.json` is read—nested repo `oper8.json` files are ignored.

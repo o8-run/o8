@@ -8,20 +8,31 @@ import {
   LayoutGridIcon,
   LayoutPanelLeftIcon,
   LayoutTemplateIcon,
+  type LucideIcon,
   MessageSquareIcon,
   NetworkIcon,
   PaletteIcon,
+  PanelLeftDashedIcon,
   PanelsTopLeftIcon,
   ScanSearchIcon,
   SearchIcon,
+  SignpostIcon,
   SquareDashedMousePointerIcon,
   XIcon,
 } from "lucide-react";
-import { type CSSProperties, useRef } from "react";
+import { type ComponentProps, type CSSProperties, useRef, useSyncExternalStore } from "react";
 
 import { usePreviewAvailable } from "../../browser/previewRuntime";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import {
+  CANVAS_EDGES,
+  type CanvasEdge,
+  o8Look,
+  o8LookActive,
+  setO8Look,
+  subscribeO8Look,
+} from "../../o8Look";
 import { useQuietThreadShell } from "../../state/entities";
 import { SymonMark } from "../o8/O8Wordmark";
 import { useHasSymon } from "../symon/hasSymon";
@@ -58,9 +69,11 @@ import {
   tidyCanvas,
 } from "./canvasCardActions";
 import { showAgents, useHasAgents } from "./canvasAgents";
+import { type TourTopic, openFreeCanvasWithTour, startCanvasTour } from "./canvasTour";
+import { useEdgeNames } from "./canvasEdge";
 import { choosePhotoGround, setGround, useGround, useGrounds } from "./canvasGround";
 import { CARD_ICONS, useCardNames } from "./cardNames";
-import { bringChatBack, closeFreeCanvas, openFreeCanvas, putChatAway } from "./freeCanvasActions";
+import { bringChatBack, closeFreeCanvas, putChatAway } from "./freeCanvasActions";
 import { useFreeCanvas } from "./freeCanvasStore";
 import { listPanes } from "./splitLayout";
 import { useOpenLayout } from "./layoutActions";
@@ -76,8 +89,9 @@ const KINDS = [
   "changes",
   "notes",
   "subagents",
+  "map",
   "pull-request",
-] as const;
+] as const satisfies ReadonlyArray<TourTopic>;
 
 export const openCardFinder = () => openCommandPalette({ open: "canvas-cards" });
 
@@ -107,7 +121,11 @@ export function useCanvasTools(threadRef: ScopedThreadRef | null) {
       startTerminal(threadRef, spot);
       return;
     }
-    openCard(threadRef, kind === "files" ? { kind, path: null } : { kind }, spot);
+    openCard(
+      threadRef,
+      kind === "files" ? { kind, path: null } : kind === "map" ? { kind, path: "" } : { kind },
+      spot,
+    );
   };
   const addOwn = (open: typeof openSymon, spot: PaneSpot | null) => {
     if (!open(spot)) toastManager.add({ type: "error", title: gt`The workspace is full` });
@@ -137,13 +155,20 @@ export function useCanvasTools(threadRef: ScopedThreadRef | null) {
   return hasSymon ? [...tools, reviews, symon] : [...tools, reviews];
 }
 
-/** The ways to change between tiled panes and the open canvas, and to clear the chat off it. */
-export function useCanvasLayouts(threadRef: ScopedThreadRef | null) {
+interface LayoutRow {
+  readonly key: TourTopic;
+  readonly name: string;
+  readonly Icon: LucideIcon;
+  readonly run: () => void;
+}
+
+/** The ways to change between tiled panes and the open canvas, to clear the chat off it, and its tour. */
+export function useCanvasLayouts(threadRef: ScopedThreadRef | null): ReadonlyArray<LayoutRow> {
   const gt = useGT();
   const free = useFreeCanvas((state) => state.free);
   const away = useFreeCanvas((state) => state.away);
   const hasAgents = useHasAgents(threadRef);
-  const agents = {
+  const agents: LayoutRow = {
     key: "agents",
     name: gt`Show its agents`,
     Icon: NetworkIcon,
@@ -152,9 +177,15 @@ export function useCanvasLayouts(threadRef: ScopedThreadRef | null) {
         toastManager.add({ type: "error", title: gt`The workspace is full` });
     },
   };
-  const shown = hasAgents ? [agents] : [];
+  const shown: ReadonlyArray<LayoutRow> = [
+    ...(hasAgents ? [agents] : []),
+    { key: "tour", name: gt`Take the canvas tour`, Icon: SignpostIcon, run: startCanvasTour },
+  ];
   if (!free)
-    return [{ key: "free", name: gt`Free canvas`, Icon: FrameIcon, run: openFreeCanvas }, ...shown];
+    return [
+      { key: "free", name: gt`Free canvas`, Icon: FrameIcon, run: openFreeCanvasWithTour },
+      ...shown,
+    ];
   return [
     { key: "tiled", name: gt`Tile everything`, Icon: PanelsTopLeftIcon, run: closeFreeCanvas },
     away
@@ -229,6 +260,28 @@ function GroundRows() {
   );
 }
 
+function EdgeRows() {
+  const gt = useGT();
+  const names = useEdgeNames();
+  const { edge } = useSyncExternalStore(subscribeO8Look, o8Look, o8Look);
+  return (
+    <MenuRadioGroup
+      aria-label={gt`Left edge`}
+      value={edge}
+      onValueChange={(value: CanvasEdge) => setO8Look({ edge: value })}
+    >
+      {CANVAS_EDGES.map((name) => (
+        <MenuRadioItem key={name} value={name}>
+          <span className="flex items-center gap-2">
+            {names[name]}
+            <MenuRadioItemIndicator />
+          </span>
+        </MenuRadioItem>
+      ))}
+    </MenuRadioGroup>
+  );
+}
+
 /** Asks for photos and videos to put on the canvas. `input` has to be rendered. */
 export function useCanvasFilePicker() {
   const gt = useGT();
@@ -257,6 +310,14 @@ export function useCanvasFilePicker() {
   };
 }
 
+/** A row that arranges the canvas, and where the tour speaks of it. */
+function ArrangeRow({
+  topic,
+  ...props
+}: ComponentProps<typeof MenuItem> & { readonly topic: TourTopic }) {
+  return <MenuItem data-o8-topic={topic} {...props} />;
+}
+
 /** What arranges the canvas, whether tiled or open, as menu rows. */
 export function ArrangeRows({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   const gt = useGT();
@@ -266,21 +327,21 @@ export function ArrangeRows({ threadRef }: { readonly threadRef: ScopedThreadRef
   const count = useSplitLayoutStore((state) => listPanes(state.root).length);
   return (
     <>
-      <MenuItem disabled={count < (free ? 2 : 3)} onClick={tidyCanvas}>
+      <ArrangeRow topic="tidy" disabled={count < (free ? 2 : 3)} onClick={tidyCanvas}>
         <LayoutGridIcon />
         {gt`Tidy up`}
-      </MenuItem>
+      </ArrangeRow>
       {free ? (
-        <MenuItem disabled={count < 2} onClick={askToPick}>
+        <ArrangeRow topic="pick" disabled={count < 2} onClick={askToPick}>
           <SquareDashedMousePointerIcon />
           {gt`Pick several cards`}
           <span className="ml-auto pl-4 text-muted-foreground text-xs">{gt`⇧ drag`}</span>
-        </MenuItem>
+        </ArrangeRow>
       ) : null}
-      <MenuItem disabled={count < 2} onClick={openCardFinder}>
+      <ArrangeRow topic="find" disabled={count < 2} onClick={openCardFinder}>
         <SearchIcon />
         {gt`Go to card`}
-      </MenuItem>
+      </ArrangeRow>
       <MenuSeparator />
       <MenuSub>
         <MenuSubTrigger>
@@ -300,17 +361,32 @@ export function ArrangeRows({ threadRef }: { readonly threadRef: ScopedThreadRef
           <GroundRows />
         </MenuSubPopup>
       </MenuSub>
+      {free && o8LookActive() ? (
+        <MenuSub>
+          <MenuSubTrigger>
+            <PanelLeftDashedIcon />
+            {gt`Left edge`}
+          </MenuSubTrigger>
+          <MenuSubPopup>
+            <EdgeRows />
+          </MenuSubPopup>
+        </MenuSub>
+      ) : null}
       <MenuSeparator />
       {layouts.map(({ key, name, Icon, run }) => (
-        <MenuItem key={key} onClick={run}>
+        <ArrangeRow key={key} topic={key} onClick={run}>
           <Icon />
           {name}
-        </MenuItem>
+        </ArrangeRow>
       ))}
-      <MenuItem disabled={count < 2} onClick={() => void closePanes(sidePanes())}>
+      <ArrangeRow
+        topic="close-beside"
+        disabled={count < 2}
+        onClick={() => void closePanes(sidePanes())}
+      >
         <XIcon />
         {gt`Close everything beside the chat`}
-      </MenuItem>
+      </ArrangeRow>
     </>
   );
 }

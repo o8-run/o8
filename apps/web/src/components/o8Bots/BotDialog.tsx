@@ -1,18 +1,20 @@
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 import { isAtomCommandInterrupted } from "@oper8/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
-import {
-  normalizeBotHandle,
-  type O8Bot,
-  type O8BotMemory,
-  type O8BotMemoryMode,
-} from "@oper8/contracts/o8Bots";
+import type { RuntimeMode } from "@oper8/contracts/providerPolicy";
+import { normalizeBotHandle, type O8Bot, type O8BotMemoryMode } from "@oper8/contracts/o8Bots";
+import { resolveProjectSettings } from "@oper8/shared/projectSettings";
+import { scopeThreadRef } from "@oper8/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { o8Bots } from "../../state/o8Bots";
+import { useThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { UsualModelPicker } from "../o8/UsualModelPicker";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -23,9 +25,13 @@ import {
   DialogPanel,
   DialogTitle,
 } from "../ui/dialog";
+import { HoldButton } from "../ui/hold-button";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { BotPermissionSelect } from "./BotPermissionSelect";
+import { useShownBotId } from "./useBots";
 
 interface BotDialogProject {
   readonly id: ProjectId;
@@ -39,29 +45,47 @@ export function BotDialog(props: {
   readonly environmentId: EnvironmentId;
   readonly projects: ReadonlyArray<BotDialogProject>;
   readonly bot: O8Bot | null;
-  readonly memories: ReadonlyArray<O8BotMemory>;
   readonly onCreated?: (bot: O8Bot) => void;
 }) {
   const gt = useGT();
   const createBot = useAtomCommand(o8Bots.create, { label: "oper8 create bot" });
   const updateBot = useAtomCommand(o8Bots.update, { label: "oper8 update bot" });
   const removeBot = useAtomCommand(o8Bots.remove, { label: "oper8 delete bot" });
-  const upsertMemory = useAtomCommand(o8Bots.upsertMemory, { label: "oper8 save bot memory" });
-  const deleteMemory = useAtomCommand(o8Bots.deleteMemory, { label: "oper8 delete bot memory" });
+  const navigate = useNavigate();
+  const shownBotId = useShownBotId();
 
   const [name, setName] = useState(props.bot?.name ?? "");
   const [handle, setHandle] = useState(props.bot?.handle ?? "");
   const [projectId, setProjectId] = useState<ProjectId | "">(
     props.bot?.projectId ?? props.projects[0]?.id ?? "",
   );
+  const [about, setAbout] = useState(props.bot?.about ?? "");
   const [instructions, setInstructions] = useState(props.bot?.instructions ?? "");
   const [memoryMode, setMemoryMode] = useState<O8BotMemoryMode>(
     props.bot?.memoryMode ?? "managed_by_o8",
   );
-  const [newFact, setNewFact] = useState("");
+  const [model, setModel] = useState(props.bot?.modelSelection ?? null);
+  const chat = useThreadShell(
+    props.bot === null
+      ? null
+      : { environmentId: props.environmentId, threadId: props.bot.threadId },
+  );
+  const [pickedPermission, setPickedPermission] = useState<RuntimeMode | null>(null);
   const [saving, setSaving] = useState(false);
 
   const isEdit = props.bot !== null;
+  const modelProject = props.bot?.projectId ?? projectId;
+  const settings = useEnvironmentSettings(props.environmentId);
+  // Its chat has the last word: the permission can be changed there too.
+  const permission =
+    pickedPermission ??
+    chat?.runtimeMode ??
+    props.bot?.runtimeMode ??
+    resolveProjectSettings(settings, projectId || null).settings.defaultRuntimeMode;
+  const memoryWords: Record<O8BotMemoryMode, string> = {
+    managed_by_o8: gt`oper8, on its page`,
+    managed_by_agent: gt`The agent itself`,
+  };
 
   const whileSaving = (work: () => Promise<void>) => {
     setSaving(true);
@@ -78,7 +102,10 @@ export function BotDialog(props: {
           botId: props.bot.id,
           name: trimmedName,
           handle: handle.trim() ? normalizeBotHandle(handle) : normalizeBotHandle(trimmedName),
+          about: about.trim(),
           instructions,
+          modelSelection: model,
+          ...(pickedPermission === null ? {} : { runtimeMode: pickedPermission }),
           memoryMode,
         },
       });
@@ -104,8 +131,11 @@ export function BotDialog(props: {
         input: {
           name: trimmedName,
           ...(handle.trim() ? { handle: normalizeBotHandle(handle) } : {}),
+          about: about.trim(),
           instructions,
           projectId: targetProject,
+          modelSelection: model,
+          runtimeMode: permission,
           memoryMode,
         },
       });
@@ -121,40 +151,6 @@ export function BotDialog(props: {
       }
       props.onOpenChange(false);
       props.onCreated?.(result.value);
-    }
-  }
-
-  async function handleAddMemory() {
-    if (props.bot === null || newFact.trim().length === 0) return;
-    const result = await upsertMemory({
-      environmentId: props.environmentId,
-      input: { botId: props.bot.id, text: newFact.trim() },
-    });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not save memory`,
-          description: thrownErrorMessage(result.cause),
-        });
-      }
-      return;
-    }
-    setNewFact("");
-  }
-
-  async function handleDeleteMemory(id: string) {
-    if (props.bot === null) return;
-    const result = await deleteMemory({
-      environmentId: props.environmentId,
-      input: { botId: props.bot.id, id },
-    });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not delete memory`,
-        description: thrownErrorMessage(result.cause),
-      });
     }
   }
 
@@ -175,6 +171,14 @@ export function BotDialog(props: {
       return;
     }
     props.onOpenChange(false);
+    // Its page is gone, but its chat is back in the list.
+    if (shownBotId === props.bot.id) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(scopeThreadRef(props.environmentId, props.bot.threadId)),
+        replace: true,
+      });
+    }
   }
 
   return (
@@ -183,7 +187,7 @@ export function BotDialog(props: {
         <DialogHeader>
           <DialogTitle>{isEdit ? gt`Bot settings` : gt`New bot`}</DialogTitle>
           <DialogDescription>
-            {gt`One permanent local thread with its own memory. Mention @handle from any thread to pull this bot in.`}
+            {gt`One chat of its own, with a memory that lasts. Type @ and its name in any chat to bring it in.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -212,23 +216,41 @@ export function BotDialog(props: {
             </div>
 
             {!isEdit && props.projects.length > 0 ? (
-              <label className="block space-y-1 text-xs">
+              <div className="space-y-1 text-xs">
                 <span className="text-muted-foreground">
                   <T>Project</T>
                 </span>
-                <select
-                  className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                  value={projectId}
-                  onChange={(event) => setProjectId(event.target.value as ProjectId)}
+                <Select<ProjectId>
+                  value={projectId || null}
+                  onValueChange={(value) => setProjectId(value ?? "")}
                 >
-                  {props.projects.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <SelectTrigger size="sm" aria-label={gt`Project`}>
+                    <SelectValue>
+                      {props.projects.find(({ id }) => id === projectId)?.title ?? ""}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {props.projects.map(({ id, title }) => (
+                      <SelectItem key={id} value={id}>
+                        {title}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
             ) : null}
+
+            <label className="block space-y-1 text-xs">
+              <span className="text-muted-foreground">
+                <T>What it is for</T>
+              </span>
+              <Input
+                value={about}
+                maxLength={200}
+                onChange={(event) => setAbout(event.target.value)}
+                placeholder={gt`Writes the release notes every Friday.`}
+              />
+            </label>
 
             <label className="block space-y-1 text-xs">
               <span className="text-muted-foreground">
@@ -238,91 +260,65 @@ export function BotDialog(props: {
                 rows={4}
                 value={instructions}
                 onChange={(event) => setInstructions(event.target.value)}
-                placeholder={gt`What this bot owns, how it responds, and when it should spin off background runs.`}
+                placeholder={gt`What it takes care of, how it should answer, and what it must never do.`}
               />
             </label>
 
-            <label className="block space-y-1 text-xs">
-              <span className="text-muted-foreground">
-                <T>Who keeps memory</T>
-              </span>
-              <select
-                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                value={memoryMode}
-                onChange={(event) => setMemoryMode(event.target.value as O8BotMemoryMode)}
-              >
-                <option value="managed_by_o8">{gt`Managed by oper8 (200 facts, SQLite)`}</option>
-                <option value="managed_by_agent">{gt`Managed by the agent (disable oper8 memory)`}</option>
-              </select>
-            </label>
-
-            {isEdit && memoryMode === "managed_by_o8" ? (
-              <div className="space-y-2 border-t border-border pt-3">
-                <div className="text-xs font-medium text-foreground">
-                  <T>Memory</T> ({props.memories.length})
-                </div>
-                <div className="flex gap-2">
-                  <Input
-                    value={newFact}
-                    onChange={(event) => setNewFact(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void handleAddMemory();
-                      }
-                    }}
-                    placeholder={gt`Add a durable fact (locked from bot edits)`}
+            <div className="space-y-4">
+              <div className="space-y-1 text-xs">
+                <span className="text-muted-foreground">
+                  <T>Model</T>
+                </span>
+                {modelProject === "" ? null : (
+                  <UsualModelPicker
+                    environmentId={props.environmentId}
+                    projectId={modelProject}
+                    model={model}
+                    onChange={setModel}
                   />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleAddMemory()}
-                  >
-                    <T>Add</T>
-                  </Button>
-                </div>
-                {props.memories.length > 0 ? (
-                  <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
-                    {props.memories.map((memory) => (
-                      <li
-                        key={memory.id}
-                        className="flex items-start justify-between gap-2 rounded-md border border-border px-2 py-1.5"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <span className="mr-1.5 text-3xs uppercase text-muted-foreground">
-                            {memory.owner === "user" ? gt`user` : gt`bot`}
-                          </span>
-                          <span className="break-words text-foreground">{memory.text}</span>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={gt`Delete memory`}
-                          className="shrink-0 text-muted-foreground hover:text-destructive"
-                          onClick={() => void handleDeleteMemory(memory.id)}
-                        >
-                          <Trash2Icon className="size-3.5" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                )}
               </div>
-            ) : null}
+              <div className="space-y-1 text-xs">
+                <span className="text-muted-foreground">
+                  <T>What it may do</T>
+                </span>
+                <BotPermissionSelect
+                  environmentId={props.environmentId}
+                  value={permission}
+                  onChange={setPickedPermission}
+                />
+              </div>
+              <div className="space-y-1 text-xs">
+                <span className="text-muted-foreground">
+                  <T>Who keeps its memory</T>
+                </span>
+                <Select
+                  value={memoryMode}
+                  onValueChange={(value) => value !== null && setMemoryMode(value)}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Who keeps its memory`}>
+                    <SelectValue>{memoryWords[memoryMode]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="managed_by_o8">{memoryWords.managed_by_o8}</SelectItem>
+                    <SelectItem value="managed_by_agent">{memoryWords.managed_by_agent}</SelectItem>
+                  </SelectPopup>
+                </Select>
+              </div>
+            </div>
           </div>
         </DialogPanel>
         <DialogFooter>
           <div className="flex w-full items-center justify-between gap-2">
             {isEdit ? (
-              <Button
-                type="button"
+              <HoldButton
                 size="sm"
                 variant="destructive-outline"
+                label={gt`Hold to delete`}
+                question={gt`Delete ${{ name: props.bot?.name ?? "" }}? What it remembers goes with it and its schedule stops. Its chat stays.`}
                 disabled={saving}
-                onClick={() => whileSaving(deleteBot)}
-              >
-                <T>Delete bot</T>
-              </Button>
+                onHeld={() => whileSaving(deleteBot)}
+              />
             ) : (
               <span />
             )}

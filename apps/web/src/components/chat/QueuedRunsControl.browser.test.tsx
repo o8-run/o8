@@ -117,6 +117,7 @@ function setup() {
 
 const baseProps = {
   canOperateThread: true,
+  canPause: true,
   environmentId: "environment:test" as never,
   optimisticMessages: [],
   threadId: "thread:test" as never,
@@ -230,6 +231,33 @@ it("keeps the send shortcut without sending while editing the first queued messa
   await expect.element(moveDown).toBeEnabled();
   await screen.rerender(<QueuedRunsControl {...baseProps} canOperateThread={false} />);
   await expect.element(moveDown).not.toBeInTheDocument();
+});
+
+it("sends the first message that is not paused, and offers to resume the paused one", async () => {
+  setup();
+  const entry = (id: string, text: string, queuePaused: boolean) => ({
+    run: { id: RunId.make(id), userMessageId: `message:${id}`, queuePaused },
+    text,
+    attachments: [],
+    stopBlocksPromotion: false,
+  });
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: true,
+    queuedRuns: [entry("run:paused", "Later", true), entry("run:next", "Next", false)],
+  };
+  const ref = createRef<QueuedRunsControlHandle>();
+  // Editing the head blocks the chord, so a send proves the paused message is not the head.
+  await using screen = await renderQueue({ ref, editingRunId: RunId.make("run:paused") });
+
+  await act(async () => {
+    expect(ref.current?.steerNext(false)).toBe(true);
+  });
+  expect(state.commandCalls).toBe(1);
+
+  await screen.rerender(<QueuedRunsControl {...baseProps} />);
+  await expect.element(page.getByRole("button", { name: "Resume queued message" })).toBeEnabled();
+  await expect.element(page.getByRole("button", { name: "Pause queued message" })).toBeEnabled();
 });
 
 it("shows a queued code fragment with its first line's indentation", async () => {

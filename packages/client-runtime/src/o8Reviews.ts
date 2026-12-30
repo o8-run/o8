@@ -89,6 +89,8 @@ export const isO8ReviewDismissed = (dismissed: ReadonlySet<string>, loop: O8Revi
 /** One thing to know before deciding about a review. "small" is what a pass leaves open. */
 export type O8ReviewFact = { readonly tone: "good" | "waits" | "bad" | "small" } & (
   | { readonly says: "test"; readonly outcome: O8ReviewTest["outcome"] }
+  | { readonly says: "breaks-noticed"; readonly count: number }
+  | { readonly says: "break-missed"; readonly what: string }
   | { readonly says: "found"; readonly found: number; readonly fixed: number }
   | { readonly says: "open"; readonly id: string; readonly title: string }
   | { readonly says: "more-open"; readonly count: number }
@@ -100,6 +102,10 @@ export type O8ReviewFact = { readonly tone: "good" | "waits" | "bad" | "small" }
     }
   | { readonly says: "reason"; readonly text: string; readonly details: string }
 );
+
+/** Only open findings and missed mistakes come more than once. */
+export const o8ReviewFactKey = (fact: O8ReviewFact) =>
+  fact.says === "open" ? fact.id : fact.says === "break-missed" ? fact.what : fact.says;
 
 const OPEN_FINDINGS_SHOWN = 3;
 
@@ -130,6 +136,16 @@ export function describeO8Review(loop: O8ReviewLoop) {
       says: "test",
       outcome: test.outcome,
     });
+  }
+  const breaks = test?.breaks ?? [];
+  const missed = breaks.filter(({ noticed }) => noticed === false);
+  const count = breaks.filter(({ noticed }) => noticed === true).length;
+  if (missed.length === 0 && count > 0) {
+    facts.push({ tone: "good", says: "breaks-noticed", count });
+  }
+  // The loop's own reason names them once it stopped trying.
+  for (const { what } of /^Its tests did not notice/.test(reason) ? [] : missed) {
+    facts.push({ tone: "bad", says: "break-missed", what });
   }
   if (last?.verdict != null && open.length === 0) {
     facts.push({ tone: "good", says: "found", found, fixed: Math.min(found, fixed) });

@@ -85,6 +85,7 @@ export interface RespondToRuntimeRequestCallView extends CallViewBase {
   readonly decision: ProviderApprovalDecision | undefined;
   readonly feedback: string | undefined;
   readonly answers: ProviderUserInputAnswers | undefined;
+  readonly setAside: string | undefined;
 }
 
 export interface RollbackThreadCallView extends CallViewBase {

@@ -557,7 +557,7 @@ export const layerExecutor: Layer.Layer<
             );
           }
           case "runtime-request.respond": {
-            const requestId = effect.request.requestId;
+            const { requestId, setAside } = effect.request;
             return runtimeRequests
               .respond({
                 threadId: effect.threadId,
@@ -572,10 +572,16 @@ export const layerExecutor: Layer.Layer<
                 ...(effect.request.answers === undefined
                   ? {}
                   : { answers: effect.request.answers }),
+                ...(effect.request.setAside === undefined
+                  ? {}
+                  : { setAside: effect.request.setAside }),
               })
               .pipe(
                 Effect.tapCause((cause) =>
-                  willRetry || Cause.hasInterruptsOnly(cause)
+                  willRetry ||
+                  Cause.hasInterruptsOnly(cause) ||
+                  // Nobody's answer is lost, and the question stays open in the chat.
+                  setAside !== undefined
                     ? Effect.void
                     : threads
                         .dispatch({

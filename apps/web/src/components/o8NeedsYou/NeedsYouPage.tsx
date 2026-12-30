@@ -1,28 +1,32 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@oper8/client-runtime/environment";
+import { formatConjunctionList } from "@oper8/client-runtime/list-format";
 import type { O8Need } from "@oper8/client-runtime/state/o8-needs-you";
-import { useNavigate } from "@tanstack/react-router";
-import { part, plural, T, useGT } from "gt-react";
+import { part, plural, T, useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { cn } from "../../lib/utils";
 import { useProject } from "../../state/entities";
-import { o8NeedsAtom } from "../../state/o8NeedsYou";
+import { o8NeedsAtom, o8NeedsKnownAtom } from "../../state/o8NeedsYou";
 import { everyO8ReviewAtom } from "../../state/o8ReviewLoop";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { o8StartPageAtom } from "../../state/o8StartPage";
 import { AnimatedHeight } from "../AnimatedHeight";
 import { AskReceipts } from "../o8Ask/AskReceipts";
 import { reviewDot } from "../o8/O8ReviewCard";
 import type { ReviewOpens } from "../o8/O8ReviewsList";
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
+import { holdWithKey } from "../ui/hold-button";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { NeedBody } from "./NeedBody";
 import { useNeedText } from "./needText";
+import { StartBox } from "./StartBox";
+import { StartLists } from "./StartLists";
+import { useNeedOpens } from "./useNeedOpens";
 
 /** An item that opens by itself takes no answer for this long, so none is given unread. */
 const UNREAD_MS = 400;
@@ -41,7 +45,7 @@ function Item(
   },
 ) {
   const { need, open } = props;
-  const project = useProject(need);
+  const project = useProject("projectId" in need ? need : null);
   const { title, why } = useNeedText(need);
   return (
     <li
@@ -49,6 +53,11 @@ function Item(
         "rounded-xl border",
         open ? "border-border bg-popover/70" : "border-transparent",
       )}
+      onTransitionEnd={(event) => {
+        // Opened low on the page, or grown by a reply, it would end below the window.
+        if (open && event.propertyName === "height")
+          event.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }}
     >
       <button
         type="button"
@@ -115,13 +124,66 @@ function Item(
   );
 }
 
-/** Everything that waits for the owner in one list, one thing open at a time. */
+/** The day, and the two numbers that say whether anything here is for the owner. */
+function StartHeading(props: {
+  /** Null while a computer has not said yet. */
+  readonly needs: number | null;
+  readonly finished: number;
+  readonly since: ReadonlyArray<string>;
+  readonly day: Date;
+}) {
+  const { needs, finished, since } = props;
+  const gt = useGT();
+  const locale = useLocale();
+  const dates = useFormattingLocale();
+  return (
+    <header className="flex flex-col gap-1.5 px-4">
+      <p className="text-xs text-muted-foreground">
+        {props.day.toLocaleDateString(dates, { weekday: "long", month: "long", day: "numeric" })}
+      </p>
+      <h1 className="text-2xl tracking-tight text-balance">
+        {needs === null
+          ? gt`What needs you`
+          : needs === 0
+            ? gt`Nothing needs you.`
+            : gt`${plural(
+                { count: needs },
+                {
+                  one: part`${{ count: needs }} thing needs you.`,
+                  other: part`${{ count: needs }} things need you.`,
+                },
+              )}`}
+        {finished === 0 ? null : (
+          <span className="text-muted-foreground">
+            {" "}
+            {gt`${plural(
+              { count: finished },
+              {
+                one: part`${{ count: finished }} chat is ready to see.`,
+                other: part`${{ count: finished }} chats are ready to see.`,
+              },
+            )}`}
+          </span>
+        )}
+      </h1>
+      {since.length === 0 ? null : (
+        <p className="text-sm text-muted-foreground" dir="auto">
+          {gt`Since yesterday: ${{ chats: formatConjunctionList(since, locale) }}`}
+        </p>
+      )}
+    </header>
+  );
+}
+
+/** Where the day starts: what waits for the owner, what ended meanwhile, and what comes next. */
 export function NeedsYouPage() {
   const gt = useGT();
-  const navigate = useNavigate();
   const needs = useAtomValue(o8NeedsAtom);
-  const { reviews, isPending } = useAtomValue(everyO8ReviewAtom);
-  const today = new Date(`${useNowMinute()}:00.000Z`).toDateString();
+  const known = useAtomValue(o8NeedsKnownAtom);
+  const start = useAtomValue(o8StartPageAtom);
+  const { reviews } = useAtomValue(everyO8ReviewAtom);
+  const day = new Date(`${useNowMinute()}:00.000Z`);
+  const today = day.toDateString();
   const alone = reviews.filter(
     ({ loop }) =>
       loop.status === "merged" &&
@@ -135,12 +197,14 @@ export function NeedsYouPage() {
   });
   const [did, setDid] = useState<string | null>(null);
   const at = open.key === null ? -1 : needs.findIndex(({ key }) => key === open.key);
-  if (open.key !== null && needs.length > 0) {
+  // Before every computer has answered, the first one here may not be the most urgent.
+  if (known && open.key !== null && needs.length > 0) {
     const index = at === -1 ? Math.min(open.index, needs.length - 1) : at;
     if (at === -1 || index !== open.index) setOpen({ key: needs[index]!.key, index });
   }
 
   const page = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const byKeys = useRef(false);
   /** The item the owner opened themselves, and when the open one came up. */
   const picked = useRef<string | null>(null);
@@ -164,11 +228,15 @@ export function NeedsYouPage() {
 
   const onKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
     const { target, key } = event;
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
-      return;
-    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Enter") return;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
     if (!(target instanceof HTMLElement) || isEditableFocused(target)) return;
     if (target !== document.body && !page.current?.contains(target)) return;
+    // Words typed at the page land in its message box; Space still presses and scrolls.
+    if (key.length === 1 && key !== " ") {
+      box.current?.focus();
+      return;
+    }
+    if (event.shiftKey || (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Enter")) return;
     byKeys.current = true;
     if (key !== "Enter") {
       event.preventDefault();
@@ -185,8 +253,9 @@ export function NeedsYouPage() {
     event.preventDefault();
     if (event.repeat) return;
     const main = body()?.querySelector<HTMLElement>(MAIN_ACTION);
-    if (main) main.click();
-    else focusAnswer(body());
+    if (main) {
+      if (!holdWithKey(main, event)) main.click();
+    } else focusAnswer(body());
   });
   const onPointerDown = useEffectEvent(() => {
     byKeys.current = false;
@@ -201,28 +270,8 @@ export function NeedsYouPage() {
     return () => stop.abort();
   }, []);
 
-  const opens: ReviewOpens = {
-    onOpenThread: (environmentId, threadId) =>
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-      }),
-    onOpenPullRequest: ({ environmentId, projectId, host, repository, number }) =>
-      void navigate({
-        to: "/pull-requests",
-        search: {
-          involvement: "all",
-          state: "all",
-          repository,
-          number,
-          selectedHost: host,
-          selectedProjectId: projectId,
-          selectedEnvironmentId: environmentId,
-        },
-      }),
-  };
+  const opens = useNeedOpens();
   const count = needs.length;
-  const loading = count === 0 && isPending;
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -234,32 +283,12 @@ export function NeedsYouPage() {
         <WorkspacePageHeader electron={isElectron} />
         <ScrollArea scrollFade className="min-h-0 flex-1">
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-6 pb-12">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4">
-              <h1 className="text-xl tracking-tight">
-                {loading
-                  ? gt`What needs you`
-                  : count === 0
-                    ? gt`Nothing needs you`
-                    : gt`${plural(
-                        { count },
-                        {
-                          one: part`${{ count }} thing needs you`,
-                          other: part`${{ count }} things need you`,
-                        },
-                      )}`}
-              </h1>
-              {alone === 0 ? null : (
-                <span className="text-xs text-muted-foreground">
-                  {gt`${plural(
-                    { count: alone },
-                    {
-                      one: part`${{ count: alone }} merged on its own today`,
-                      other: part`${{ count: alone }} merged on their own today`,
-                    },
-                  )}`}
-                </span>
-              )}
-            </div>
+            <StartHeading
+              needs={known ? count : null}
+              finished={start.finished.length}
+              since={start.since}
+              day={day}
+            />
             <ul className="flex flex-col gap-0.5">
               {needs.map((need, index) => (
                 <Item
@@ -274,6 +303,11 @@ export function NeedsYouPage() {
                   onShown={(inside) => {
                     shownAt.current = performance.now();
                     if (byKeys.current) focusAnswer(inside);
+                    // With reduced motion the height does not animate, so no transition ends.
+                    else
+                      requestAnimationFrame(() =>
+                        inside.closest("li")?.scrollIntoView({ block: "nearest" }),
+                      );
                   }}
                   tooSoon={tooSoon}
                   {...opens}
@@ -283,9 +317,22 @@ export function NeedsYouPage() {
             <p role="status" className="px-4 text-xs text-muted-foreground">
               {did ?? (count > 1 ? <T>Most urgent first. Arrows move, Enter does it.</T> : null)}
             </p>
+            <StartLists page={start} onOpen={opens.onOpenThread} />
             <AskReceipts onOpenThread={opens.onOpenThread} />
+            {alone === 0 ? null : (
+              <p className="px-4 text-xs text-muted-foreground">
+                {gt`${plural(
+                  { count: alone },
+                  {
+                    one: part`${{ count: alone }} merged on its own today`,
+                    other: part`${{ count: alone }} merged on their own today`,
+                  },
+                )}`}
+              </p>
+            )}
           </div>
         </ScrollArea>
+        <StartBox boxRef={box} />
       </div>
     </SidebarInset>
   );

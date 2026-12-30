@@ -771,6 +771,11 @@ export interface ProviderAdapterRuntimeRequestResponseInput {
   readonly decision?: ProviderApprovalDecision;
   readonly feedback?: string;
   readonly answers?: ProviderUserInputAnswers;
+  /**
+   * Nobody answered: these words go to the agent instead, and the turn continues. Only sent to
+   * adapters whose turns declare `supportsRequestSetAside`.
+   */
+  readonly setAside?: string;
 }
 
 export interface ProviderAdapterThreadSnapshot {
@@ -923,6 +928,11 @@ export interface ProviderAdapterSessionRuntime {
   readonly providerSession: OrchestrationV2ProviderSession;
   /** False keeps conversations alive when the provider cannot restore them after a restart. */
   readonly canResumeAfterRestart?: boolean;
+  /**
+   * `startTurn` starts the provider's process and runs `onPromptOffer` for every turn that sends a
+   * prompt, so the wait for the workspace snapshot can move there and overlap the process start.
+   */
+  readonly startsProcessBeforePromptOffer?: boolean;
   /** How long an idle session stays open, when the provider does useful work while idle. */
   readonly idleTimeoutMs?: number;
   /** A running session may outlive the login whose allowance it reports. */
@@ -1093,6 +1103,8 @@ export interface ProviderAdapterSessionRuntime {
   readonly supportsRestartSteerReceipts?: () => boolean;
   /** Native steers stay pending from submission until this session reports a receipt. */
   readonly reportsSteerAcceptance?: boolean;
+  /** Like `reportsSteerAcceptance`, but only for steers sent with `requeuedIfUnread`. */
+  readonly reportsLaunchNoticeReads?: boolean;
   readonly steerTurn: (
     input: ProviderAdapterSteerInput,
   ) => Effect.Effect<void, ProviderAdapterError>;
@@ -1226,6 +1238,18 @@ export class ProviderAdapter extends Context.Service<
       readonly text: string;
       readonly providerThreadId: ProviderThreadId;
     }) => Effect.Effect<boolean>;
+    /**
+     * The steers the provider's own record shows it read. A server that stopped before it stored
+     * the acknowledgement would otherwise send them again.
+     */
+    readonly readSteers?: (input: {
+      readonly cwd: string | null;
+      readonly providerThread: OrchestrationV2ProviderThread;
+      readonly steers: ReadonlyArray<{
+        readonly providerTurnId: ProviderTurnId;
+        readonly messageId: MessageId;
+      }>;
+    }) => Effect.Effect<ReadonlyArray<MessageId>>;
     readonly openSession: (
       input: ProviderAdapterOpenSessionInput,
     ) => Effect.Effect<ProviderAdapterSessionRuntime, ProviderAdapterError, Scope.Scope>;

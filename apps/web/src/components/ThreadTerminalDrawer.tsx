@@ -51,6 +51,7 @@ import {
 } from "react";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Button } from "~/components/ui/button";
+import { EdgeGrip, pointEdgeGrip } from "~/components/ui/edge-grip";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { readTextFromClipboard, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -61,9 +62,11 @@ import {
   type GhosttyTerminalSurfaceOptions,
   type TerminalFindMatch,
 } from "@oper8/terminal-ghostty/surface";
+import { terminalPathTextWhenLocated } from "@oper8/client-runtime/terminal-path";
 import { webGhosttyHost } from "~/terminal/ghostty/host";
 import { formatThreadFindCount } from "./chat/threadFind";
 import { FindBar } from "./FindBar";
+import { TerminalPathPicker } from "./terminal/TerminalPathPicker";
 import { type GhosttyColor, type GhosttyTheme } from "@oper8/terminal-ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "@oper8/terminal-ghostty/links";
@@ -71,6 +74,7 @@ import {
   isDiffToggleShortcut,
   isTerminalClearShortcut,
   isTerminalFindShortcut,
+  isTerminalInsertPathShortcut,
   isTerminalNewShortcut,
   isTerminalCycleShortcut,
   isTerminalSplitShortcut,
@@ -95,8 +99,10 @@ import { useLocalStorage } from "../hooks/useLocalStorage";
 import { attachedTerminalSessionAtom } from "../state/terminalSessions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
+import { hasCommandForKeyDown } from "../shortcuts/dispatcher";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope } from "../state/session";
+import { o8TerminalEnvironment } from "../state/o8Terminal";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
@@ -579,9 +585,30 @@ function TerminalSessionViewport({
     readonly matches: readonly TerminalFindMatch[];
     readonly active: number;
   }>({ open: false, focusId: 0, query: "", matches: [], active: -1 });
-  const showFind = () =>
+  // Holds the folder the shell stood in when the path picker opened; null while it is closed.
+  const [pathPicker, setPathPicker] = useState<Promise<string | null> | null>(null);
+  const showFind = () => {
+    setPathPicker(null);
     setFind((current) => ({ ...current, open: true, focusId: current.focusId + 1 }));
+  };
   const openFind = useEffectEvent(showFind);
+  const closeFind = () => {
+    const terminal = terminalRef.current;
+    terminal?.clearFindCache();
+    // A selected match would turn the next Ctrl+C into a copy.
+    if (find.active >= 0) terminal?.clearSelection();
+    setFind((current) => ({ ...current, open: false, query: "", matches: [], active: -1 }));
+    terminal?.focus();
+  };
+  const locateShell = useAtomCommand(o8TerminalEnvironment.locate, { reportFailure: false });
+  const openPathPicker = useEffectEvent(() => {
+    if (find.open) closeFind();
+    setPathPicker(
+      locateShell({ environmentId, input: { threadId, terminalId } }).then((result) =>
+        result._tag === "Success" ? result.value.cwd : null,
+      ),
+    );
+  });
   const metadataThreadRef = useContext(FileMetadataThreadContext);
   const configAtom = serverEnvironment.configValueAtom(environmentId);
   const hostname = useAtomValue(configAtom, (config) => config?.hostname);
@@ -1195,6 +1222,15 @@ function TerminalSessionViewport({
           return false;
         }
         if (
+          hasTerminalWriteAccess() &&
+          isTerminalInsertPathShortcut(event, currentKeybindings, options)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openPathPicker();
+          return false;
+        }
+        if (
           isTerminalToggleShortcut(event, currentKeybindings, options) ||
           isTerminalSplitShortcut(event, currentKeybindings, options) ||
           isTerminalSplitVerticalShortcut(event, currentKeybindings, options) ||
@@ -1202,7 +1238,8 @@ function TerminalSessionViewport({
           isTerminalCycleShortcut(event, currentKeybindings, options) ||
           isDiffToggleShortcut(event, currentKeybindings, options) ||
           // Match Sidebar's context, or a key it will reject skips the shell.
-          isThreadNavigationShortcut(event, currentKeybindings, options)
+          isThreadNavigationShortcut(event, currentKeybindings, options) ||
+          hasCommandForKeyDown(event)
         ) {
           return false;
         }
@@ -1432,15 +1469,23 @@ function TerminalSessionViewport({
     if (active >= 0) terminal.revealMatch(matches[active]!, find.query);
     setFind((state) => ({ ...state, matches, active }));
   };
-  const closeFind = () => {
-    const terminal = terminalRef.current;
-    terminal?.clearFindCache();
-    // A selected match would turn the next Ctrl+C into a copy.
-    if (find.active >= 0) terminal?.clearSelection();
-    setFind((current) => ({ ...current, open: false, query: "", matches: [], active: -1 }));
-    terminal?.focus();
-  };
   const findTotal = find.matches.length;
+  const projectRoot = worktreePath ?? cwd;
+  const closePathPicker = (refocus: boolean) => {
+    setPathPicker(null);
+    if (refocus) terminalRef.current?.focus();
+  };
+  const insertPath = async (path: string) => {
+    const terminal = terminalRef.current;
+    closePathPicker(true);
+    if (!terminal || !pathPicker) return;
+    const text = terminalPathTextWhenLocated({ root: projectRoot, path, shellCwd: pathPicker });
+    // A paste, so an editor takes the path as text and not as its own keys.
+    await terminal.pasteFromClipboard(
+      async () => (await text) ?? "",
+      () => readEnvironmentScope(environmentId, AuthTerminalOperateScope),
+    );
+  };
 
   return (
     <div
@@ -1472,6 +1517,19 @@ function TerminalSessionViewport({
           onClose={closeFind}
           // Over the drawer's split, new and close buttons, which share this corner.
           className="top-2 right-2"
+        />
+      ) : null}
+      {pathPicker ? (
+        <TerminalPathPicker
+          environmentId={environmentId}
+          root={projectRoot}
+          isToggleShortcut={(event) =>
+            isTerminalInsertPathShortcut(event, keybindings, {
+              context: { ...threadShortcutContext(threadRef), terminalFocus: true },
+            })
+          }
+          onPick={(path) => void insertPath(path)}
+          onClose={closePathPicker}
         />
       ) : null}
     </div>
@@ -1613,6 +1671,7 @@ function TerminalSplitPanes({
         return (
           <div
             key={terminalId}
+            data-active-terminal={terminalId === activeTerminalId ? "" : undefined}
             className={`min-h-0 min-w-0 ${
               splitDirection === "vertical"
                 ? "border-t first:border-t-0"
@@ -2096,11 +2155,16 @@ export default function ThreadTerminalDrawer({
     <div
       className="absolute inset-x-0 top-0 z-20 h-1.5 cursor-row-resize touch-none any-pointer-coarse:h-4"
       onPointerDown={handleResizePointerDown}
-      onPointerMove={handleResizePointerMove}
+      onPointerMove={(event) => {
+        pointEdgeGrip(event, "x");
+        handleResizePointerMove(event);
+      }}
       onPointerUp={handleResizePointerEnd}
       onPointerCancel={handleResizePointerEnd}
       onLostPointerCapture={handleResizePointerEnd}
-    />
+    >
+      <EdgeGrip along="x" />
+    </div>
   );
 
   const drawerClassName = cn(

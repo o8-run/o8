@@ -8,6 +8,7 @@ import {
   ForwardCompatibleArray,
   GuestMessageId,
   GuestShareId,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -40,6 +41,7 @@ const KNOWN_KIND_PATTERN = new RegExp(`^(?!(?:${COMPOSER_CONTEXT_KINDS.join("|")
 
 export const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200;
 export const COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS = 64_000;
+export const COMPOSER_CONTEXT_FORWARDED_TEXT_MAX_CHARS = 64_000;
 const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8_000;
 export const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
 export const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
@@ -231,8 +233,24 @@ export const ThreadContextRecord = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: ContextLabel,
+  /**
+   * One answer from that thread, forwarded by the user. It travels whole, so the receiving agent
+   * needs no access to the thread. Clients that predate it show the record as a plain thread.
+   */
+  forwarded: Schema.optional(
+    Schema.Struct({
+      messageId: MessageId,
+      itemId: TurnItemId,
+      text: BoundedString(COMPOSER_CONTEXT_FORWARDED_TEXT_MAX_CHARS),
+      /** Set when `text` is only the start of the answer. */
+      cut: Schema.optional(Schema.Boolean),
+    }),
+  ),
 });
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
+export type ForwardedAnswerRecord = ThreadContextRecord & {
+  readonly forwarded: NonNullable<ThreadContextRecord["forwarded"]>;
+};
 
 /**
  * One of the user's machines (an oper8 environment), mentioned so the agent

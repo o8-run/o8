@@ -203,9 +203,8 @@ export function Oper8ConnectUserProfilePage() {
   });
   const [deregisteringEnvironmentId, setDeregisteringEnvironmentId] =
     useState<EnvironmentId | null>(null);
-  const [confirmingEnvironmentId, setConfirmingEnvironmentId] = useState<EnvironmentId | null>(
-    null,
-  );
+  // The link the user saw. A machine linked again meanwhile closes its confirmation.
+  const [confirming, setConfirming] = useState<RelayClientEnvironmentRecord | null>(null);
   const mutationPendingRef = useRef(false);
   const [removedEnvironments, setRemovedEnvironments] = useState<{
     readonly accountId: string | null;
@@ -221,10 +220,14 @@ export function Oper8ConnectUserProfilePage() {
     const result = await deregisterEnvironment({
       accountId,
       environmentId: environment.environmentId,
+      linkedAt: environment.linkedAt,
     });
     mutationPendingRef.current = false;
     setDeregisteringEnvironmentId(null);
-    setConfirmingEnvironmentId(null);
+    setConfirming(null);
+    // Also after a failure: the relay may have removed it first, or another device did.
+    environmentsState.refresh();
+    void refreshRelayEnvironments();
 
     if (result._tag === "Success") {
       setRemovedEnvironments((current) => {
@@ -232,8 +235,6 @@ export function Oper8ConnectUserProfilePage() {
         linkedAtById.set(environment.environmentId, environment.linkedAt);
         return { accountId, linkedAtById };
       });
-      environmentsState.refresh();
-      void refreshRelayEnvironments();
       toastManager.add({
         type: "success",
         title: gt`Server deregistered`,
@@ -243,8 +244,6 @@ export function Oper8ConnectUserProfilePage() {
     }
     if (isAtomCommandInterrupted(result)) return;
 
-    // The relay may have removed it before failing.
-    environmentsState.refresh();
     const cause = squashAtomCommandFailure(result);
     const message = thrownErrorMessage(cause, m) ?? gt`Could not deregister the server.`;
     const traceId = findErrorTraceId(cause);
@@ -324,11 +323,12 @@ export function Oper8ConnectUserProfilePage() {
               <Oper8ConnectEnvironmentRow
                 key={environment.environmentId}
                 environment={environment}
-                confirmationOpen={confirmingEnvironmentId === environment.environmentId}
-                mutationPending={deregisteringEnvironmentId !== null}
-                onConfirmationChange={(open) =>
-                  setConfirmingEnvironmentId(open ? environment.environmentId : null)
+                confirmationOpen={
+                  confirming?.environmentId === environment.environmentId &&
+                  confirming.linkedAt === environment.linkedAt
                 }
+                mutationPending={deregisteringEnvironmentId !== null}
+                onConfirmationChange={(open) => setConfirming(open ? environment : null)}
                 onDeregister={(selected) => void handleDeregister(selected)}
               />
             ))}

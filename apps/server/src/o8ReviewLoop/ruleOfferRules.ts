@@ -122,8 +122,9 @@ export const parseJudgement = (
     new Set(same.map(({ number }) => number)).size < MIN_OTHER_PULL_REQUESTS ||
     rule.length < MIN_RULE_CHARS ||
     rule.length > MAX_RULE_CHARS ||
-    // The owner approves what the card shows, and a rendered file would hide this.
-    rule.includes("<!--")
+    // The owner approves what the card shows, so nothing in it may be hidden.
+    rule.includes("<!--") ||
+    /[\p{Cc}\p{Cf}\p{Co}\p{Default_Ignorable_Code_Point}]/u.test(rule)
     ? null
     : { rule, mistakes: [repeated, ...same] };
 };

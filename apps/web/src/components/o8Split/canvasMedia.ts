@@ -28,6 +28,9 @@ interface CanvasMedia extends Omit<StoredMedia, "file"> {
 /** Null once a read found nothing under the id. */
 const useMediaStore = create<Readonly<Record<string, CanvasMedia | null>>>(() => ({}));
 
+/** Draws again once a photo has been read. */
+export const useLoadedMedia = () => useMediaStore();
+
 export const newMediaPane = () => `${PREFIX}${randomUUID()}`;
 export const isMediaPane = (id: string) => id.startsWith(PREFIX);
 /** The photo or video a pane shows: its own, or the one on top of its stack. */

@@ -1,6 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ScheduledTaskId } from "@oper8/contracts/baseSchemas";
+import {
+  NodeId,
+  RuntimeRequestId,
+  ScheduledTaskId,
+  type ThreadId,
+  TurnItemId,
+} from "@oper8/contracts/baseSchemas";
 import { ProviderInstanceId } from "@oper8/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
@@ -8,7 +16,172 @@ const codexModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5
 const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt-5.5" };
 const claudeModel = { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet-4-6" };
 
+/** A card a turn waits on: a question, or a permission. */
+const asks = (threadId: ThreadId, id: string, card: "question" | "permission" = "question") => {
+  const request =
+    card === "question"
+      ? Provider.userInputRequest(threadId, { id })
+      : Provider.approvalRequest(threadId, { id, supportsFeedback: true });
+  return Story.emit({
+    ...request,
+    build: Effect.fn("asks")(function* (turn, ctx) {
+      const built = yield* request.build(turn, ctx);
+      const now = yield* DateTime.now;
+      const nodeId = NodeId.make(`node:${id}`);
+      const requestId = RuntimeRequestId.make(id);
+      const shared = {
+        threadId: turn.threadId,
+        runId: turn.runId,
+        providerThreadId: turn.providerThreadId,
+        providerTurnId: turn.providerTurnId,
+        nativeItemRef: null,
+        status: "waiting" as const,
+        startedAt: now,
+        completedAt: null,
+      };
+      const item = {
+        ...shared,
+        id: TurnItemId.make(`item:${id}`),
+        nodeId,
+        parentItemId: null,
+        ordinal: turn.runOrdinal * 100 + 50,
+        title: null,
+        updatedAt: now,
+        requestId,
+      };
+      const kind = card === "question" ? "user_input_request" : "approval_request";
+      return {
+        ...built,
+        events: [
+          {
+            type: "node.updated",
+            driver: turn.driver,
+            node: {
+              ...shared,
+              id: nodeId,
+              parentNodeId: turn.rootNodeId,
+              rootNodeId: turn.rootNodeId,
+              kind,
+              countsForRun: false,
+              runtimeRequestId: requestId,
+              checkpointScopeId: null,
+            },
+          },
+          {
+            type: "turn_item.updated",
+            driver: turn.driver,
+            turnItem:
+              kind === "user_input_request"
+                ? {
+                    ...item,
+                    type: kind,
+                    questions: [{ id, header: id, question: `Which ${id}?`, options: [] }],
+                  }
+                : { ...item, type: kind, requestKind: "command", prompt: "rm -rf build" },
+          },
+          ...built.events.map((event) =>
+            event.type === "runtime_request.updated"
+              ? { ...event, runtimeRequest: { ...event.runtimeRequest, nodeId } }
+              : event,
+          ),
+        ],
+      };
+    }),
+  });
+};
+
 describe("Spec: Queue and Holds", () => {
+  const asksStory = Story.make({
+    name: "set-aside",
+    providers: { claude: { capabilities: { turns: { supportsRequestSetAside: true } } } },
+  });
+
+  it.effect("goes on past a question nobody answers, and answers it later", () => {
+    const t = Thread.ref("set-aside-question");
+    return asksStory(
+      Story.runningTurn(t, "build the form"),
+      asks(t, "color"),
+      // Nothing waits behind it, so it stays a question the turn waits for.
+      Story.when(Thread.setAside(t, "color")),
+      Story.rejected("OrchestratorDispatchError", /No message waits/),
+
+      Story.when(Thread.queue(t, "write the docs"), Thread.queue(t, "fix the test")),
+      Story.when(Thread.setAside(t, "color")),
+      Story.call(Provider.respondToRuntimeRequest, { threadId: t, setAside: /set aside/ }),
+      Story.succeed(Provider.respondToRuntimeRequest),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "write the docs"),
+      Story.projection(t, (p) => {
+        assert.equal(p.runtimeRequests.find(({ id }) => id === "color")?.status, "pending");
+      }),
+
+      Story.when(Thread.respond(t, "color", { answers: { color: "Teal" } })),
+      Story.runs(t, ["completed", "running", "queued", "queued"]),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "fix the test"),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, /Which color\?\nTeal[\s\S]*during: “build the form”/),
+    );
+  });
+
+  it.effect("sets a permission aside without ever granting it", () => {
+    const t = Thread.ref("set-aside-permission");
+    return asksStory(
+      Story.runningTurn(t, "clean up"),
+      asks(t, "remove", "permission"),
+      Story.when(Thread.queue(t, "write the docs")),
+      Story.when(Thread.setAside(t, "remove")),
+      Story.call(Provider.respondToRuntimeRequest, {
+        threadId: t,
+        decision: "decline",
+        setAside: /did not run/,
+      }),
+      Story.succeed(Provider.respondToRuntimeRequest),
+      // The agent asks for the same thing again: it hears the same, and one card is enough.
+      asks(t, "remove-again", "permission"),
+      Story.when(Thread.setAside(t, "remove-again")),
+      Story.call(Provider.respondToRuntimeRequest, { threadId: t, decision: "decline" }),
+      Story.succeed(Provider.respondToRuntimeRequest),
+      Story.projection(t, (p) => {
+        assert.deepEqual(
+          p.runtimeRequests.filter(({ status }) => status === "pending").map(({ kind }) => kind),
+          ["user_input"],
+        );
+      }),
+      // Stop ends the turn, not what the owner still has to decide.
+      Story.when(Thread.stop(t)),
+      Story.call(Provider.interruptTurn, { threadId: t }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(t)),
+      Story.when(
+        Thread.respond(t, "runtime-request:set-aside:remove", {
+          answers: { "set-aside-permission": "Try again" },
+        }),
+      ),
+      Story.turnStarts(t, /Try again[\s\S]*not the permission itself/),
+    );
+  });
+
+  it.effect("skips a message its owner paused, until they resume it", () => {
+    const t = Thread.ref("paused-message");
+    return Story.make({ name: "paused-message" })(
+      Story.runningTurn(t, "active"),
+      Story.when(Thread.queue(t, "first"), Thread.queue(t, "second"), Thread.queue(t, "third")),
+      Story.when(Thread.pauseQueued(t, true, 0)),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "second"),
+      Story.emit(Provider.turnFailed(t, { message: "transient 502" })),
+      Story.runs(t, ["completed", "queued:held", "failed", "queued:held"]),
+      // Resuming the line is not resuming the message somebody paused.
+      Story.when(Thread.resumeQueue(t)),
+      Story.turnStarts(t, "third"),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.runs(t, ["completed", "queued:held", "failed", "completed"]),
+      Story.when(Thread.pauseQueued(t, false, 0)),
+      Story.turnStarts(t, "first"),
+    );
+  });
+
   it.effect.each(["provider_error", "usage_limit"] as const)(
     "holds a queued message after a %s failure until resumed or reset passes",
     (failureClass) => {
@@ -549,4 +722,47 @@ describe("Spec: Queue and Holds", () => {
       Story.runs(t1, ["failed", "queued:held", "completed", "completed"]),
     );
   });
+
+  it.effect.each(["misses the turn", "is declined", "waits on an ended turn"] as const)(
+    "Send now still runs a held message next when its steer %s",
+    (outcome) => {
+      const story = Story.make({ name: "send-now-held-steer" });
+      const t1 = Thread.ref("held-steer");
+      return story(
+        Story.runningTurn(t1, "active"),
+        Story.when(Thread.queue(t1, "follow-up"), Thread.queue(t1, "still held")),
+        Story.emit(Provider.turnFailed(t1, { message: "HTTP 502" })),
+        Story.runs(t1, ["failed", "queued:held", "queued:held"]),
+        Story.when(Thread.send(t1, "agent work", { createdBy: "agent", creationSource: "mcp" })),
+        Story.turnStarts(t1, /agent work/),
+        ...(outcome === "waits on an ended turn"
+          ? [
+              Story.emit(Provider.turnCompletedSnapshot(t1)),
+              Story.when(Thread.promoteQueued(t1, 0)),
+              Story.emit(Provider.turnCompleted(t1)),
+            ]
+          : [
+              Story.when(Thread.promoteQueued(t1, 0)),
+              Story.call(Provider.steerTurn, { threadId: t1, text: /follow-up/ }),
+              ...(outcome === "is declined"
+                ? [
+                    Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+                    Story.emit(Provider.turnCompleted(t1)),
+                  ]
+                : [
+                    Story.emit(Provider.turnCompleted(t1)),
+                    Story.fail(Provider.steerTurn, Provider.steerError("turn already completed")),
+                  ]),
+            ]),
+        Story.turnStarts(t1, /follow-up/),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.projection(t1, (p) =>
+          assert.deepEqual(
+            p.runs.flatMap((run) => (run.status === "queued" ? [run.queueHeld] : [])),
+            [true],
+          ),
+        ),
+      );
+    },
+  );
 });

@@ -1,9 +1,11 @@
 // oxlint-disable effecttsgo/global-json-in-effect -- The answer is a plain object of strings.
-import { CommandId, MessageId, ProjectId, ThreadId } from "@oper8/contracts/baseSchemas";
+import { CommandId, MessageId, ProjectId, RunId, ThreadId } from "@oper8/contracts/baseSchemas";
 import { randomUuidV4 } from "@oper8/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -15,6 +17,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { forkParked } from "../serverActivation.ts";
 import { brain } from "./symonBrain.ts";
 import { setUpCanvas } from "./symonCanvas.ts";
+import * as SymonConversation from "./symonConversation.ts";
 import { callSymonMcp, describeSymonMcp, readSymonMcpServers } from "./symonMcp.ts";
 
 /** One thing Symon asked this app to do with its threads. The brain holds it until answered. */
@@ -50,6 +53,12 @@ const READ_DEFAULT = 6;
 const READ_MOST = 20;
 const MESSAGE_CHARS = 1500;
 const RETRY_AFTER = Duration.seconds(60);
+/** What came back is read on his page, so it says how it ended; the chat has the rest. */
+const CAME_BACK_CHARS = 700;
+/** One wait; a chat still at work after it is waited on again. */
+const ERRAND_WAIT_MS = 6 * 60 * 60 * 1000;
+const FOLLOWS =
+  "It shows as out on your page here, and its result lands there by itself when it ends. Say only where it went.";
 
 const clip = (text: string, most: number) => {
   const flat = text.trim();
@@ -62,11 +71,78 @@ export class JobRefused extends Schema.TaggedError<JobRefused>()("JobRefused", {
 }) {}
 const refuse = (message: string) => Effect.fail(new JobRefused({ message }));
 
-const makeRun = Effect.gen(function* () {
+/** Follows the chats Symon sent work to, and puts what comes back in his conversation. */
+const makeErrands = Effect.gen(function* () {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const conversation = yield* SymonConversation.SymonConversation;
+  const waits = yield* FiberMap.make<string>();
+
+  const follow = Effect.fnUntraced(function* (errand: SymonConversation.Errand) {
+    const threadId = ThreadId.make(errand.threadId);
+    const shell = yield* threads.getThreadShell(threadId);
+    if (shell === null) return yield* conversation.cameBack(errand, null);
+    const waited = yield* threads
+      .waitForThread({
+        projectId: shell.projectId,
+        threadId,
+        runId: RunId.make(errand.runId),
+        timeoutMs: ERRAND_WAIT_MS,
+        untilDelegatedWorkSettled: true,
+      })
+      .pipe(Effect.repeat({ while: ({ timedOut }) => timedOut }));
+    const run = waited.resultRun ?? waited.run;
+    if (run === null || run.status === "interrupted" || run.status === "cancelled")
+      return yield* conversation.cameBack(errand, null);
+    if (run.status !== "completed") {
+      const after = yield* threads.getThreadShell(threadId);
+      return yield* conversation.cameBack(
+        errand,
+        `It stopped with an error. ${after?.lastError ?? ""}`.trim(),
+      );
+    }
+    const { messages } = yield* threads.getProjectThreadRecords(
+      { projectId: shell.projectId, threadId },
+      ["messages"],
+      { messageRunIds: [run.id], messageRoles: ["assistant"] },
+    );
+    const last = messages.findLast((message) => message.text.trim().length > 0);
+    yield* conversation.cameBack(errand, clip(last?.text ?? "Done.", CAME_BACK_CHARS));
+  });
+
+  const start = (errand: SymonConversation.Errand) =>
+    FiberMap.run(
+      waits,
+      errand.runId,
+      follow(errand).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("an errand of Symon's could not be followed", { cause }).pipe(
+            Effect.andThen(conversation.cameBack(errand, null)),
+          ),
+        ),
+      ),
+    ).pipe(Effect.asVoid);
+
+  return {
+    sent: Effect.fn("symonJobs.sentErrand")(function* (
+      input: Omit<SymonConversation.Errand, "at">,
+    ) {
+      const errand = { ...input, at: DateTime.formatIso(yield* DateTime.now) };
+      yield* conversation.sentOut(errand);
+      yield* start(errand);
+    }),
+    /** Picks up what was out when this server last closed. */
+    resume: Effect.flatMap(conversation.stillOut, (errands) =>
+      Effect.forEach(errands, start, { discard: true }),
+    ),
+  };
+});
+
+const makeRun = Effect.fnUntraced(function* (errands: Effect.Success<typeof makeErrands>) {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const launcher = yield* ThreadLaunch.ThreadLaunchService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const canvas = yield* CanvasService.CanvasService;
+  const conversation = yield* SymonConversation.SymonConversation;
 
   const active = Effect.gen(function* () {
     const snapshot = yield* threads.getShellSnapshot({ location: "active" });
@@ -121,23 +197,54 @@ const makeRun = Effect.gen(function* () {
     return [projection.thread.title, ...shown].join("\n\n");
   });
 
-  const send = Effect.fn("symonJobs.send")(function* (job: Job) {
-    if (!job.threadId || !job.text?.trim()) return yield* refuse("send needs threadId and text.");
-    const threadId = ThreadId.make(job.threadId);
+  /** The chat as his page names it. */
+  const chat = Effect.fnUntraced(function* (id: string) {
+    const threadId = ThreadId.make(id);
     const shell = yield* threads.getThreadShell(threadId);
     if (shell === null) return yield* refuse("No thread has that id.");
-    const sent = yield* threads.sendToThread({
+    const project = (yield* projects.listShells()).find(({ id }) => id === shell.projectId);
+    return {
       projectId: shell.projectId,
-      commandId: CommandId.make(`symon-job:${job.id}`),
-      threadId,
-      messageId: MessageId.make(`symon-job-message:${job.id}`),
-      text: job.text,
+      errand: { threadId, title: oneLine(shell.title, 80), project: project?.title ?? "" },
+    };
+  });
+
+  const deliver = Effect.fnUntraced(function* (
+    { projectId, errand }: Effect.Success<ReturnType<typeof chat>>,
+    key: string,
+    text: string,
+    createdBy: "agent" | "user",
+  ) {
+    const sent = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make(`symon-job:${key}`),
+      threadId: errand.threadId,
+      messageId: MessageId.make(`symon-job-message:${key}`),
+      text,
       attachments: [],
       mode: "auto",
-      createdBy: "agent",
+      createdBy,
       creationSource: "server",
     });
-    return `Message ${sent.delivery} in "${oneLine(shell.title, 80)}".`;
+    yield* errands.sent({ ...errand, runId: sent.run.id });
+    return sent.delivery;
+  });
+
+  const send = Effect.fn("symonJobs.send")(function* (job: Job) {
+    if (!job.threadId || !job.text?.trim()) return yield* refuse("send needs threadId and text.");
+    const to = yield* chat(job.threadId);
+    const delivery = yield* deliver(to, job.id, job.text, "agent");
+    return `Message ${delivery} in "${to.errand.title}". ${FOLLOWS}`;
+  });
+
+  const answer = Effect.fn("symonJobs.answer")(function* (reply: Reply) {
+    const to = yield* chat(reply.threadId);
+    yield* conversation.askChat(
+      reply.requestId,
+      reply.text,
+      to.errand,
+      deliver(to, reply.requestId, reply.text, "user"),
+    );
   });
 
   const start = Effect.fn("symonJobs.start")(function* (job: Job) {
@@ -157,24 +264,30 @@ const makeRun = Effect.gen(function* () {
     const modelSelection = last?.modelSelection ?? project.defaultModelSelection;
     if (modelSelection === null)
       return yield* refuse("That project has no thread yet to copy the model from.");
+    const title = oneLine(job.title?.trim() || job.text, 80);
+    const messageId = MessageId.make(`symon-job-message:${job.id}`);
     const launched = yield* launcher.launch({
       commandId: CommandId.make(`symon-job:${job.id}`),
       projectId: ProjectId.make(project.id),
-      title: oneLine(job.title?.trim() || job.text, 80),
+      title,
       titleRenamed: Boolean(job.title?.trim()),
       modelSelection,
       runtimeMode: last?.runtimeMode ?? "approval-required",
       interactionMode: last?.interactionMode ?? "default",
       workspaceStrategy: { type: "root" },
       initialMessage: {
-        messageId: MessageId.make(`symon-job-message:${job.id}`),
+        messageId,
         text: job.text,
         attachments: [],
       },
       createdBy: "agent",
       creationSource: "server",
     });
-    return `Started thread ${launched.threadId} in ${project.title}.`;
+    const { threadId } = launched;
+    const run = launched.projection.runs.find((candidate) => candidate.userMessageId === messageId);
+    if (run !== undefined)
+      yield* errands.sent({ threadId, runId: run.id, title, project: project.title });
+    return `Started thread ${threadId} in ${project.title}. ${FOLLOWS}`;
   });
 
   const arrange = Effect.fn("symonJobs.arrange")(function* (job: Job) {
@@ -192,7 +305,7 @@ const makeRun = Effect.gen(function* () {
     return JSON.stringify(shown);
   });
 
-  return Effect.fn("symonJobs.run")(function* (job: Job) {
+  const run = Effect.fn("symonJobs.run")(function* (job: Job) {
     switch (job.action) {
       case "threads":
         return yield* list;
@@ -224,17 +337,29 @@ const makeRun = Effect.gen(function* () {
       }
     }
   });
+  return { run, answer };
 });
+
+/** The person's own words for a chat Symon sent work to. */
+interface Reply {
+  readonly requestId: string;
+  readonly threadId: string;
+  readonly text: string;
+}
 
 /** What a voice call may do here without the brain: never the MCP actions, which the brain gates. */
 export type QuickJob = Omit<Job, "id" | "action" | "server" | "tool" | "arguments"> & {
   readonly action: "threads" | "read" | "send" | "start" | "canvas";
 };
 
-/** The same thread work, answered at once for a voice call. */
+/** The same thread work, answered at once for a voice call, and what is answered on his page. */
 export class SymonThreads extends Context.Service<
   SymonThreads,
-  { readonly run: (job: QuickJob) => Effect.Effect<string, JobRefused> }
+  {
+    readonly run: (job: QuickJob) => Effect.Effect<string, JobRefused>;
+    /** Goes straight to the chat, as the person's message; his page shows it and what comes back. */
+    readonly answer: (reply: Reply) => Effect.Effect<void, JobRefused>;
+  }
 >()("oper8/speech/symonJobs/SymonThreads") {}
 
 /**
@@ -244,7 +369,9 @@ export class SymonThreads extends Context.Service<
 export const layer = Layer.effect(
   SymonThreads,
   Effect.gen(function* () {
-    const runJob = yield* makeRun;
+    const errands = yield* makeErrands;
+    yield* forkParked(errands.resume);
+    const { run: runJob, answer } = yield* makeRun(errands);
     const once = Effect.gen(function* () {
       const jobs = yield* brain("oper8-jobs", []).pipe(Effect.flatMap(decodeJobs));
       for (const job of jobs) {
@@ -263,15 +390,16 @@ export const layer = Layer.effect(
       Effect.forever(once.pipe(Effect.catchCause(() => Effect.sleep(RETRY_AFTER)))),
     );
     const isRefused = Schema.is(JobRefused);
+    const refused = (error: unknown) =>
+      isRefused(error) ? error : new JobRefused({ message: "oper8 could not do that." });
     return SymonThreads.of({
       run: Effect.fn("SymonThreads.run")(function* (job: QuickJob) {
         const id = yield* randomUuidV4;
-        return yield* runJob({ ...job, id }).pipe(
-          Effect.mapError((error) =>
-            isRefused(error) ? error : new JobRefused({ message: "oper8 could not do that." }),
-          ),
-        );
+        return yield* runJob({ ...job, id }).pipe(Effect.mapError(refused));
       }),
+      answer: Effect.fn("SymonThreads.answer")((reply) =>
+        answer(reply).pipe(Effect.mapError(refused)),
+      ),
     });
   }),
 );

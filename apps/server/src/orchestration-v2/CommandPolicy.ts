@@ -2,6 +2,7 @@ import { CommandId, ThreadId, type RunId } from "@oper8/contracts/baseSchemas";
 import type { ChatAttachment } from "@oper8/contracts/chatAttachment";
 import type { ModelSelection } from "@oper8/contracts/modelSelection";
 import {
+  holdsQueue,
   type OrchestrationV2Command,
   type OrchestrationV2GoalCommand,
   type OrchestrationV2ProviderGoalStatus,
@@ -242,7 +243,7 @@ export function unattendedSteerAllowed(
       (turn) => turn.runAttemptId === target.activeAttemptId && turn.status === "running",
     ) &&
     !projection.runtimeRequests.some((request) => request.status === "pending") &&
-    !projection.runs.some((run) => run.status === "queued" && run.queueHeld === true) &&
+    !projection.runs.some(holdsQueue) &&
     turns?.supportsActiveSteering === true &&
     turns.activeSteeringInterruptsTools !== true &&
     !(hasAttachments && turns.activeSteeringAcceptsAttachments === false) &&

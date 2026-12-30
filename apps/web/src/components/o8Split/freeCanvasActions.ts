@@ -4,14 +4,16 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { addLabel, labelBox, labelsOf, labelsWith, packWithLabels } from "./canvasLabels";
 import { REVIEWS_PANE, cardOf, isCardPane } from "./canvasCards";
 import { isMediaPane, mediaAspect } from "./canvasMedia";
+import { NEAR } from "./cardSteps";
 import {
+  panView,
   type Point,
   type Size,
   type View,
   boundsOf,
   fitView,
   freePlace,
-  placeBeside,
+  placeNear,
   overlapOf,
   revealBox,
   toCanvas,
@@ -19,7 +21,14 @@ import {
   zoomTo,
 } from "./freeCanvas";
 import { rememberTidy, takeTidy } from "./closedPanes";
-import { type StoredCanvas, glideTo, raise, setFreeCanvas, useFreeCanvas } from "./freeCanvasStore";
+import {
+  moveView,
+  type StoredCanvas,
+  glideTo,
+  raise,
+  setFreeCanvas,
+  useFreeCanvas,
+} from "./freeCanvasStore";
 import { canvasSize } from "./mediaPlacement";
 import {
   type LayoutNode,
@@ -49,8 +58,6 @@ const SIZES: Readonly<Record<string, Size>> = {
 };
 const REVIEWS: Size = { width: 520, height: 600 };
 const MEDIA_SIDE = 460;
-/** The zoom at which a chat can still be read. */
-const READABLE = 0.6;
 /** A new card makes the others no smaller than this, and the view slides over instead. */
 const STEP_BACK = 0.8;
 /** What the bar takes on the left, which new cards leave clear. */
@@ -136,7 +143,7 @@ function placeCard(id: string, spot: CardSpot = {}): void {
     (spot.at
       ? { x: spot.at.x - size.width / 2, y: spot.at.y - 20, w: size.width, h: size.height }
       : spot.beside && beside
-        ? placeBeside(size, beside, spot.beside.side, taken)
+        ? placeNear(size, beside, spot.beside.side, taken)
         : freePlace(size, taken, clearArea(view)));
   setFreeCanvas({
     boxes: { ...boxes, [id]: box },
@@ -175,7 +182,7 @@ export function goToCard(id: string): void {
     const box = boxes[id];
     if (box && id !== cornered)
       glideTo({
-        view: view.zoom < READABLE ? viewOf([box]) : revealBox(view, box, canvasSize(), DOCK),
+        view: view.zoom < NEAR ? viewOf([box]) : revealBox(view, box, canvasSize(), DOCK),
       });
   }
   requestAnimationFrame(() => markCard(id));
@@ -249,6 +256,7 @@ export function openFreeCanvas(): void {
           boxes: freeBoxes(),
           order: [...panes.filter((id) => !order.includes(id)), ...order],
           away: false,
+          arranged: null,
         },
   );
 }
@@ -356,21 +364,26 @@ export const showCards = (ids: ReadonlyArray<string>) =>
   glideTo({ view: viewOf(shownBoxes().flatMap(([id, box]) => (ids.includes(id) ? [box] : []))) });
 export const showEverything = () => glideTo({ view: viewOf(shownRects()) });
 
-const middle = (): Point => {
+export const middle = (): Point => {
   const { width, height } = canvasSize();
   return { x: width / 2, y: height / 2 };
 };
 export const resetZoom = () => glideTo({ view: zoomTo(state().view, 1, middle()) });
+export const zoomBy = (by: number) => {
+  const { view } = state();
+  glideTo({ view: zoomTo(view, view.zoom * by, middle()) });
+};
 
-/** Puts the middle of the screen over a point of the canvas. */
-export function centerOn(point: Point): void {
+export function panBy(x: number, y: number): void {
+  moveView(panView(state().view, { x, y }, shownRects(), canvasSize()));
+}
+
+/** Puts the middle of the screen over a point of the canvas, short of losing every card. */
+export function slideTo(point: Point): void {
   const { view } = state();
   const at = middle();
-  const bounds = boundsOf(shownRects());
-  if (!bounds) return;
-  useFreeCanvas.setState({
-    view: { ...view, x: at.x - point.x * view.zoom, y: at.y - point.y * view.zoom },
-  });
+  const by = { x: at.x - point.x * view.zoom - view.x, y: at.y - point.y * view.zoom - view.y };
+  glideTo({ view: panView(view, by, shownRects(), canvasSize()) });
 }
 
 export const pointOnCanvas = (point: Point): Point => toCanvas(state().view, point);

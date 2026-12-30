@@ -1,6 +1,7 @@
 import type { ThreadId } from "@oper8/contracts/baseSchemas";
 import type { ChatAttachment } from "@oper8/contracts/chatAttachment";
 import {
+  holdsQueue,
   isCompactionCommandMessage,
   type OrchestrationV2ProviderCapabilities,
 } from "@oper8/contracts/orchestrationV2";
@@ -281,7 +282,8 @@ export function deriveThreadQueueWorkflowState(
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
       stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),
-      startsOwnTurn: run.freshContext === true || run.outputSchema !== undefined,
+      startsOwnTurn:
+        run.freshContext === true || run.outputSchema !== undefined || run.modelOnce === true,
       ...(message?.context ? { context: message.context } : {}),
       ...(message ? { message } : {}),
     };
@@ -290,7 +292,7 @@ export function deriveThreadQueueWorkflowState(
   return {
     activeRun,
     queuedRuns,
-    isHeld: projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
+    isHeld: projection.runs.some(holdsQueue),
     canSendNow:
       activeRun === null &&
       projection.thread.archivedAt == null &&

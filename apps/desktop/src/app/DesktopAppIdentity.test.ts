@@ -157,28 +157,22 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect.each([{ environment: {} }])(
-    "uses a valid native User-Agent product name",
-    ({ environment }) => {
-      const calls: ElectronAppCalls = {
-        setAboutPanelOptions: [],
-        setDockIcon: [],
-        setName: [],
-      };
+  it.effect("uses its own runtime name and About panel title", () => {
+    const calls: ElectronAppCalls = {
+      setAboutPanelOptions: [],
+      setDockIcon: [],
+      setName: [],
+    };
 
-      return withIdentity(
-        Effect.gen(function* () {
-          const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
-          yield* identity.configure;
+    return withIdentity(
+      Effect.gen(function* () {
+        const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
+        yield* identity.configure;
 
-          const runtimeName = calls.setName[0];
-          assert.isDefined(runtimeName);
-          assert.equal(runtimeName, "oper8");
-          assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, "oper8");
-        }),
-        { calls, environment },
-      );
-    },
-  );
+        assert.strictEqual(calls.setName[0], "oper8");
+        assert.strictEqual(calls.setAboutPanelOptions[0]?.applicationName, "oper8");
+      }),
+      { calls },
+    );
+  });
 });

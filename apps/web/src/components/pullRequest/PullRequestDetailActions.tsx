@@ -25,6 +25,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { HoldButton } from "../ui/hold-button";
 import {
   Menu,
   MenuItem,
@@ -358,52 +359,24 @@ export function PullRequestPrimaryAction({
         <SharedTooltipTrigger
           render={
             <span className="inline-flex shrink-0">
-              <Button
+              <HoldButton
+                key={pullRequestKey}
                 size="xs"
-                variant="default"
+                label={pendingAction === "merge" ? gt`Merging...` : selectedMergeMethodLabel}
+                question={`${selectedMergeMethodLabel}?\n${gt`It goes in right away.`}`}
                 disabled={actionPending}
-                aria-disabled={mergeBlockedReason !== null || undefined}
-                aria-description={mergeBlockedReason ?? undefined}
-                {...(mergeBlockedReason === null
-                  ? inlineConfirm.props("merge", () => void perform("merge", selectedMergeMethod))
-                  : {})}
-                aria-label={
-                  pendingAction === "merge"
-                    ? gt`Merging...`
-                    : inlineConfirm.isArmed("merge")
-                      ? gt`Confirm merge?`
-                      : selectedMergeMethodLabel
-                }
-              >
-                {inlineConfirm.isArmed("merge") ? (
-                  <CheckIcon aria-hidden className="size-3.5" />
-                ) : (
-                  <PullRequestGlyph.merged aria-hidden className="size-3.5" />
-                )}
-                <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
-                  <span className="grid">
-                    <span aria-hidden className="invisible col-start-1 row-start-1">
-                      {selectedMergeMethodLabel}
-                    </span>
-                    <span className="col-start-1 row-start-1">
-                      {pendingAction === "merge"
-                        ? gt`Merging...`
-                        : inlineConfirm.isArmed("merge")
-                          ? gt`Confirm merge?`
-                          : selectedMergeMethodLabel}
-                    </span>
-                  </span>
-                </AnimatedWidth>
-              </Button>
+                blockedBy={mergeBlockedReason}
+                icon={<PullRequestGlyph.merged aria-hidden className="size-3.5" />}
+                wordsClassName="@max-[30rem]/pr-header:hidden"
+                onHeld={() => void perform("merge", selectedMergeMethod)}
+              />
             </span>
           }
           label={
             mergeBlockedReason ??
             (pendingAction === "merge"
               ? gt`Merging...`
-              : inlineConfirm.isArmed("merge")
-                ? gt`Confirm merge?`
-                : selectedMergeMethodLabel)
+              : gt`Press and hold to merge: ${{ method: selectedMergeMethodLabel }}`)
           }
         />
       ) : (primaryAction === "merged" || primaryAction === "closed") &&

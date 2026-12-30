@@ -110,6 +110,20 @@ export const O8ReviewAsked = Schema.Struct({
 });
 export type O8ReviewAsked = typeof O8ReviewAsked.Type;
 
+/**
+ * One small mistake the reviewer would like to see the tests catch: `find` stands once in `file`,
+ * and becomes `replace`. After Robert C. Martin's mutants
+ * (https://x.com/unclebobmartin/status/2134736942554329455); no code was taken from him.
+ */
+export const O8ReviewBreak = Schema.Struct({
+  /** What then goes wrong, for someone who doesn't read code. */
+  what: TrimmedNonEmptyString,
+  file: TrimmedNonEmptyString,
+  find: Schema.String,
+  replace: Schema.String,
+});
+export type O8ReviewBreak = typeof O8ReviewBreak.Type;
+
 export const O8ReviewRound = Schema.Struct({
   round: PositiveInt,
   reviewedSha: TrimmedNonEmptyString,
@@ -118,6 +132,8 @@ export const O8ReviewRound = Schema.Struct({
   /** Absent when the reviewer had no request to compare with, or an older one wrote the round. */
   asked: Schema.optional(O8ReviewAsked),
   findings: Schema.Array(O8ReviewFinding),
+  /** Absent when the reviewer was not asked for any. */
+  breaks: Schema.optional(Schema.Array(O8ReviewBreak)),
   fixes: Schema.Array(O8ReviewFix),
   /** What the owner said when sending the pull request back after this round. */
   sendBackNote: Schema.optional(Schema.String),
@@ -180,6 +196,16 @@ export const O8ReviewTest = Schema.Struct({
   ),
   /** The end of what it printed, or why it could not run; absent when it passed. */
   output: Schema.optional(Schema.String),
+  /** What the same command said once the change was broken on purpose, one break at a time. */
+  breaks: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        what: TrimmedNonEmptyString,
+        /** Null when the break could not be made or its run did not finish. */
+        noticed: Schema.NullOr(Schema.Boolean),
+      }),
+    ),
+  ),
 });
 export type O8ReviewTest = typeof O8ReviewTest.Type;
 
@@ -265,6 +291,8 @@ export const O8ReviewLoop = Schema.Struct({
   mergedSha: Schema.NullOr(TrimmedNonEmptyString),
   /** The loop merges this one without the owner, or on a merged loop, did. */
   mergesItself: Schema.optional(Schema.Boolean),
+  /** While "merging": the host has the merge and does it once its queue or its checks let it. */
+  waitsForHost: Schema.optional(Schema.Boolean),
   /** The owner put this stopped review away. Starting it again brings it back. */
   putAway: Schema.optional(Schema.Boolean),
   /** Since when it is the owner's move, or the loop's. `updatedAt` moves with every small step. */
@@ -315,6 +343,8 @@ export const O8ReviewProjectSettings = Schema.Struct({
   heldPaths: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /** Pictures of what a passed change makes look different. On unless the owner turned it off. */
   pictures: Schema.optional(Schema.Boolean),
+  /** Breaking a passed change on purpose, to see its tests notice. On unless turned off. */
+  breaks: Schema.optional(Schema.Boolean),
   /** Agents neither merge nor push to the main branch themselves: the loop or the owner does. */
   mergeLock: Schema.optional(Schema.Boolean),
 });
@@ -377,6 +407,7 @@ export const O8ReviewLoopSetProjectInput = Schema.Struct({
     ),
   ),
   pictures: Schema.optional(Schema.Boolean),
+  breaks: Schema.optional(Schema.Boolean),
   mergeLock: Schema.optional(Schema.Boolean),
 });
 export type O8ReviewLoopSetProjectInput = typeof O8ReviewLoopSetProjectInput.Type;

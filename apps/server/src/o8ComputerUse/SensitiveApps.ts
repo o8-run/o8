@@ -14,7 +14,7 @@ export function evaluateComputerUseGuard(input: {
   readonly elementIndex?: number;
 }): string | null {
   if (!input.enabled) {
-    return "Desktop computer use is turned off. Enable it in Settings → oper8.";
+    return "Desktop computer use is turned off. Enable it in Settings → Tools.";
   }
   if (input.app !== undefined) {
     const blocked = matchSensitiveApp(input.app);
@@ -25,7 +25,7 @@ export function evaluateComputerUseGuard(input: {
   }
   const usesCoordinates = input.x !== undefined || input.y !== undefined;
   if (usesCoordinates && !input.allowCoordinateFallback) {
-    return "Coordinate clicking is disabled. Pass elementIndex from o8_computer_get_app_state or enable coordinate fallback in Settings → oper8.";
+    return "Coordinate clicking is disabled. Pass elementIndex from o8_computer_get_app_state or enable coordinate fallback in Settings → Tools.";
   }
   return null;
 }

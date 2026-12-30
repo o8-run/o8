@@ -7,6 +7,7 @@ import {
   type AttachmentAddition,
   beginAttachmentAddition,
   endAttachmentAddition,
+  isSameAttachmentFile,
 } from "@oper8/client-runtime/state/attachments";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -68,6 +69,7 @@ import { randomUUID } from "~/lib/utils";
 import { readPreparedConnection } from "~/state/session";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import {
+  isForwardedAnswer,
   replaceComposerContextReferences,
   toKindScopedComposerContextId,
 } from "@oper8/shared/composerContextReferences";
@@ -197,16 +199,6 @@ export function useComposerContextImport(input: {
         !composerFileNeedsReattach(file) &&
         composerFileDedupKey(file) === composerFileDedupKey(attachment),
     ) ?? [];
-  // Name, type and size can match an edited copy; only these prove it is the pasted file.
-  const isSameFile = (
-    held: ComposerFileAttachment,
-    file: File | undefined,
-    attachmentId: string,
-    sourceEnvironmentId: EnvironmentId,
-  ) =>
-    (file !== undefined && held.file === file) ||
-    (held.uploadedAttachmentId === attachmentId &&
-      held.uploadEnvironmentId === sourceEnvironmentId);
   const runAttachmentImport = async (
     record: Extract<ComposerContextRecord, { kind: "image" | "file" }>,
     localId: string,
@@ -294,9 +286,14 @@ export function useComposerContextImport(input: {
         (image) => composerImageDedupKey(image) === composerImageDedupKey(stagedImage),
       );
     }
+    const pastedFile = {
+      file,
+      uploadedAttachmentId: record.attachmentId,
+      uploadEnvironmentId: sourceEnvironmentId,
+    };
     let compared = false;
     for (const candidate of candidates) {
-      if (isSameFile(candidate, file, record.attachmentId, sourceEnvironmentId)) {
+      if (isSameAttachmentFile(candidate, pastedFile)) {
         held = candidate;
         break;
       }
@@ -517,6 +514,7 @@ export function useComposerContextImport(input: {
           // The agent reads threads on its own server and the machines it links to; a pasted
           // thread from any other machine is dropped.
           if (
+            !isForwardedAnswer(record) &&
             record.environmentId !== environmentId &&
             !linkedEnvironments.has(record.environmentId)
           )
@@ -525,7 +523,9 @@ export function useComposerContextImport(input: {
           const threads = getComposerDraft(threadDraftTarget)?.threadContexts ?? [];
           const attached = threads.find(
             (thread) =>
-              thread.environmentId === record.environmentId && thread.threadId === record.threadId,
+              thread.forwarded?.itemId === record.forwarded?.itemId &&
+              thread.environmentId === record.environmentId &&
+              thread.threadId === record.threadId,
           );
           const imported =
             attached ??
@@ -578,7 +578,13 @@ export function useComposerContextImport(input: {
                   copied
                     ? { name: record.name, mimeType: copied.type, sizeBytes: copied.size }
                     : record,
-                ).find((file) => isSameFile(file, copied, record.attachmentId, sourceEnvironmentId))
+                ).find((file) =>
+                  isSameAttachmentFile(file, {
+                    file: copied,
+                    uploadedAttachmentId: record.attachmentId,
+                    uploadEnvironmentId: sourceEnvironmentId,
+                  }),
+                )
               : undefined;
           if (held) {
             rewritten.set(record.contextId, toKindScopedComposerContextId(record.kind, held.id));

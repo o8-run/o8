@@ -26,6 +26,7 @@ import {
   useState,
 } from "react";
 
+import { isBrowserPreviewFile } from "../../browser/openFileInPreview";
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useThreadFilesMutationId, useWorkspaceMutationId } from "../../hooks/useWorkspaceRevision";
 import { trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
@@ -60,6 +61,7 @@ import {
   useCardStore,
 } from "./canvasCards";
 import {
+  canMoveToPanel,
   closePanes,
   endTerminalCard,
   moveCardToPanel,
@@ -73,6 +75,7 @@ import {
 import { CARD_ICONS, useCardNames } from "./cardNames";
 import { PaneButtons, WINDOW_CONTROLS_INSET_CLASS } from "./O8SplitPane";
 import { togglePaneExpanded } from "./splitLayoutStore";
+import { useKeptPageLook } from "./useKeptPageLook";
 import { type PaneDrag, usePaneDrag } from "./usePaneDrag";
 
 const PreviewPanel = lazyPanel(async () => ({
@@ -80,6 +83,7 @@ const PreviewPanel = lazyPanel(async () => ({
 }));
 const DiffPanel = lazyPanel(() => import("../DiffPanel"));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
+const CodeMapCard = lazyPanel(() => import("../o8CodeMap/CodeMapCard"));
 const NotesEditor = lazyPanel(async () => ({
   default: (await import("../files/NotesEditor")).NotesEditor,
 }));
@@ -127,6 +131,8 @@ export function O8CardPane(props: Omit<CardProps, "card">) {
       return <PullRequestCard {...props} card={card} tool={tool} />;
     case "issue":
       return <IssueCard {...props} card={card} tool={tool} />;
+    case "map":
+      return <MapCard {...props} card={card} tool={tool} />;
     case "changes":
     case "notes":
     case "subagents":
@@ -163,7 +169,7 @@ function CardFrame(
         detail={ofMain ? "" : (shell?.title.trim() ?? "")}
         onClose={props.onClose ?? (() => putPanesAside([id]))}
       >
-        {ofMain ? (
+        {ofMain && canMoveToPanel(card.tool) ? (
           <SharedTooltipTrigger
             render={
               <Button
@@ -434,7 +440,11 @@ function FilesCard(props: CardProps & { readonly tool: ToolOf<"files"> }) {
     serverEnvironment.configValueAtom(card.environmentId),
     (config) => config?.availableEditors,
   );
-  const workspaceMutationId = useThreadFilesMutationId(card, null);
+  const mutationId = useThreadFilesMutationId(card, null);
+  const looks = useKeptPageLook(
+    props.visible && tool.path !== null && isBrowserPreviewFile(tool.path),
+  );
+  const workspaceMutationId = looks === 0 ? mutationId : `${mutationId ?? ""}:look:${looks}`;
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const { path } = tool;
   return (
@@ -535,6 +545,27 @@ function IssueCard(props: CardProps & { readonly tool: ToolOf<"issue"> }) {
           openLinked(id, card, { kind: "issue", ...reference, ...(host ? { host } : {}) })
         }
       />
+    </CardFrame>
+  );
+}
+
+function MapCard(props: CardProps & { readonly tool: ToolOf<"map"> }) {
+  const { id, card, tool, mainKey } = props;
+  const names = useCardNames();
+  const { project } = useCardProject(card);
+  return (
+    <CardFrame {...props} title={names.map}>
+      {project ? (
+        <CodeMapCard
+          key={project.id}
+          id={id}
+          threadRef={card}
+          projectId={project.id}
+          projectName={project.title}
+          path={tool.path}
+          mainKey={mainKey}
+        />
+      ) : null}
     </CardFrame>
   );
 }

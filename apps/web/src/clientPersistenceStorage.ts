@@ -1,4 +1,5 @@
 import { ClientSettingsSchema, type ClientSettings } from "@oper8/contracts/settings";
+import { SavedClientSettings } from "@oper8/shared/clientSettingsFile";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 
@@ -13,7 +14,7 @@ export function readBrowserClientSettings(): ClientSettings | null {
     return null;
   }
 
-  return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, SavedClientSettings);
 }
 
 export function writeBrowserClientSettings(settings: ClientSettings): void {

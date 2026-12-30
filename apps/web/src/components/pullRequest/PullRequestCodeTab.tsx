@@ -84,11 +84,12 @@ import {
   canEditPullRequestComment,
   canResolvePullRequestThread,
 } from "@oper8/client-runtime/pull-request-editing";
-import type { MovedCodeFold } from "@oper8/client-runtime/moved-code";
+import type { FileHeadline, PlacedMark } from "@oper8/client-runtime/change-story";
 import { fileDiffRows } from "@oper8/client-runtime/review-guide-tour";
 import { isTestChangedFile } from "@oper8/shared/changedFileKind";
 import { orderDiffFilesForReview } from "@oper8/client-runtime/diff-file-order";
 import { orderByTime } from "@oper8/client-runtime/time-order";
+import { withheldDiffFile } from "@oper8/client-runtime/withheld-diff-file";
 import { isWorkspaceImagePreviewPath } from "@oper8/shared/mediaPreview";
 import {
   buildFileDiffContentVersion,
@@ -125,9 +126,9 @@ import { getDiffHeaderFileKey } from "../diffs/diffHeaderClick";
 import { FileExplorerPane } from "../files/FileExplorerPane";
 import { useCodeViewFileReveal } from "../diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "../diffs/useCodeViewScrollRestore";
-import { MovedCodeRows, MovedCodeToggle } from "../diffs/MovedCodeRows";
+import { ChangeHeadline, ChangeStoryRows, ChangeStoryToggle } from "../diffs/ChangeStoryRows";
 import { useHideTestFiles } from "../diffs/useHideTestFiles";
-import { useMovedCode, withMovedCode } from "../diffs/useMovedCode";
+import { storyVersion, useChangeStory, withStory } from "../diffs/useChangeStory";
 import { diffFileTreeEntries } from "../diffs/diffFileTree.logic";
 import { StyledDiffCodeView } from "../diffs/StyledDiffCodeView";
 import { Button, InlineButton } from "../ui/button";
@@ -179,7 +180,7 @@ interface ReviewAnnotationGroup {
   readonly draft: DraftAnchor | null;
   readonly image?: { readonly url: string; readonly path: string };
   readonly withheld?: { readonly path: string; readonly status: WithheldFileStatus };
-  readonly folds?: ReadonlyArray<MovedCodeFold>;
+  readonly marks?: ReadonlyArray<PlacedMark>;
 }
 
 /** Carries what a file's header shows, so a review action leaves the other files' items alone. */
@@ -188,6 +189,7 @@ interface ReviewDiffItem extends CodeViewDiffItem<ReviewAnnotationGroup> {
   readonly stale: boolean;
   readonly additions: number;
   readonly deletions: number;
+  readonly headline: FileHeadline | null;
 }
 
 function isReviewDiffItem(item: CodeViewItem<ReviewAnnotationGroup>): item is ReviewDiffItem {
@@ -359,6 +361,7 @@ const FileHeaderMetadata = memo(function FileHeaderMetadata({
   stale,
   additions,
   deletions,
+  headline,
   onViewedChange,
 }: {
   readonly fileKey: string;
@@ -367,15 +370,19 @@ const FileHeaderMetadata = memo(function FileHeaderMetadata({
   readonly stale: boolean;
   readonly additions: number;
   readonly deletions: number;
+  readonly headline: FileHeadline | null;
   readonly onViewedChange: (fileKey: string, viewed: boolean, extendRange: boolean) => void;
 }) {
   const gt = useGT();
   const stat = (
-    <PullRequestDiffStat
-      additions={additions}
-      deletions={deletions}
-      className="font-mono text-2xs"
-    />
+    <span className="flex items-center gap-2">
+      <ChangeHeadline headline={headline} />
+      <PullRequestDiffStat
+        additions={additions}
+        deletions={deletions}
+        className="font-mono text-2xs"
+      />
+    </span>
   );
   if (!enabled) return stat;
   return (
@@ -712,7 +719,7 @@ function PullRequestCodeTab({
   const [withheldLoads, setWithheldLoads] = useState<{
     readonly scope: string;
     readonly paths: ReadonlyArray<string>;
-    /** The fold key each loaded file was last shown under. */
+    /** The fold key each loaded file was last shown under, by its place in its path's answer. */
     readonly shownKeys: ReadonlyMap<string, string>;
   }>({ scope: "", paths: NO_PATHS, shownKeys: new Map() });
   const withheldPaths = withheldLoads.scope === scopeKey ? withheldLoads.paths : NO_PATHS;
@@ -782,7 +789,7 @@ function PullRequestCodeTab({
   // A refetch keeps showing the last patch, whose lines may not exist at the new head.
   const withheldRefetching = withheldResults.some((result) => result.waiting);
   const withheldStatuses = new Map<string, WithheldFileStatus>();
-  const withheldFiles = new Map<string, (typeof pagedFiles)[number]>();
+  const withheldFiles = new Map<string, typeof pagedFiles>();
   const cutFiles = new Set<unknown>();
   withheldPaths.forEach((path, index) => {
     const result = withheldResults[index];
@@ -806,24 +813,31 @@ function PullRequestCodeTab({
       // Cut lines can match up to the cut and differ after it; hiding them would drop changes.
       false,
     );
-    const file = parsed?.kind === "files" ? parsed.files[0] : undefined;
-    if (file !== undefined && file.hunks.length > 0) {
-      withheldFiles.set(path, file);
-      if (hasCutLines(data.patch)) cutFiles.add(file);
-    } else withheldStatuses.set(path, "empty");
+    // Shown beside an entry the answer has no text for; the entries it has text for are replaced.
+    withheldStatuses.set(path, "empty");
+    if (parsed?.kind !== "files") return;
+    withheldFiles.set(path, parsed.files);
+    if (hasCutLines(data.patch)) for (const file of parsed.files) cutFiles.add(file);
   });
   // A withheld patch opens on first load and keeps its choice when its fold key changes.
-  const rekeyed = [...withheldFiles].flatMap(([path, file]) => {
-    const key = buildFileDiffFoldKey(file);
-    return withheldLoads.shownKeys.get(path) === key ? [] : [[path, key] as const];
-  });
+  const rekeyed = [...withheldFiles].flatMap(([path, loaded]) =>
+    loaded.flatMap((file, index) => {
+      if (file.hunks.length === 0) return [];
+      const slot = `${index}:${path}`;
+      const key = buildFileDiffFoldKey(file);
+      return withheldLoads.shownKeys.get(slot) === key ? [] : [{ path, slot, key }];
+    }),
+  );
   if (withheldLoads.scope === scopeKey && rekeyed.length > 0) {
     setWithheldLoads({
       ...withheldLoads,
-      shownKeys: new Map([...withheldLoads.shownKeys, ...rekeyed]),
+      shownKeys: new Map([
+        ...withheldLoads.shownKeys,
+        ...rekeyed.map(({ slot, key }) => [slot, key] as const),
+      ]),
     });
-    for (const [path, key] of rekeyed) {
-      const shown = withheldLoads.shownKeys.get(path);
+    for (const { path, slot, key } of rekeyed) {
+      const shown = withheldLoads.shownKeys.get(slot);
       setFoldChoices(path, (current) => {
         const collapsed = shown === undefined ? (current.get(key) ?? false) : current.get(shown);
         return collapsed === undefined ? current : withFileDiffFold(current, key, collapsed);
@@ -834,9 +848,15 @@ function PullRequestCodeTab({
     withheldFiles.size === 0
       ? pagedFiles
       : // A refreshed page may carry the file's patch itself now.
-        pagedFiles.map((file) =>
-          file.hunks.length === 0 ? (withheldFiles.get(resolveFileDiffPath(file)) ?? file) : file,
-        );
+        pagedFiles.map((file) => {
+          if (file.hunks.length > 0) return file;
+          const loaded = withheldDiffFile(
+            withheldFiles.get(resolveFileDiffPath(file)) ?? [],
+            file.type,
+            (entry) => entry.type,
+          );
+          return loaded !== undefined && loaded.hunks.length > 0 ? loaded : file;
+        });
   const loadWithheldFile = useStableCallback((path: string) => {
     // The read is keyed without the head, so even a first load must not reuse an older one.
     atomRegistry.refresh(withheldFileDiff(path));
@@ -873,7 +893,7 @@ function PullRequestCodeTab({
     : loadedFiles;
   const hiddenTestFileCount = loadedFiles.length - files.length;
   // A cut line can match one it is not the same as.
-  const movedCode = useMovedCode(
+  const story = useChangeStory(
     loadedFiles.filter((file) => !cutFiles.has(file)),
     scopeKey,
   );
@@ -1089,9 +1109,9 @@ function PullRequestCodeTab({
       }
       const folded = collapsed
         ? null
-        : movedCode.fold(fileDiff, [
+        : story.fold(fileDiff, [
             ...annotations.map(({ side, lineNumber }) => ({ side, line: lineNumber })),
-            // A link can lead to a line in a block that moved.
+            // A link can lead to a line that was left out.
             ...(selectedLines?.id === fileKey
               ? [
                   {
@@ -1101,24 +1121,23 @@ function PullRequestCodeTab({
                 ]
               : []),
           ]);
-      const foldedMark = folded
-        ? `${folded.fileDiff.isPartial}${folded.folds.map(({ id }) => id).join()}`
-        : "";
+      const headline = story.headline(fileDiff);
       const viewedMark = filesViewedEnabled ? `e${viewed ? "v" : ""}${stale ? "s" : ""}` : "";
       return {
         id: fileKey,
         type: "diff" as const,
         fileDiff: folded?.fileDiff ?? fileDiff,
         annotations: folded
-          ? withMovedCode(annotations, folded.folds, { threads: [], pending: [], draft: null })
+          ? withStory(annotations, folded.marks, { threads: [], pending: [], draft: null })
           : annotations,
         collapsed,
         viewed,
         stale,
         additions,
         deletions,
+        headline,
         version: fnv1a32(
-          `${collapsed ? "1" : "0"}:${viewedMark}:${additions}:${deletions}:${foldedMark}:${annotationsVersion}`,
+          `${collapsed ? "1" : "0"}:${viewedMark}:${additions}:${deletions}:${storyVersion(folded, headline)}:${annotationsVersion}`,
         ),
       };
     },
@@ -1316,6 +1335,7 @@ function PullRequestCodeTab({
         stale={item.stale}
         additions={item.additions}
         deletions={item.deletions}
+        headline={item.headline}
         onViewedChange={setFileViewed}
       />
     );
@@ -1336,7 +1356,7 @@ function PullRequestCodeTab({
         ? Promise.reject(
             new Error(messages(msg("Unchanged lines are unavailable in a file with cut lines."))),
           )
-        : movedCode.loadFile(fileDiff, loadDiffFiles),
+        : story.loadFile(fileDiff, loadDiffFiles),
     ),
     enableGutterUtility: canSelectLines && draft === null && !withheldRefetching,
     enableLineSelection: canSelectLines && draft === null && !withheldRefetching,
@@ -1461,9 +1481,9 @@ function PullRequestCodeTab({
   // caching this renderer, and a new one redraws every file's conversations.
   const reviewKey = pullRequestReviewKey(reference);
   const renderAnnotation = (...[annotation]: CodeViewAnnotationArgs<ReviewAnnotationGroup>) => {
-    const { draft, folds, image, withheld, threads, pending } = annotation.metadata;
-    const movedRows = folds ? <MovedCodeRows folds={folds} onShow={movedCode.show} /> : null;
-    if (!draft && !image && !withheld && threads.length + pending.length === 0) return movedRows;
+    const { draft, marks, image, withheld, threads, pending } = annotation.metadata;
+    const storyRows = marks ? <ChangeStoryRows marks={marks} onShow={story.show} /> : null;
+    if (!draft && !image && !withheld && threads.length + pending.length === 0) return storyRows;
     const review = (
       // Folded resolved conversations alone add no row, so the code reads straight through.
       <div className="relative font-sans text-foreground has-[>:not([data-resolved-threads])]:py-1">
@@ -1508,6 +1528,7 @@ function PullRequestCodeTab({
             rangeLabel={`${draft.path}:${getReviewPositionAnchor(draft.position).line}`}
             completionScope={canCommentOnLines ? completionScope : null}
             submitLabel={canCommentOnLines ? gt`Add to review` : gt`Add to agent`}
+            submitTarget={canCommentOnLines ? "review" : "draft"}
             {...(canCommentOnLines && onAddToAgentSelection
               ? {
                   secondaryAction: {
@@ -1552,7 +1573,7 @@ function PullRequestCodeTab({
     return (
       <>
         {review}
-        {movedRows}
+        {storyRows}
       </>
     );
   };
@@ -1952,7 +1973,7 @@ function PullRequestCodeTab({
             <FlaskConicalOffIcon className="size-3.5" />
           </SharedTooltipTrigger>
         ) : null}
-        <MovedCodeToggle movedCode={movedCode} />
+        <ChangeStoryToggle story={story} />
         {fileKeys.length > 0 ? (
           <SharedTooltipTrigger
             render={

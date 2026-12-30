@@ -35,6 +35,7 @@ const {
 vi.mock("electron", () => ({
   app: {
     on: vi.fn(),
+    once: vi.fn(),
     setDesktopName: setDesktopNameMock,
     getVersion: () => "0.0.37",
     isPackaged: true,
@@ -120,11 +121,12 @@ describe("DesktopPreReadyPlatform", () => {
         yield* Layer.build(
           DesktopPreReadyPlatform.layer.pipe(
             Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+            Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/home/alice")),
             Layer.provide(
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
-                OPER8_HOME: " /home/alice/.oper8-desktop ",
+                OPER8_HOME: " ~/.oper8-desktop ",
               }),
             ),
           ),
@@ -135,6 +137,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
         assert.include(identity.handler ?? "", "OPER8_HOME='/home/alice/.oper8-desktop'");
         assert.include(identity.desktopEntry ?? "", "Name=oper8");
+        assert.include(identity.desktopEntry ?? "", "StartupNotify=true");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/oper8;");
         assert.include(identity.desktopEntry ?? "", "Icon=/xdg/icons/run.o8.Oper8.desktop.png");
         assert.equal(

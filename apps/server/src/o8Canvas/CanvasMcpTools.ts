@@ -52,7 +52,7 @@ export const Parameters = Schema.Struct({
   path: Schema.optionalKey(
     Text.annotate({
       description:
-        "open, or backdrop with a photo: this file, by absolute path. Photos and videos show whole; Markdown, code, PDFs and other files open in the file viewer.",
+        "open, or backdrop with a photo: this file, by absolute path. Photos and videos show whole, HTML as a page; Markdown, code, PDFs and other files open in the file viewer.",
     }),
   ),
   url: Schema.optionalKey(
@@ -61,9 +61,9 @@ export const Parameters = Schema.Struct({
     }),
   ),
   tool: Schema.optionalKey(
-    O8CanvasToolName.annotate({
+    Schema.Literals([...O8CanvasToolName.literals, "map"]).annotate({
       description:
-        "open: a tool of your thread. files is the project's folders, changes its diff, notes its o8.md. symon is the person's Symon card.",
+        "open: a tool of your thread. files is the project's folders, map its code as blocks with who uses whom and where agents work, changes its diff, notes its o8.md. symon is the person's Symon card.",
     }),
   ),
   pane: Schema.optionalKey(
@@ -117,7 +117,7 @@ const O8CanvasTool = Tool.make("o8_canvas", {
     CanvasService.CanvasService,
   ],
   description:
-    "Arrange the canvas in the person's open oper8 window: up to 9 tiled panes, or 24 loose cards, each a thread, photo, video, file, web page, terminal, pull request, issue, or the thread's changes, notes or subagents. Use it when they ask to see things side by side or to change the layout. To show writing of your own, save it as a Markdown file and open its path. `list` first: it returns the layout, the names of saved layouts, and each pane's id, place and size in percent. \"main\" is the chat they opened: tiled, it cannot be closed; free, closing it only puts it away. Every action returns the panes as they are after it. Closing a pane stops nothing: its thread, page or terminal goes back where it was. `tidy` lines everything up evenly.",
+    "Arrange the canvas in the person's open oper8 window: up to 9 tiled panes, or 24 loose cards, each a thread, photo, video, file, web page, terminal, pull request, issue, or the thread's changes, notes, subagents or code map. Use it when they ask to see things side by side or to change the layout. To show something you made, save it as a file on this computer and open its path: Markdown for writing, one HTML file for a page or a dashboard. The canvas is this window, so an artifact or a published page does not land on it. `list` first: it returns the layout, the names of saved layouts, and each pane's id, place and size in percent. \"main\" is the chat they opened: tiled, it cannot be closed; free, closing it only puts it away. Every action returns the panes as they are after it. Closing a pane stops nothing: its thread, page or terminal goes back where it was. `tidy` lines everything up evenly.",
   parameters: Parameters,
   success: Schema.Struct({
     layout: O8CanvasLayout,
@@ -183,7 +183,11 @@ const toAction = (
       ...(threadId ? [{ _tag: "thread" as const, threadId: ThreadId.make(threadId) }] : []),
       ...(path ? [{ _tag: "file" as const, path }] : []),
       ...(url ? [{ _tag: "web" as const, url }] : []),
-      ...(tool ? [{ _tag: "tool" as const, tool }] : []),
+      ...(tool === "map"
+        ? [{ _tag: "tool" as const, tool: "files" as const, map: true }]
+        : tool
+          ? [{ _tag: "tool" as const, tool }]
+          : []),
       ...(pane ? [{ _tag: "pane" as const, pane }] : []),
     ];
     const [only] = shown;
@@ -236,11 +240,13 @@ export const arrangeCanvas = Effect.fn("CanvasMcpTools.arrangeCanvas")(function*
 });
 
 export const layerHandlers = McpToolAccess.toLayer(O8CanvasToolkit, {
-  o8_canvas: McpToolAccess.actsAsCaller((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "This tool");
-      return yield* arrangeCanvas(thread.threadId, input);
-    }),
+  o8_canvas: McpToolAccess.actsAsCaller(
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "This tool");
+        return yield* arrangeCanvas(thread.threadId, input);
+      }),
+    { linkedCallers: { refused: "change the canvas here" } },
   ),
 });

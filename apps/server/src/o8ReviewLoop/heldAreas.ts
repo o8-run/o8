@@ -7,12 +7,18 @@
  */
 import type { O8HeldArea } from "@oper8/contracts/o8ReviewLoop";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import type { PullRequestChange } from "./pullRequestChange.ts";
 
 /** Text, pictures, styles and lock files say what the code does, but do none of it. */
 const NOT_CODE =
-  /\.(?:mdx?|txt|rst|adoc|png|jpe?g|gif|svg|webp|avif|ico|icns|woff2?|ttf|otf|mp[34]|mov|webm|wav|pdf|css|scss|sass|less|po|pot|strings|xliff|lock|lockb|snap|map)$|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|go\.sum|LICENSE|CHANGELOG)$|(?:^|\/)(?:locales?|i18n|translations|docs)\//i;
+  /\.(?:mdx?|txt|rst|adoc|png|jpe?g|gif|svg|webp|avif|ico|icns|woff2?|ttf|otf|mp[34]|mov|webm|wav|pdf|css|scss|sass|less|po|pot|strings|xliff|lock|lockb|snap|map)$|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|go\.sum|LICENSE|CHANGELOG)$/i;
+/** Folders of texts. A program in one is read like any other, only its name says nothing. */
+const TEXTS = /(?:^|\/)(?:locales?|i18n|translations|docs)\//i;
+const PROGRAM =
+  /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|rs|php|go|java|kts?|scala|groovy|swift|m|cs|exs?|dart|c|cc|cpp|h|hpp|lua|pl|sh|bash|zsh|ps1|sql)$/i;
 
 const TEST_FILE =
   /\.(?:test|spec|cy|e2e)\.[cm]?[jt]sx?$|(?:^|\/)test_[^/]+\.py$|_(?:test|spec)s?\.(?:py|go|rb|rs|exs?|dart|c|cc|cpp)$|(?:Test|Tests|Spec|IT)\.(?:java|kt|kts|scala|groovy|cs|php|swift|m)$|(?:^|\/)(?:__tests__|tests?|spec|specs|e2e|cypress)\/(?:.+\/)?[^/]+\.(?:[cm]?[jt]sx?|py|rb|rs|php|go|java|kt|swift|cs|exs?|dart|sh|bats|sql|feature)$/;
@@ -57,7 +63,9 @@ const RELEASE_FILES = new RegExp(
     String.raw`(?:^|/)(?:docker-)?compose[\w.-]*\.ya?ml$`,
     String.raw`(?:^|/)(?:vercel|netlify|fly|render|railway|wrangler|serverless|amplify|firebase|eas|app|captain-definition|apprunner|heroku|nixpacks)\.(?:json|jsonc|toml|ya?ml)$`,
     String.raw`(?:^|/)(?:\.goreleaser|\.releaserc|release\.config|release-please-config|electron-builder|forge\.config|app\.config|tauri\.conf|nginx)[^/]*$`,
-    String.raw`(?:^|/)(?:\.changeset/config\.json|\.npmrc|Info\.plist|AndroidManifest\.xml|appcast\.xml)$`,
+    String.raw`(?:^|/)(?:\.changeset/config\.json|Info\.plist|AndroidManifest\.xml|appcast\.xml)$`,
+    // Where packages come from.
+    String.raw`(?:^|/)(?:\.npmrc|\.yarnrc(?:\.yml)?|\.pnpmfile\.cjs|bunfig\.toml|pip\.conf|uv\.toml|\.cargo/config(?:\.toml)?|\.bundle/config)$`,
     String.raw`\.(?:tf|tfvars|entitlements|mobileprovision)$|(?:^|/)[^/]+\.gradle(?:\.kts)?$`,
     String.raw`(?:^|/)(?:k8s|kubernetes|helm|terraform|ansible|pulumi|infra|deploy|deployments?|fastlane)/|^infrastructure/`,
   ].join("|"),
@@ -67,7 +75,11 @@ const RELEASE_SCRIPT = /(?:^|\/)(?:scripts?|bin|tools?|ci|build)\/|^[^/]+$/i;
 const RELEASE_WORDS =
   / (?:deploy|deployment|release|releases|publish|notarize|codesign|sign|rollback) /;
 
-const code = (path: string) => !NOT_CODE.test(path) && !isTest(path);
+const code = (path: string) =>
+  !NOT_CODE.test(path) && !isTest(path) && (PROGRAM.test(path) || !TEXTS.test(path));
+/** A folder of texts names what they are about, such as `locales/checkout.ts`. */
+const namedCode = (path: string) =>
+  code(path) && !/(?:^|\/)(?:locales?|i18n|translations)\//i.test(path);
 
 /** Project files an agent's app reads to run commands, start servers or stop asking first. */
 const AGENT_SETUP =
@@ -81,14 +93,14 @@ const AREAS: Record<Exclude<O8HeldArea, "tests">, Area> = {
         path,
       ) ||
       AGENT_SETUP.test(path) ||
-      (code(path) && SIGN_IN_WORDS.test(wordsOf(path))),
+      (namedCode(path) && SIGN_IN_WORDS.test(wordsOf(path))),
     lines:
       "jwt\\.(sign|verify)|jsonwebtoken|bcrypt|argon2|(hash|verify|check|compare|reset)_?[Pp]assword|[Ss]ign[Ii]nWith|[Gg]etServerSession\\(|passport\\.|[Hh]ttp_?[Oo]nly|[Ss]ame_?[Ss]ite|[Rr]equire_?(Auth|User|Admin|Role|Login|auth|user|admin|role|login)|[Hh]as_?(Permission|Role|permission|role)|[Ii]s_?(Admin|admin|Authenticated|authenticated)|login_required|permission_classes|CREATE POLICY|ROW LEVEL SECURITY",
   },
   payments: {
     name: "payments",
     touches: (path) =>
-      code(path) && (PAYMENT_WORDS.test(wordsOf(path)) || PAYMENT_NAMES.test(path)),
+      namedCode(path) && (PAYMENT_WORDS.test(wordsOf(path)) || PAYMENT_NAMES.test(path)),
     lines:
       "[Ss]tripe[.(]|[Pp]ayment_?[Ii]ntent|checkout\\.sessions|[Pp]ay[Pp]al|[Bb]raintree|[Ll]emon_?[Ss]queezy|[Pp]addle\\.|[Rr]azorpay|(create|issue|process)_?[Rr]efund|unit_amount",
   },
@@ -96,7 +108,7 @@ const AREAS: Record<Exclude<O8HeldArea, "tests">, Area> = {
     name: "the database",
     touches: (path) =>
       !isTest(path) &&
-      (DATABASE_FILES.test(path) || (code(path) && DATABASE_WORDS.test(wordsOf(path)))),
+      (DATABASE_FILES.test(path) || (namedCode(path) && DATABASE_WORDS.test(wordsOf(path)))),
     lines:
       "(CREATE|ALTER|DROP|create|alter|drop) (UNIQUE |unique |TEMP |temp )?(TABLE|INDEX|TRIGGER|VIEW|SCHEMA|DATABASE|COLUMN|TYPE|table|index|trigger|view|schema|database|column)|TRUNCATE |(create|drop|alter|rename)_table|(add|remove|drop|rename|change)_column|(create|drop|alter)Table\\(|(pg|mysql|sqlite)Table\\(",
   },
@@ -104,15 +116,33 @@ const AREAS: Record<Exclude<O8HeldArea, "tests">, Area> = {
     name: "how the project is released or deployed",
     touches: (path) =>
       (RELEASE_FILES.test(path) && !/\.mdx?$/i.test(path)) ||
-      (code(path) && RELEASE_SCRIPT.test(path) && RELEASE_WORDS.test(wordsOf(path))),
+      (namedCode(path) && RELEASE_SCRIPT.test(path) && RELEASE_WORDS.test(wordsOf(path))),
     lines: "",
   },
 };
 
 /** What a `package.json` says about its own release, and what installing it runs. */
-const RELEASE_LINES =
-  '^[[:space:]]*"(version|publishConfig|prepare|(pre|post)?(install|deploy|release|publish|version)[A-Za-z:_-]*)"[[:space:]]*:';
-const TEST_LINES = '^[[:space:]]*"(pre|post)?test[A-Za-z0-9:_-]*"[[:space:]]*:';
+const RELEASE_KEYS =
+  /^(?:version|publishConfig|scripts\.(?:prepare|(?:pre|post)?(?:install|deploy|release|publish|version)[\w:-]*))$/;
+const TEST_KEYS = /^(?:jest|mocha|ava|vitest|scripts\.(?:pre|post)?test[\w:-]*)$/;
+
+const PACKAGE_FILE = /(?:^|\/)package\.json$/;
+const decodeJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+/** The values of a `package.json` with each script on its own, or null when it is not one. */
+const packageKeys = (content: string | null): ReadonlyMap<string, string> | null => {
+  const read = content === null ? Option.none() : decodeJson(content);
+  if (Option.isNone(read)) return null;
+  const { scripts, ...rest } = read.value;
+  const named = Object.entries(typeof scripts === "object" && scripts !== null ? scripts : {}).map(
+    ([name, value]) => [`scripts.${name}`, value] as const,
+  );
+  return new Map(
+    [...Object.entries(rest), ...named].map(([key, value]) => [key, encodeJson(value)]),
+  );
+};
 
 /** Settings that decide which tests run at all. */
 const TEST_SETUP =
@@ -252,18 +282,41 @@ export const areasHeld = Effect.fn("O8ReviewLoop.areasHeld")(function* (
   const byName = heldByName(paths, settings);
   if (byName !== null) return byName;
 
-  /** The files in which a line that `pattern` matches was added or taken away. */
-  const withLines = (pattern: string, where: ReadonlyArray<string>) =>
-    read(
-      ["diff", "--name-only", "--no-renames", "-z", `-G${pattern}`, from, headSha, "--"].concat(
-        where,
+  // Read as the package manager reads them: a script counts wherever it stands in its file.
+  const packages: Array<{ readonly path: string; readonly keys: ReadonlyArray<string> }> = [];
+  for (const file of files) {
+    const path = file.to ?? file.from!;
+    if (![file.from, file.to].some((name) => name !== null && PACKAGE_FILE.test(name))) continue;
+    const [before, after] = yield* Effect.all([
+      file.from === null ? Effect.succeed("{}") : read(["show", `${from}:${file.from}`]),
+      file.to === null ? Effect.succeed("{}") : read(["show", `${headSha}:${file.to}`]),
+    ]);
+    const [had, has] = [packageKeys(before), packageKeys(after)];
+    if (had === null || has === null) return UNREAD;
+    packages.push({
+      path,
+      keys: [...new Set([...had.keys(), ...has.keys()])].filter(
+        (key) => had.get(key) !== has.get(key),
       ),
-    ).pipe(Effect.map((found) => found?.split("\0").filter(Boolean) ?? null));
+    });
+  }
+  const packagesWith = (pattern: RegExp) =>
+    packages.filter(({ keys }) => keys.some((key) => pattern.test(key))).map(({ path }) => path);
+  /** The files in which a line that `pattern` matches was added or taken away. */
+  const withLines = (pattern: string) =>
+    // One stray byte makes Git take a program for a picture, so it reads every file as text.
+    read([
+      "diff",
+      "--text",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      `-G${pattern}`,
+      from,
+      headSha,
+    ]).pipe(Effect.map((found) => found?.split("\0").filter(Boolean) ?? null));
   for (const { area, name, lines } of areasIn(settings.off)) {
-    const found =
-      area === "release"
-        ? yield* withLines(RELEASE_LINES, [":(glob)**/package.json"])
-        : yield* withLines(lines, []);
+    const found = area === "release" ? packagesWith(RELEASE_KEYS) : yield* withLines(lines);
     if (found === null) return UNREAD;
     const touched = area === "release" ? found : found.filter(code);
     if (touched.length > 0) return changes(name, touched);
@@ -271,8 +324,7 @@ export const areasHeld = Effect.fn("O8ReviewLoop.areasHeld")(function* (
   if (settings.off.includes("tests")) return null;
 
   const setup = paths.filter((path) => TEST_SETUP.test(path));
-  const scripts = yield* withLines(TEST_LINES, [":(glob)**/package.json"]);
-  if (scripts === null) return UNREAD;
+  const scripts = packagesWith(TEST_KEYS);
   if (setup.length + scripts.length > 0) return changes("which tests run", [...setup, ...scripts]);
   const deleted = files.flatMap(({ from, to }) =>
     from !== null && isTest(from) && (to === null || !isTest(to)) ? [from] : [],
@@ -287,7 +339,7 @@ export const areasHeld = Effect.fn("O8ReviewLoop.areasHeld")(function* (
   /** How many lines of each file match `pattern`. */
   const count = (commit: string, pattern: string, where: ReadonlyArray<string>) =>
     read(
-      ["grep", "-c", "-z", "-E", "-e", pattern, commit, "--"].concat(
+      ["grep", "-a", "-c", "-z", "-E", "-e", pattern, commit, "--"].concat(
         where.map((path) => `:(literal)${path}`),
       ),
       1,

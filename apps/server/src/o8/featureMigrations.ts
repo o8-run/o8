@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { O8_BOTS_MIGRATIONS } from "../o8Bots/migrations.ts";
+import { O8_OUTSIDE_APPS_MIGRATIONS } from "../o8OutsideApps/migrations.ts";
 import type { O8FeatureMigration } from "./extensionApi.ts";
 
 // Kept apart from serverExtensions.ts: database setup loads this, and importing the whole
@@ -58,7 +59,10 @@ export const runO8FeatureMigrations = Effect.fn("O8Extension.runFeatureMigration
  * All feature-owned SQLite migrations registered by oper8 extensions.
  * Tracked in `o8_feature_migrations`, apart from the sequential migration numbers.
  */
-export const O8_FEATURE_MIGRATIONS: ReadonlyArray<O8FeatureMigration> = [...O8_BOTS_MIGRATIONS];
+export const O8_FEATURE_MIGRATIONS: ReadonlyArray<O8FeatureMigration> = [
+  ...O8_BOTS_MIGRATIONS,
+  ...O8_OUTSIDE_APPS_MIGRATIONS,
+];
 
 export const runRegisteredO8Migrations = Effect.fn("O8Extensions.runMigrations")(function* () {
   return yield* runO8FeatureMigrations(O8_FEATURE_MIGRATIONS);

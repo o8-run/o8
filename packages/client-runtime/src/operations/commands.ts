@@ -50,6 +50,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { setBackgroundUse } from "../connection/backgroundUse.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
   currentSession,
@@ -229,6 +230,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly idleCompaction?: import("@oper8/contracts/orchestrationV2").OrchestrationV2IdleCompaction;
   };
   readonly modelSelection?: ModelSelection;
+  /** `modelSelection` is for this message only; needs the server's `o8ModelOnce` capability. */
+  readonly modelOnce?: true;
   readonly titleSeed?: string;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -315,6 +318,11 @@ export interface CancelQueuedRunInput extends ThreadCommandInput {
 export interface ReorderQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
   readonly beforeRunId: RunId | null;
+}
+
+export interface PauseQueuedRunInput extends ThreadCommandInput {
+  readonly runId: RunId;
+  readonly paused: boolean;
 }
 
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
@@ -417,7 +425,7 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   A,
   E,
   R,
->(attempt: Effect.Effect<A, E, R>) {
+>(attempt: Effect.Effect<A, E, R>, kind: "command" | "read" = "command") {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   for (let resends = 0; ; resends += 1) {
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
@@ -425,7 +433,14 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
     if (Exit.isSuccess(exit)) return exit.value;
     if (!isLostTransportCause(exit.cause) || resends >= MAX_LOST_TRANSPORT_RESENDS)
       return yield* exit;
-    const replacement = yield* nextSession(supervisor, attemptSession);
+    // Leaving a phone app must not hold back a message that was lost with its socket.
+    const resend = Symbol("resend");
+    const usedBy = kind === "command" ? [supervisor.target.environmentId] : [];
+    const replacement = yield* Effect.acquireUseRelease(
+      Effect.sync(() => setBackgroundUse(resend, usedBy)),
+      () => nextSession(supervisor, attemptSession),
+      () => Effect.sync(() => setBackgroundUse(resend, [])),
+    );
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
@@ -1035,6 +1050,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         attachments,
         ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+        ...(input.modelOnce ? { modelOnce: input.modelOnce } : {}),
         ...(input.sourceProposedPlan === undefined
           ? {}
           : { sourcePlanRef: input.sourceProposedPlan }),
@@ -1065,6 +1081,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachments,
       ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+      ...(input.modelOnce ? { modelOnce: input.modelOnce } : {}),
       ...(input.sourceProposedPlan === undefined
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),
@@ -1379,6 +1396,19 @@ export const reorderQueuedRun = Effect.fn("EnvironmentCommands.reorderQueuedRun"
     threadId: input.threadId,
     runId: input.runId,
     beforeRunId: input.beforeRunId,
+  });
+});
+
+/** The line goes on past a paused message until it is resumed. */
+export const pauseQueuedRun = Effect.fn("EnvironmentCommands.pauseQueuedRun")(function* (
+  input: PauseQueuedRunInput,
+) {
+  return yield* dispatch({
+    type: "queued-run.pause",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runId: input.runId,
+    paused: input.paused,
   });
 });
 

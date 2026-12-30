@@ -78,6 +78,8 @@ export interface McpProviderSessionConfig {
     readonly command: string;
     readonly cwd: string;
   }) => Effect.Effect<string | null>;
+  /** What the person wrote here, for a helper the agent starts by itself, or null. */
+  readonly ownWordsForHelper?: Effect.Effect<string | null>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */
   readonly refreshGatewayTools?: (
     thread: OrchestrationV2AppThread,

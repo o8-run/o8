@@ -25,6 +25,7 @@ import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { o8StageBackdropVariant as useSidebarStageBackdropVariant } from "../o8/O8HeaderArt";
+import { SendModelMenu, type SendModelMenuProps } from "../o8ModelOnce/SendModelMenu";
 import { StageBackdropButtonArt } from "../SidebarStageBackdrop";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -69,6 +70,8 @@ interface ComposerPrimaryActionsProps {
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
+  /** Holding Send picks the model for one message. Null where the chat can't. */
+  modelOnce?: SendModelMenuProps | null;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
@@ -293,6 +296,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
   onSubmitMessage,
+  modelOnce = null,
   onResume,
   onPreviousPendingQuestion,
   onInterrupt,
@@ -567,10 +571,30 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
+  const offersModelOnce =
+    modelOnce !== null &&
+    hasSendableContent &&
+    !isEditingQueuedMessage &&
+    !isBusyOrHeld &&
+    !isSendDisabled &&
+    !isEnvironmentUnavailable;
   const submit = (
     <Tooltip key="submit">
-      <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
-      <TooltipPopup>{submitTooltip}</TooltipPopup>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        {modelOnce ? (
+          <SendModelMenu {...modelOnce} disabled={!offersModelOnce}>
+            {sendButton}
+          </SendModelMenu>
+        ) : (
+          sendButton
+        )}
+      </TooltipTrigger>
+      <TooltipPopup>
+        {submitTooltip}
+        {offersModelOnce ? (
+          <div className="text-muted-foreground">{gt`Hold to pick a model for this message`}</div>
+        ) : null}
+      </TooltipPopup>
     </Tooltip>
   );
   if (compactTokens === null || hideCompactToggle) {

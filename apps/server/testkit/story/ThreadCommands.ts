@@ -112,6 +112,7 @@ const delegatedTask = (
 interface SendOptions {
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly modelSelection?: ModelSelection;
+  readonly modelOnce?: true;
   readonly createdBy?: "user" | "agent";
   readonly creationSource?: "web" | "mcp" | "provider" | "server";
   readonly senderThreadId?: ThreadId;
@@ -121,6 +122,7 @@ interface SendOptions {
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly notification?: OrchestrationV2Notification;
   readonly explicitQueue?: true;
+  readonly idleCompaction?: "onReturn";
   readonly outputSchema?: OrchestrationV2Run["outputSchema"];
 }
 
@@ -142,6 +144,7 @@ const dispatchMessage = (
   text,
   attachments: [...(options.attachments ?? [])],
   ...(options.modelSelection === undefined ? {} : { modelSelection: options.modelSelection }),
+  ...(options.modelOnce === undefined ? {} : { modelOnce: options.modelOnce }),
   ...(options.senderThreadId === undefined ? {} : { senderThreadId: options.senderThreadId }),
   ...(options.linkedSender === undefined ? {} : { linkedSender: options.linkedSender }),
   ...(options.deliveryIntent === undefined ? {} : { deliveryIntent: options.deliveryIntent }),
@@ -149,6 +152,7 @@ const dispatchMessage = (
   ...(options.scheduledTaskId === undefined ? {} : { scheduledTaskId: options.scheduledTaskId }),
   ...(options.notification === undefined ? {} : { notification: options.notification }),
   ...(options.explicitQueue === undefined ? {} : { explicitQueue: options.explicitQueue }),
+  ...(options.idleCompaction === undefined ? {} : { idleCompaction: options.idleCompaction }),
   ...(options.outputSchema === undefined ? {} : { outputSchema: options.outputSchema }),
   dispatchMode,
   createdBy: options.createdBy ?? "user",
@@ -419,6 +423,29 @@ export const Thread = {
     }),
   }),
 
+  pauseQueued: (
+    threadId: ThreadId,
+    paused: boolean,
+    indexOrRunId: number | RunId = 0,
+  ): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `queued-run.pause (${String(indexOrRunId)}, ${String(paused)})`,
+    threadId,
+    build: Effect.fn("Story.Thread.pauseQueued")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        queuedRunId(yield* projectionOf(ctx.orchestrator, tid), indexOrRunId),
+        `Thread.pauseQueued: no queued run ${String(indexOrRunId)} on ${tid}`,
+      );
+      return {
+        type: "queued-run.pause" as const,
+        commandId: ctx.nextCommandId("pause-queued"),
+        threadId: tid,
+        runId,
+        paused,
+      };
+    }),
+  }),
+
   cancelQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `queued-run.cancel (${String(indexOrRunId)})`,
@@ -641,6 +668,19 @@ export const Thread = {
         threadId: tid,
         requestId: RuntimeRequestId.make(requestId),
         ...input,
+      }),
+  }),
+
+  setAside: (threadId: ThreadId, requestId: string): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `runtime-request.set-aside (${requestId})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "runtime-request.set-aside",
+        commandId: ctx.nextCommandId("set-aside"),
+        threadId: tid,
+        requestId: RuntimeRequestId.make(requestId),
       }),
   }),
 

@@ -87,6 +87,7 @@ describe("GitCafe repository page URLs", () => {
     for (const [pageUrl, expected] of [
       ["https://git.cafe/o8-run/oper8/commits/main", "https://git.cafe/o8-run/oper8"],
       ["https://git.cafe/o8-run/oper8/releases", "https://git.cafe/o8-run/oper8"],
+      ["https://git.cafe/o8-run/oper8#install", "https://git.cafe/o8-run/oper8"],
       [
         "https://alice:tok@staging.git.cafe:8443/o8-run/oper8/pulls/?state=open#top",
         "https://alice:tok@staging.git.cafe:8443/o8-run/oper8",

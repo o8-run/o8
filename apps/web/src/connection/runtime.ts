@@ -82,12 +82,13 @@ const layerConnection = BackgroundActivityReporter.layer.pipe(
 /**
  * A guest has no session here. Building the connection would open the page origin's environment
  * with whatever cookie this browser holds, plus every environment saved in it, so on the guest
- * page the runtime fails to build and every atom on it keeps its empty value.
+ * page the runtime fails to build and every atom on it keeps its empty value. The page that asks
+ * to let an app in only talks to its own server, so it must not sign this browser in elsewhere.
  */
 const layerForPage = Layer.unwrap(
   Effect.suspend((): Effect.Effect<typeof layerConnection> =>
-    isGuestPage()
-      ? Effect.die(new Error("The guest page has no environment connection."))
+    isGuestPage() || window.location.pathname === "/connect-agent"
+      ? Effect.die(new Error("This page has no environment connection."))
       : Effect.succeed(layerConnection),
   ),
 );

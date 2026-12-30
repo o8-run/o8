@@ -1,4 +1,7 @@
+import { ProjectId, ThreadId } from "@oper8/contracts/baseSchemas";
+import type { O8Bot } from "@oper8/contracts/o8Bots";
 import { OrchestratorMcpFailure } from "@oper8/contracts/orchestratorMcp";
+import { RuntimeMode } from "@oper8/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -114,7 +117,62 @@ const O8BotAssignTool = Tool.make("o8_bot_assign", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const BotName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
+const BotAbout = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+  description: "What it is for, in one plain line for the user.",
+});
+const BotInstructions = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(20_000));
+
+const O8BotCreateTool = Tool.make("o8_bot_create", {
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: botDependencies,
+  description:
+    "Make a bot, only when the user asks for one: an assistant with a chat, memory, schedule and page of its own. It starts with this chat's project, model and access unless told otherwise. Send its chat a message to set it going.",
+  parameters: Schema.Struct({
+    name: BotName,
+    about: BotAbout,
+    instructions: BotInstructions,
+    chatId: Schema.optional(ThreadId).annotate({
+      description:
+        "An existing chat that becomes the bot, with all it knows, its schedules, project, model and access.",
+    }),
+    projectId: Schema.optional(ProjectId),
+    runtimeMode: Schema.optional(RuntimeMode),
+  }),
+  success: Schema.Struct({
+    botId: Schema.String,
+    handle: Schema.String,
+    threadId: Schema.String,
+  }),
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const O8BotUpdateTool = Tool.make("o8_bot_update", {
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: botDependencies,
+  description:
+    "Rename a bot or change what it is for, when the user asks. Only the fields given change.",
+  parameters: Schema.Struct({
+    chatId: Schema.optional(ThreadId).annotate({
+      description: "The bot's own chat. Omit in that chat.",
+    }),
+    name: Schema.optional(BotName),
+    about: Schema.optional(BotAbout),
+    instructions: Schema.optional(BotInstructions).annotate({
+      description: "Replaces all of them. A bot can't change its own.",
+    }),
+  }),
+  success: Schema.Struct({ name: Schema.String, handle: Schema.String }),
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const O8BotToolkit = Toolkit.make(
+  O8BotCreateTool,
+  O8BotUpdateTool,
   O8BotMemoryTool,
   O8BotRememberTool,
   O8BotForgetTool,
@@ -147,6 +205,18 @@ const requireCallerBot = Effect.gen(function* () {
   return { bots, bot };
 });
 
+const readChat = Effect.fn("O8Bots.readChat")(function* (threadId: ThreadId | undefined) {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const chat = threadId === undefined ? null : yield* mapBotError(threads.getThreadShell(threadId));
+  if (chat !== null) return chat;
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message: "A bot can only be made from a chat, and that one is not there.",
+  });
+});
+
+const madeBot = ({ id, handle, threadId }: O8Bot) => ({ botId: id, handle, threadId });
+
 const mapBotError = <A, R>(effect: Effect.Effect<A, { readonly message: string }, R>) =>
   effect.pipe(
     Effect.mapError(
@@ -155,6 +225,84 @@ const mapBotError = <A, R>(effect: Effect.Effect<A, { readonly message: string }
   );
 
 export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
+  o8_bot_create: McpToolAccess.either(
+    ({ chatId }) => chatId !== undefined,
+    // What a bot is told reaches its chat on every turn, so this needs what writing to it needs.
+    McpToolAccess.writesThreads(
+      ({ chatId }) => [chatId],
+      ({ name, about, instructions, chatId }) =>
+        Effect.gen(function* () {
+          const bots = yield* BotService.BotService;
+          const chat = yield* readChat(chatId);
+          return madeBot(
+            yield* mapBotError(
+              bots.create({
+                name,
+                about,
+                instructions,
+                projectId: chat.projectId,
+                existingThreadId: chat.id,
+              }),
+            ),
+          );
+        }),
+    ),
+    // A bot is a chat that works on its own, so making one needs what starting a chat needs.
+    McpToolAccess.startsThreads(
+      ({ runtimeMode }) => ({ runtimeMode, interactionMode: "default" as const }),
+      ({ name, about, instructions, projectId }, { runtimeMode }) =>
+        Effect.gen(function* () {
+          const { thread } = yield* McpInvocationContext.McpInvocationContext;
+          const bots = yield* BotService.BotService;
+          const chat = yield* readChat(thread?.threadId);
+          return madeBot(
+            yield* mapBotError(
+              bots.create({
+                name,
+                about,
+                instructions,
+                projectId: projectId ?? chat.projectId,
+                modelSelection: chat.modelSelection,
+                runtimeMode,
+              }),
+            ),
+          );
+        }),
+      { refused: "make bots here" },
+    ),
+  ),
+  o8_bot_update: McpToolAccess.writesThreads(
+    ({ chatId }) => [chatId],
+    ({ chatId, name, about, instructions }) =>
+      Effect.gen(function* () {
+        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        const bots = yield* BotService.BotService;
+        const target = chatId ?? thread?.threadId;
+        const bot = target === undefined ? null : yield* mapBotError(bots.getBotByThreadId(target));
+        if (bot === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "That chat is not a bot's.",
+          });
+        }
+        if (instructions !== undefined && target === thread?.threadId) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "A bot can't change its own instructions. Keep what the user said with o8_bot_remember, or ask them to change it in Bot settings.",
+          });
+        }
+        const { name: called, handle } = yield* mapBotError(
+          bots.update({
+            botId: bot.id,
+            ...(name === undefined ? {} : { name, handle: name }),
+            ...(about === undefined ? {} : { about }),
+            ...(instructions === undefined ? {} : { instructions }),
+          }),
+        );
+        return { name: called, handle };
+      }),
+  ),
   o8_bot_memory: McpToolAccess.reads(({ offset }) =>
     Effect.gen(function* () {
       const { bots, bot } = yield* requireCallerBot;

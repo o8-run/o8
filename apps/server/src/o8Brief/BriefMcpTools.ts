@@ -96,7 +96,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8BriefToolkit, {
       };
     }),
   ),
-  // The fresh chat keeps this one's modes and carries no link, so no linked chat may start it.
+  // The fresh chat keeps this one's modes, so only the person carries on work a link started.
   o8_brief_carry_on: McpToolAccess.startsThreads(
     () => ({}),
     () =>

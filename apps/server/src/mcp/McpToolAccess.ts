@@ -188,11 +188,17 @@ export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A
 
 export const actsAsCaller = <P, A, E, R>(
   handle: (params: P, activeRunId: RunId | null) => Effect.Effect<A, E, R>,
+  options?: { readonly linkedCallers: { readonly refused: string } },
 ) =>
   declare(
     (params: P) =>
       requireThreadCaller.pipe(
         Effect.andThen(writingCaller),
+        Effect.tap((caller) =>
+          options === undefined
+            ? Effect.void
+            : assertNotLinked(caller, options.linkedCallers.refused),
+        ),
         Effect.flatMap(({ caller }) => handle(params, caller?.activeRunId ?? null)),
       ),
     undefined,

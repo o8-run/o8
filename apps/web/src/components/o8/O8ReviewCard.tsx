@@ -30,6 +30,7 @@ import { o8ReviewLoop } from "../../state/o8ReviewLoop";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { Button } from "../ui/button";
+import { HoldButton } from "../ui/hold-button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -95,7 +96,7 @@ export function useReviewStatusLabel(loop: O8ReviewLoop) {
           ? gt`Author pushed nothing`
           : gt`Ready to merge`;
     case "merging":
-      return gt`Merging`;
+      return loop.waitsForHost === true ? gt`Waiting to merge` : gt`Merging`;
     case "merged":
       return loop.mergesItself === true ? gt`Merged on its own` : gt`Merged`;
     case "closed":
@@ -281,10 +282,10 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
     return false;
   };
 
-  const confirmMerge = () => {
+  const { risk } = describeO8Review(loop);
+  const mergeQuestion = () => {
     const { repository, number } = loop;
     const question = gt`Merge #${{ number }} into ${{ repository }}?`;
-    const { risk } = describeO8Review(loop);
     const warning =
       risk === "not-passed"
         ? gt`The review did not pass it. It goes in right away.`
@@ -293,13 +294,14 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
           : risk === "test-failed"
             ? gt`It did not pass its test. It goes in right away.`
             : gt`It goes in right away.`;
-    return requestConfirmDialog(`${question}\n${warning}`);
+    return `${question}\n${warning}`;
   };
 
   /** What became of it: a pull request that changed or conflicts is not merged yet. */
   const approve = async (options?: { readonly confirmed: boolean }) => {
     if (loop.headSha === null || busy) return null;
-    if (options?.confirmed !== true && (await confirmMerge()) !== true) return null;
+    if (options?.confirmed !== true && (await requestConfirmDialog(mergeQuestion())) !== true)
+      return null;
     setBusy(true);
     const result = await runApprove({
       environmentId,
@@ -332,6 +334,9 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
     setNote,
     approve,
     sendBack,
+    mergeQuestion: mergeQuestion(),
+    /** Nothing speaks against merging, so there is nothing to read first. */
+    mergeIsClean: risk === null,
     canApprove: !busy && mayApprove && loop.headSha !== null,
     canSendBack: !busy && maySendBack,
   };
@@ -476,7 +481,17 @@ export function ReviewAnswer(props: {
         >
           {note !== null ? gt`Send` : loop.reviewOnly === true ? gt`Review again` : gt`Send back`}
         </Button>
-        {!waiting || (passed && props.passedMergesElsewhere === true) ? null : (
+        {!waiting ||
+        (passed && props.passedMergesElsewhere === true) ? null : actions.mergeIsClean ? (
+          <HoldButton
+            key={loop.headSha}
+            size="compact"
+            label={gt`Hold to merge`}
+            question={actions.mergeQuestion}
+            disabled={!actions.canApprove}
+            onHeld={() => void actions.approve({ confirmed: true })}
+          />
+        ) : (
           <Button
             size="compact"
             variant={passed ? "default" : "outline"}

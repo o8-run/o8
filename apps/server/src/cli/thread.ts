@@ -306,7 +306,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         // the project's default mode, never at this ceiling by default.
         access: "full-access",
         peerLink: false,
-        client: { deviceType: "bot" },
+        client: { deviceType: "bot", os: EnvironmentAuth.OWN_MACHINE_CLIENT_OS },
       }),
       (session) =>
         environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),

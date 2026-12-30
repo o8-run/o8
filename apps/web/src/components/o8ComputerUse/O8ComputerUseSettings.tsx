@@ -8,9 +8,9 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8ComputerUse } from "../../state/o8ComputerUse";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SavedSwitch } from "../o8/SavedSwitch";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 
 function O8ComputerUseSettingsSection() {
@@ -30,7 +30,6 @@ function O8ComputerUseSettingsSection() {
   if (environmentId === null) return null;
   const snapshot = snapshotResult.data;
   const enabled = snapshot?.settings.enabled ?? false;
-  const allowCoordinates = snapshot?.settings.allowCoordinateFallback ?? false;
 
   const save = async (patch: O8ComputerUseUpdateInput) => {
     const result = await updateSettings({ environmentId, input: patch });
@@ -70,11 +69,11 @@ function O8ComputerUseSettingsSection() {
             : gt`Agents can read, click and type in open apps.`
         }
         control={
-          <Switch
-            aria-label={gt`Use apps on this computer`}
-            checked={enabled}
-            disabled={snapshot === null}
-            onCheckedChange={(checked) => void save({ enabled: checked })}
+          <SavedSwitch
+            saved={snapshotResult}
+            read={(data) => data.settings.enabled}
+            label={gt`Use apps on this computer`}
+            onChange={(checked) => void save({ enabled: checked })}
           />
         }
       />
@@ -82,11 +81,12 @@ function O8ComputerUseSettingsSection() {
         title={gt`Click anywhere on screen`}
         description={gt`Off, agents only use buttons and fields an app names. On, they can also click a spot by its position.`}
         control={
-          <Switch
-            aria-label={gt`Click anywhere on screen`}
-            checked={allowCoordinates}
+          <SavedSwitch
+            saved={snapshotResult}
+            read={(data) => data.settings.allowCoordinateFallback}
+            label={gt`Click anywhere on screen`}
             disabled={!enabled}
-            onCheckedChange={(checked) => void save({ allowCoordinateFallback: checked })}
+            onChange={(checked) => void save({ allowCoordinateFallback: checked })}
           />
         }
       />
@@ -115,5 +115,5 @@ function O8ComputerUseSettingsSection() {
 
 export const O8ComputerUseWebFeature = defineO8WebFeature({
   id: "o8.computer-use",
-  settingsSection: O8ComputerUseSettingsSection,
+  settings: { page: "/settings/tools", section: O8ComputerUseSettingsSection },
 });

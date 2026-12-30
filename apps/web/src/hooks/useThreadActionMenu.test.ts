@@ -109,6 +109,10 @@ vi.mock("@oper8/client-runtime/state/project-grouping", () => ({
 }));
 vi.mock("../cloud/o8ThreadLinks", () => ({ o8ThreadLinkOrigin: () => "https://o8.example" }));
 vi.mock("../repoNotes", () => ({ openRepoNotes: vi.fn() }));
+vi.mock("../components/o8Bots/turnIntoBot", () => ({
+  canTurnThreadIntoBot: () => false,
+  useTurnThreadIntoBot: () => vi.fn(),
+}));
 vi.mock("../sidebarProjectGrouping", () => ({
   buildPhysicalToLogicalProjectKeyMap: () => new Map(),
 }));

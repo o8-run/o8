@@ -15,7 +15,7 @@ export const everyO8ReviewAtom = Atom.make((get) => {
     return { environmentId, result };
   });
   return {
-    isPending: answers.some(({ result }) => AsyncResult.isInitial(result)),
+    isPending: answers.length === 0 || answers.some(({ result }) => AsyncResult.isInitial(result)),
     reviews: answers.flatMap(({ environmentId, result }): ReadonlyArray<EnvironmentO8Review> =>
       (AsyncResult.getOrElse(result, () => null)?.loops ?? []).map((loop) => ({
         environmentId,

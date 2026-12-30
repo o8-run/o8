@@ -10,6 +10,7 @@ import {
 } from "@oper8/contracts/readAloud";
 import type * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { setBackgroundUse } from "./connection/backgroundUse.ts";
 import type { PreparedConnection } from "./connection/model.ts";
 import {
   getSpeechSynthesisModels,
@@ -22,7 +23,9 @@ import {
   readAloudBlockFrom,
   readAloudPosition,
   readAloudSentenceEnds,
+  READ_ALOUD_LETTERS_PER_SECOND,
   readAloudSentenceStart,
+  readAloudSkip,
   readAloudSpeech,
   smoothReadAloudLevel,
   splitReadAloudSpans,
@@ -74,6 +77,9 @@ export function createReadAloudWarmup(
   };
 }
 
+/** How far the back and ahead buttons of a player go. */
+export const READ_ALOUD_SKIP_SECONDS = 10;
+
 /** A word as UTF-16 offsets in the text a playback speaks. */
 export type SpokenWord = { readonly start: number; readonly end: number };
 
@@ -86,8 +92,11 @@ export type SpeechPlayback = {
   words?: (listener: (word: SpokenWord | null) => void) => () => void;
   /** The offset reading on would start from, for speech that can be placed without its words. */
   position?: () => number;
-  /** Moves to the word at offset `at` of the text it speaks; false while its time is unknown. */
-  seek?: (at: number) => boolean;
+  /**
+   * Moves to the word at offset `at` of the text it speaks; false while its time is unknown.
+   * `near` takes a guess at that time, for a skip that names no word.
+   */
+  seek?: (at: number, near?: boolean) => boolean;
   /** Plays at `speed` from now on, for players that can change rate mid-speech. */
   setSpeed?: (speed: number) => void;
   /** Reports how loud what plays is, from 0 to 1, while it plays; returns the unsubscribe. */
@@ -244,6 +253,10 @@ function levelAt(levels: ReadonlyArray<SpeechSynthesisLevel>, seconds: number) {
  */
 export function createTimedWords(input: {
   readonly text: string;
+  /** The offset in `text` where the audio starts. */
+  readonly from?: number | undefined;
+  /** How much faster than usual the audio itself speaks. */
+  readonly speed?: number;
   readonly load: (
     after: number,
     levelsAfter: number | undefined,
@@ -315,7 +328,25 @@ export function createTimedWords(input: {
   };
   // Highlighting is best effort; the audio plays on without it.
   void load().catch(() => {});
+  const lettersPerSecond = READ_ALOUD_LETTERS_PER_SECOND * (input.speed ?? 1);
+  const position = () => {
+    const word = words[current];
+    if (word) return word.start;
+    const played = (readClock()?.seconds ?? 0) * lettersPerSecond;
+    return Math.min(input.text.length, Math.round((input.from ?? 0) + played));
+  };
   return {
+    /** The offset being spoken, guessed from the time played until its words arrive. */
+    position,
+    /** About when offset `at` is spoken; undefined for what no audio is known to hold yet. */
+    secondsNear: (at: number) => {
+      const word = words.find((entry) => entry.end > at);
+      if (word) return word.startSeconds;
+      const clock = readClock();
+      const behind = position() - at;
+      if (!clock || behind < 0) return undefined;
+      return Math.max(0, clock.seconds - behind / lettersPerSecond);
+    },
     subscribe: (listener: (word: SpokenWord | null) => void) => {
       listeners.add(listener);
       return () => {
@@ -458,6 +489,8 @@ export function createEnvironmentReadAloud(options: {
         timedWords: (clock: () => PlaybackClock, levels: boolean) =>
           createTimedWords({
             text,
+            from,
+            speed: synthesizedSpeed,
             load: (after, levelsAfter, loading) =>
               options.run(getSpeechSynthesisTimings(prepared, token, after, levelsAfter), loading),
             clock,
@@ -559,6 +592,14 @@ export function createReadAloudController(
   const listeners = new Set<() => void>();
   const publish = (next: ReadAloudState) => {
     state = next;
+    // An environment makes the next part of a long reply only while it is connected.
+    const speaker =
+      (next.status === "loading" || next.status === "playing") &&
+      reading !== null &&
+      reading.settings.provider !== "system"
+        ? reading.settings.environmentId
+        : null;
+    setBackgroundUse("read-aloud", speaker === null ? [] : [speaker]);
     for (const listener of listeners) listener();
   };
   // Separate from `state` so a new word re-renders only the message being read.
@@ -597,8 +638,8 @@ export function createReadAloudController(
     readonly words: ReadAloudWords;
     readonly speech: ReadAloudSpeech;
   } | null = null;
-  // Counts starts and user stops, so a start still waiting for its words knows it was superseded.
-  let requests = 0;
+  // A reply can still be waiting for its words while another one plays.
+  let preparing: { id: string } | null = null;
   const release = () => {
     reading = null;
     stopFollowing();
@@ -612,10 +653,11 @@ export function createReadAloudController(
     playback = null;
     publish({ id: null, status: "idle" });
   };
-  const stop = () => {
-    requests++;
-    release();
+  const stopMatching = (matches: (id: string) => boolean) => {
+    if (preparing && matches(preparing.id)) preparing = null;
+    if (state.id !== null && matches(state.id)) release();
   };
+  const stop = () => stopMatching(() => true);
   /**
    * Reads `markdown` aloud from the top, or from the first block that ends after markdown offset
    * `from`, such as the paragraph a user picks.
@@ -631,7 +673,8 @@ export function createReadAloudController(
     resumeAt?: number,
     host: ReadAloudHost = {},
   ) => {
-    const request = ++requests;
+    const request = { id };
+    preparing = request;
     if (settings.provider !== "off" && settings.provider !== "system") platform.primeAudio?.();
     // Only replies with formulas or emoji wait for their words, so others start in the same turn.
     const pendingMath = prepareMath(markdown, settings);
@@ -642,7 +685,8 @@ export function createReadAloudController(
       windowsDrivePaths: host.windowsDrivePaths,
       appOrigins: host.appOrigins,
     };
-    if (request !== requests) return;
+    if (preparing !== request) return;
+    preparing = null;
     const speech = readAloudSpeech(markdown, settings.skipCodeBlocks, words);
     const offset =
       from === undefined
@@ -758,6 +802,12 @@ export function createReadAloudController(
       if (ahead) void ahead.then(dispose, () => {});
     }
   };
+  /** False when the word at `at` is not in the audio playing now, or its time is not known yet. */
+  const seekWithinAudio = (at: number, near?: boolean) => {
+    if (at < chunkFrom || at >= chunkEnd || !playback?.seek?.(at - chunkStart, near)) return false;
+    spokenAt = at;
+    return true;
+  };
   const isReading = (id: string) =>
     reading?.id === id && state.status !== "idle" && state.status !== "error";
   const controller = {
@@ -777,6 +827,7 @@ export function createReadAloudController(
       };
     },
     stop,
+    stopMatching,
     pause() {
       if (disposing || !active || (state.status !== "playing" && state.status !== "loading"))
         return;
@@ -846,9 +897,26 @@ export function createReadAloudController(
       if (!reading || !isReading(id)) return null;
       const at = spokenWordStart(reading.speech, from);
       if (at === undefined) return null;
-      if (at >= chunkFrom && at < chunkEnd && playback?.seek?.(at - chunkStart))
-        return Promise.resolve();
+      if (seekWithinAudio(at)) return Promise.resolve();
       return start(id, reading.markdown, reading.settings, from, true, undefined, reading.words);
+    },
+    /**
+     * Moves about `seconds` of listening ahead, or back when negative, to the start of a sentence.
+     * Ahead of the end it stops; a paused reading stays paused. Null when nothing is being read.
+     */
+    skip(seconds: number) {
+      if (!reading) return null;
+      if (playback?.position) spokenAt = chunkStart + playback.position();
+      const { id, markdown, settings, speech, words } = reading;
+      const at = readAloudSkip(speech.text, spokenAt, seconds, settings.speed);
+      const from = at === null ? undefined : speech.sources.slice(at).find((source) => source >= 0);
+      if (at === null || from === undefined) {
+        stop();
+        return Promise.resolve();
+      }
+      if (seekWithinAudio(at, true)) return Promise.resolve();
+      spokenAt = at;
+      return start(id, markdown, settings, from, true, at, words);
     },
     /** Reads on at `speed`; players that cannot change rate read again from the current word. */
     setSpeed(speed: number) {

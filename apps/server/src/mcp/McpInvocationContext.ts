@@ -1,5 +1,5 @@
 import type { AuthMcpClientAccess } from "@oper8/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type {
   OrchestrationV2LinkedSender,
   OrchestrationV2ThreadReference,
@@ -47,6 +47,8 @@ export interface McpClientCaller {
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
+  /** This computer's own command line, run by its owner. */
+  readonly ownMachine?: boolean | undefined;
   /** When a peer link's session ends unless it is used again, answered as `Oper8-Link-Expires-At`. */
   readonly linkExpiresAt?: DateTime.Utc | undefined;
   /**
@@ -166,6 +168,11 @@ export interface McpInvocationScope {
   readonly requestNamespace: string;
   readonly thread: McpThreadCaller | undefined;
   readonly client: McpClientCaller | undefined;
+  /**
+   * The only projects the caller may touch: set for an app outside oper8, and for the agent of a
+   * chat one takes part in, while the owner limits them. `outsideAppsGate.ts` enforces it.
+   */
+  readonly onlyProjects?: ReadonlySet<ProjectId> | undefined;
   /** False while a managed policy turns links off here. */
   readonly linkedEnvironments?: boolean;
   /** The Agent feedback mode here; `/mcp` reads it per request. Unset is off. */

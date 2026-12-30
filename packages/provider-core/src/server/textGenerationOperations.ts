@@ -210,6 +210,7 @@ export function fromRunner(
         projectTitle: input.projectTitle,
         previousTitle: input.previousTitle,
         forkSource: input.forkSource,
+        referencedThreadTitles: input.referencedThreadTitles,
         linkedContext: input.linkedContext,
         attachments: input.attachments,
         instructions: input.instructions,
@@ -232,6 +233,7 @@ export function fromRunner(
           : `${input.prompt}\n\n${TRANSCRIPTION_JSON_REPLY_INSTRUCTION}`,
         outputSchema: TranscriptionPostProcessingOutput,
         modelSelection: input.modelSelection,
+        responseTimeout: input.responseTimeout,
       });
     });
 

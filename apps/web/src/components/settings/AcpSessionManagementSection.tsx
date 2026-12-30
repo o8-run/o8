@@ -32,6 +32,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { Button } from "../ui/button";
+import { HoldButton } from "../ui/hold-button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
@@ -221,14 +222,9 @@ function InstanceSessionManagement(
 
   const deleteNativeSession = async (session: AcpRegistrySession) => {
     const generation = projectGeneration.current;
-    if (deletingId !== null || session.importedThreadId !== null) return;
-    const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Permanently delete native ACP session "${{ session: session.title ?? session.sessionId }}"?`,
-      { variant: "destructive" },
-    );
     if (
-      generation !== projectGeneration.current ||
-      !confirmed ||
+      deletingId !== null ||
+      session.importedThreadId !== null ||
       !readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope)
     )
       return;
@@ -457,19 +453,18 @@ function InstanceSessionManagement(
                             : gt({ context: "verb" })`Import`}
                       </Button>
                       {canDelete ? (
-                        <Button
-                          type="button"
+                        <HoldButton
                           size="xs"
                           variant="ghost-muted"
+                          label={
+                            deletingId === session.sessionId ? gt`Deleting` : gt`Hold to delete`
+                          }
+                          question={gt`Permanently delete native ACP session "${{ session: session.title ?? session.sessionId }}"?`}
                           disabled={
                             !canOperate || session.importedThreadId !== null || deletingId !== null
                           }
-                          onClick={() => void deleteNativeSession(session)}
-                        >
-                          {deletingId === session.sessionId
-                            ? gt`Deleting`
-                            : gt({ context: "verb, deletes a session" })`Delete`}
-                        </Button>
+                          onHeld={() => void deleteNativeSession(session)}
+                        />
                       ) : null}
                     </div>
                   </div>

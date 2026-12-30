@@ -1,16 +1,17 @@
-import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@oper8/contracts/model";
+import type { ProviderOptionDescriptor } from "@oper8/contracts/model";
 import type { ModelSelection } from "@oper8/contracts/modelSelection";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
+  serviceTierSpeed,
 } from "@oper8/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-export { selectableProviderOptionChoices } from "@oper8/shared/model";
+export { selectableProviderOptionChoices, serviceTierSpeed } from "@oper8/shared/model";
 
 /** The model's reasoning control: a known effort id, or a select its agent marked as reasoning. */
 export function isReasoningControl(descriptor: ProviderOptionDescriptor): boolean {
@@ -94,16 +95,6 @@ export function getTraitSelectChange(
       replaceDescriptorCurrentValue(selected.descriptors, descriptor.id, value),
     ),
   };
-}
-
-/** Custom model presets store translated labels. Providers can also give a named tier their own id. */
-export function serviceTierSpeed(
-  option: ProviderOptionChoice | undefined,
-): "fast" | "ultrafast" | null {
-  if (!option || option.id === "default") return null;
-  if (option.id === "ultrafast") return "ultrafast";
-  if (option.id === "fast" || option.id === "priority") return "fast";
-  return option.label === "Fast" ? "fast" : option.label === "Ultrafast" ? "ultrafast" : null;
 }
 
 export function buildTraitsTriggerDisplay(

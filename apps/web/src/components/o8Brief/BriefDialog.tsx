@@ -1,4 +1,8 @@
-import { threadRuntimeCanArchive } from "@oper8/client-runtime/state/models";
+import {
+  o8BriefIsComing,
+  type O8BriefMoment,
+  o8BriefMoment,
+} from "@oper8/client-runtime/state/o8-brief";
 import type { ThreadId } from "@oper8/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@oper8/contracts/environment";
 import type { O8Brief, O8BriefRule, O8BriefStep } from "@oper8/contracts/o8Brief";
@@ -175,17 +179,16 @@ function BriefBody({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const { brief, failed } = useBrief(threadRef);
   const shell = useQuietThreadShell(threadRef);
   const { allowed, show, strike, request, carryOn } = useBriefCommands(threadRef);
-  // What the page was when the person asked for a new one, so the wait ends when it changes.
-  const version = brief?.updatedAt ?? "none";
-  const [askedAt, setAskedAt] = useState<string | null>(null);
+  const moment = o8BriefMoment(brief, shell);
+  const [askedAt, setAskedAt] = useState<O8BriefMoment | null>(null);
   const [starting, setStarting] = useState(false);
-  const asked = askedAt === version;
+  const asked = o8BriefIsComing(askedAt, moment);
   const earlier = useChat(threadRef, brief?.carriedFrom);
   const newer = useChat(threadRef, brief?.carriedTo);
-  const working = shell !== null && !threadRuntimeCanArchive(shell.runtime);
+  const { working } = moment;
 
   const ask = async () => {
-    setAskedAt(version);
+    setAskedAt(moment);
     if (!(await request())) setAskedAt(null);
   };
 

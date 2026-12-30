@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
+import * as CliError from "effect/cli/CliError";
 
 import {
   BOOT_SERVICE_LAUNCHD_LABEL,
@@ -53,6 +54,10 @@ export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyR
   override get message(): string {
     return `An oper8 server already owns ${this.stateDir}. Stop that server, or use a separate oper8 home and pair with it, then retry. No server was stopped. server-owner.sqlite is the ownership lock; do not delete it while a server is running.`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceError>()(
@@ -64,6 +69,10 @@ export class OlderBootServiceError extends Schema.TaggedError<OlderBootServiceEr
   override get message(): string {
     return `An oper8 background service set up for ${this.baseDir} may still run a release without the ownership lock. On that machine, try \`oper8 update\` and let it restart (or run \`oper8 service restart\` if the update is already installed). If the older launcher cannot update, run \`oper8 service uninstall\`, then reinstall with \`oper8 service install\` from a current CLI. You can also leave the service uninstalled. Pass \`--base-dir ${this.baseDir}\` to each command, and use \`npx oper8@latest\` if \`oper8\` is not installed or is outdated. Then retry. No server was stopped.`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class BootServiceUpdatingError extends Schema.TaggedError<BootServiceUpdatingError>()(
@@ -74,6 +83,10 @@ export class BootServiceUpdatingError extends Schema.TaggedError<BootServiceUpda
 
   override get message(): string {
     return `The oper8 background service for ${this.baseDir} is updating. Wait for the update to finish or roll back, then retry.`;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 

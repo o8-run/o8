@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import {
   AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
+  AuthTerminalOperateScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -85,10 +85,11 @@ export const O8ComputerUseRpcs = [
   }),
 ] as const;
 
+// These name a program on this computer and start it, which is more than a setting.
 export const O8_COMPUTER_USE_CLIENT_GUARDED_RPC_SCOPES = {
-  [O8_COMPUTER_USE_WS_METHODS.updateSettings]: AuthSettingsWriteScope,
-  [O8_COMPUTER_USE_WS_METHODS.launchChrome]: AuthSettingsWriteScope,
-  [O8_COMPUTER_USE_WS_METHODS.stopChrome]: AuthSettingsWriteScope,
+  [O8_COMPUTER_USE_WS_METHODS.updateSettings]: AuthTerminalOperateScope,
+  [O8_COMPUTER_USE_WS_METHODS.launchChrome]: AuthTerminalOperateScope,
+  [O8_COMPUTER_USE_WS_METHODS.stopChrome]: AuthTerminalOperateScope,
 } as const;
 
 export const O8_COMPUTER_USE_RPC_SCOPES = {

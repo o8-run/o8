@@ -1,5 +1,10 @@
-import { thrownErrorMessage } from "@oper8/client-runtime/errors";
-import { describeO8Review, type O8ReviewFact } from "@oper8/client-runtime/o8-reviews";
+import {
+  describeO8Review,
+  o8ReviewFactKey,
+  type O8ReviewFact,
+} from "@oper8/client-runtime/o8-reviews";
+import { O8_ASK_ALLOW, o8AskIsHeld } from "@oper8/client-runtime/state/o8-ask-question";
+import { o8ReportWords } from "@oper8/client-runtime/state/o8-customer-reports";
 import {
   type O8Need,
   type O8NeedOf,
@@ -14,23 +19,22 @@ import {
   togglePendingUserInputOptionSelection,
 } from "@oper8/client-runtime/state/pending-user-input";
 import {
-  type AtomCommandResult,
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@oper8/client-runtime/state/runtime";
-import {
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_QUESTION,
   type ThreadUserInputQuestion,
 } from "@oper8/client-runtime/state/thread-requests";
-import { AuthOrchestrationOperateScope } from "@oper8/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@oper8/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
+import type { O8MailVerdict } from "@oper8/contracts/o8Mail";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, ClockIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useO8Ask } from "../../state/o8Ask";
+import { o8CustomerReports } from "../../state/o8CustomerReports";
+import { o8Mail } from "../../state/o8Mail";
+import { useServerConfigs } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -40,15 +44,16 @@ import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalA
 import { PushHooksApprovalDetails } from "../chat/PushHooksApprovalDetails";
 import { AskFacts } from "../o8Ask/AskFacts";
 import { useAskWords } from "../o8Ask/askText";
+import { useStillHere } from "../o8SetAside/useStillHere";
 import { DismissReview, useReviewActions, useReviewerName } from "../o8/O8ReviewCard";
 import type { ReviewOpens } from "../o8/O8ReviewsList";
 import { ReviewPictures } from "../o8/ReviewPictures";
-import { useJobDetail } from "../o8JobLine/jobText";
+import { useJobDetail, useStoppedText } from "../o8JobLine/jobText";
 import { useLineCommands } from "../o8JobLine/useLineCommands";
-import { useInlineActionConfirm } from "../pullRequest/useInlineActionConfirm";
+import { useWorked } from "../o8/useWorked";
 import { Button } from "../ui/button";
+import { answerClassName, HoldAnswer, HoldButton } from "../ui/hold-button";
 import { Textarea } from "../ui/textarea";
-import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export interface NeedBodyProps<Kind extends O8Need["kind"]> extends ReviewOpens {
   readonly need: O8NeedOf<Kind>;
@@ -93,25 +98,6 @@ function Fact(props: { readonly is: keyof typeof FACT; readonly children: ReactN
   );
 }
 
-/** Says why a command failed, and answers whether it worked. */
-function useWorked() {
-  const m = useMessages();
-  return <A, E>(title: string, result: AtomCommandResult<A, E>) => {
-    if (result._tag === "Success") return true;
-    if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title,
-          description: thrownErrorMessage(error, m) ?? String(error),
-        }),
-      );
-    }
-    return false;
-  };
-}
-
 /** A fact about a review in words. */
 function useFactWords(reviewer: string) {
   const gt = useGT();
@@ -132,6 +118,16 @@ function useFactWords(reviewer: string) {
           default:
             return gt`It did not pass its test`;
         }
+      case "breaks-noticed":
+        return gt`${plural(
+          { count: fact.count },
+          {
+            one: part`Its tests caught a mistake made on purpose`,
+            other: part`Its tests caught ${{ count: fact.count }} mistakes made on purpose`,
+          },
+        )}`;
+      case "break-missed":
+        return gt`Its tests missed a mistake made on purpose: ${{ what: fact.what }}`;
       case "found": {
         const { found, fixed } = fact;
         return found === 0
@@ -180,7 +176,6 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
   const gt = useGT();
   const actions = useReviewActions(environmentId, loop);
   const reviewer = useReviewerName(environmentId, loop) ?? gt`The reviewer`;
-  const confirm = useInlineActionConfirm(need.key);
   const { note, setNote } = actions;
 
   const factWords = useFactWords(reviewer);
@@ -197,7 +192,9 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
           ? gt`Not merged yet, its author settles a conflict first`
           : status === "reviewing"
             ? gt`Not merged yet, it changed and is reviewed again`
-            : gt`Not merged`,
+            : status === "merging"
+              ? gt`Merges once its host lets it`
+              : gt`Not merged`,
     );
   };
   const sendBack = async () => {
@@ -213,7 +210,7 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
       )}
       <ul className="flex flex-col gap-1.5">
         {facts.map((fact) => (
-          <Fact key={fact.says === "open" ? fact.id : fact.says} is={fact.tone}>
+          <Fact key={o8ReviewFactKey(fact)} is={fact.tone}>
             {factWords(fact)}
             {fact.says !== "reason" || fact.details === "" ? null : (
               <span className="mt-0.5 line-clamp-3 text-xs leading-4 text-muted-foreground">
@@ -238,14 +235,15 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
       )}
       <Actions>
         {clean ? (
-          <Button
+          <HoldButton
+            key={loop.headSha}
             size="sm"
+            label={gt`Hold to merge`}
+            question={actions.mergeQuestion}
             disabled={!actions.canApprove}
             {...MAIN}
-            {...confirm.props("merge", () => void merged({ confirmed: true }))}
-          >
-            {confirm.isArmed("merge") ? gt`Confirm merge?` : gt`Merge`}
-          </Button>
+            onHeld={() => void merged({ confirmed: true })}
+          />
         ) : null}
         <Button
           size="sm"
@@ -407,16 +405,30 @@ function Question(props: {
             const picked = isPendingUserInputOptionSelected(question, draft, value);
             const help =
               (ask === undefined ? null : askWords.answerHelp(option.label)) ?? option.description;
+            if (ask !== undefined && option.label === O8_ASK_ALLOW && o8AskIsHeld(ask.action)) {
+              return (
+                <HoldAnswer
+                  key={value}
+                  label={askWords.holdToAllow}
+                  question={askWords.allowQuestion(ask.action)}
+                  disabled={props.disabled}
+                  picked={picked}
+                  stacked
+                  onHeld={() => props.onPick(value)}
+                >
+                  <span aria-hidden className="text-xs leading-4 text-muted-foreground" dir="auto">
+                    {help}
+                  </span>
+                </HoldAnswer>
+              );
+            }
             return (
               <button
                 key={value}
                 type="button"
                 aria-pressed={picked}
                 disabled={props.disabled}
-                className={cn(
-                  "flex cursor-pointer flex-col gap-0.5 rounded-lg border bg-background px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:scale-[0.98] motion-safe:transition-transform disabled:cursor-default disabled:opacity-60",
-                  picked ? "border-primary" : "border-input hover:border-primary/60",
-                )}
+                className={answerClassName({ picked, stacked: true })}
                 onClick={() => props.onPick(value)}
               >
                 <span className="text-sm" dir="auto">
@@ -462,6 +474,7 @@ function QuestionNeed(props: NeedBodyProps<"question">) {
   const worked = useWorked();
   const allowed = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
+  const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
   const [drafts, setDrafts] = useState<Record<string, PendingUserInputDraftAnswer>>({});
   const [writing, setWriting] = useState(false);
   const [sending, setSending] = useState(false);
@@ -485,9 +498,23 @@ function QuestionNeed(props: NeedBodyProps<"question">) {
     setSending(false);
     if (worked(gt`Could not send your answer`, result)) onDone(gt`Answered`);
   };
+  const drop = async () => {
+    setSending(true);
+    const result = await dismiss({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.threadId, requestId: request.requestId },
+    });
+    setSending(false);
+    if (worked(gt`Could not drop the question`, result)) onDone(gt`Dropped`);
+  };
 
   return (
     <>
+      {request.setAside ? (
+        <p className="text-sm leading-5 text-muted-foreground">
+          <T>Set aside. The agent went on without it and picks it up when you answer.</T>
+        </p>
+      ) : null}
       {questions.map((question) => (
         <Question
           key={question.id}
@@ -536,6 +563,16 @@ function QuestionNeed(props: NeedBodyProps<"question">) {
         {canWrite && !writing ? (
           <Button size="sm" variant="outline" disabled={disabled} onClick={() => setWriting(true)}>
             {gt`Say something else`}
+          </Button>
+        ) : null}
+        {request.setAside ? (
+          <Button
+            size="sm"
+            variant="ghost-muted"
+            disabled={!allowed || sending}
+            onClick={() => void drop()}
+          >
+            {gt`Drop it`}
           </Button>
         ) : null}
         <OpenChat {...thread} onOpenThread={props.onOpenThread} />
@@ -616,17 +653,223 @@ function JobNeed(props: NeedBodyProps<"job">) {
   );
 }
 
+function ReportNeed(props: NeedBodyProps<"report">) {
+  const { need, onDone } = props;
+  const { environmentId, report } = need;
+  const { projectId, id, threadId } = report;
+  const gt = useGT();
+  const worked = useWorked();
+  const stopped = useStoppedText();
+  const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const command = useAtomCommand(o8CustomerReports.move, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const { rest } = o8ReportWords(report);
+  const move = async (to: "fix" | "close", did: string) => {
+    setBusy(true);
+    const result = await command({ environmentId, input: { projectId, id, move: to } });
+    setBusy(false);
+    if (worked(gt`Could not change the report`, result)) onDone(did);
+  };
+  return (
+    <>
+      {rest === null ? null : (
+        <p className="text-sm leading-5 break-words whitespace-pre-line" dir="auto">
+          {rest}
+        </p>
+      )}
+      {report.expected === null ? null : (
+        <div className="text-sm leading-5">
+          <p className="text-xs text-muted-foreground">{gt`What they expected`}</p>
+          <p className="break-words whitespace-pre-line" dir="auto">
+            {report.expected}
+          </p>
+        </div>
+      )}
+      {report.stopped === null ? null : (
+        <ul>
+          <Fact is="bad">{stopped(report)}</Fact>
+        </ul>
+      )}
+      <Actions>
+        <Button
+          size="sm"
+          disabled={busy || !allowed}
+          {...MAIN}
+          onClick={() => void move("fix", gt`Being fixed`)}
+        >
+          {gt`Fix it`}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !allowed}
+          onClick={() => void move("close", gt`Not a bug`)}
+        >
+          {gt`Not a bug`}
+        </Button>
+        {threadId === null ? null : (
+          <OpenChat
+            environmentId={environmentId}
+            threadId={threadId}
+            onOpenThread={props.onOpenThread}
+          />
+        )}
+      </Actions>
+    </>
+  );
+}
+
+/** One message: a reply is written here, and sent by the owner from their own mail. */
+function MailNeed(props: NeedBodyProps<"mail">) {
+  const { need, onDone } = props;
+  const { environmentId, item } = need;
+  const gt = useGT();
+  const worked = useWorked();
+  const allowed = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const answer = useAtomCommand(o8Mail.answer, { reportFailure: false });
+  const writeReply = useAtomCommand(o8Mail.draft, { reportFailure: false });
+  const saveReply = useAtomCommand(o8Mail.saveDraft, { reportFailure: false });
+  const [reply, setReply] = useState<string | null>(null);
+  const [step, setStep] = useState<"writing" | "saving" | "saved" | null>(null);
+  const [answering, setAnswering] = useState(false);
+  const busy = answering || step === "writing" || step === "saving";
+  const input = { itemId: item.id };
+
+  const say = async (verdict: O8MailVerdict, did: string) => {
+    setAnswering(true);
+    const result = await answer({ environmentId, input: { ...input, verdict } });
+    setAnswering(false);
+    if (worked(gt`Could not change this`, result)) onDone(did);
+  };
+  const write = async () => {
+    setStep("writing");
+    const result = await writeReply({ environmentId, input });
+    setStep(null);
+    if (worked(gt`Could not write a reply`, result) && result._tag === "Success") {
+      setReply(result.value.text);
+    }
+  };
+  const save = async (text: string) => {
+    setStep("saving");
+    const result = await saveReply({ environmentId, input: { ...input, text } });
+    setStep(worked(gt`Could not save the reply`, result) ? "saved" : null);
+  };
+  const link = <a href={item.url} target="_blank" rel="noopener noreferrer" />;
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5 text-sm leading-5" dir="auto">
+        {item.subject === "" ? null : <p className="font-medium break-words">{item.subject}</p>}
+        <p className="line-clamp-10 break-words whitespace-pre-line text-muted-foreground">
+          {item.text}
+        </p>
+      </div>
+      {reply === null || step === "saved" ? null : (
+        <Textarea
+          autoFocus
+          aria-label={gt`Your reply`}
+          rows={5}
+          disabled={busy}
+          value={reply}
+          onChange={(event) => setReply(event.currentTarget.value)}
+        />
+      )}
+      {step === "saved" ? (
+        <ul>
+          <Fact is="good">{gt`Your reply is in your drafts. Send it from there.`}</Fact>
+        </ul>
+      ) : null}
+      <Actions>
+        {step === "saved" ? (
+          <Button size="sm" render={link} {...MAIN}>
+            {gt`Open the mail`}
+          </Button>
+        ) : reply === null ? (
+          <Button size="sm" disabled={busy || !allowed} {...MAIN} onClick={() => void write()}>
+            {step === "writing" ? gt`Writing a reply…` : gt`Write a reply`}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            disabled={busy || !allowed || reply.trim() === ""}
+            {...MAIN}
+            onClick={() => void save(reply)}
+          >
+            {step === "saving" ? gt`Saving…` : gt`Save draft`}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !allowed}
+          onClick={() => void say("done", gt`Done`)}
+        >
+          {gt`Done`}
+        </Button>
+        {reply === null ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !allowed}
+            onClick={() => void say("not-important", gt`Less mail like this`)}
+          >
+            {gt`Not important`}
+          </Button>
+        ) : null}
+        {step === "saved" ? null : (
+          <div className="ml-auto">
+            <Button size="sm" variant="ghost-muted" render={link}>
+              {gt`Open the mail`}
+            </Button>
+          </div>
+        )}
+      </Actions>
+    </>
+  );
+}
+
+/** Reading or using the card tells the server that the owner is there. */
+function StillHere(props: {
+  readonly need: O8NeedOf<"approval" | "question">;
+  readonly children: ReactNode;
+}) {
+  const { need } = props;
+  const supported =
+    useServerConfigs().get(need.environmentId)?.environment.capabilities.o8SetAside === true;
+  const stillHere = useStillHere({
+    threadRef: need.thread,
+    waiting: supported && (need.kind === "approval" || need.request.setAside !== true),
+  });
+  return (
+    <div className="contents" {...stillHere}>
+      {props.children}
+    </div>
+  );
+}
+
 export function NeedBody({ need, ...props }: NeedBodyProps<O8Need["kind"]>) {
   switch (need.kind) {
     case "review":
       return <ReviewNeed need={need} {...props} />;
     case "approval":
-      return <ApprovalNeed need={need} {...props} />;
+      return (
+        <StillHere need={need}>
+          <ApprovalNeed need={need} {...props} />
+        </StillHere>
+      );
     case "question":
-      return <QuestionNeed need={need} {...props} />;
+      return (
+        <StillHere need={need}>
+          <QuestionNeed need={need} {...props} />
+        </StillHere>
+      );
     case "chat":
       return <ChatNeed need={need} {...props} />;
     case "job":
       return <JobNeed need={need} {...props} />;
+    case "report":
+      return <ReportNeed need={need} {...props} />;
+    case "mail":
+      return <MailNeed need={need} {...props} />;
   }
 }

@@ -6,7 +6,7 @@ import {
 import type { ModelSelection } from "@oper8/contracts/modelSelection";
 import type { ServerProviderModel } from "@oper8/contracts/server";
 import type { MuseSettings } from "../settings.ts";
-import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@oper8/shared/git";
+import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@oper8/shared/git";
 import { getModelSelectionStringOptionValue } from "@oper8/shared/model";
 import { extractJsonObject } from "@oper8/shared/schemaJson";
 import * as Effect from "effect/Effect";
@@ -374,7 +374,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     }).pipe(
       timeoutResponse({ operation: "generateBranchName", responseTimeout: input.responseTimeout }),
     );
-    return { branch: sanitizeBranchFragment(generated.branch) };
+    return { branch: formatGeneratedBranchName(generated.branch) };
   });
   const generateThreadTitle: ProviderTextGeneration["generateThreadTitle"] = Effect.fn(
     "MuseTextGeneration.generateThreadTitle",

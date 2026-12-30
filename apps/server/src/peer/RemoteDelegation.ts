@@ -9,6 +9,7 @@ import {
   type ThreadId,
 } from "@oper8/contracts/baseSchemas";
 import { canonicalJsonDigest } from "@oper8/contracts/canonicalDigest";
+import { repositoryGroupingKeyOf } from "@oper8/contracts/environment";
 import type {
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2Subagent,
@@ -50,6 +51,7 @@ import {
   taskPrompt,
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
+import { titleOfBrief, withOwnWords } from "../o8OwnWords/ownWords.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -209,13 +211,13 @@ const make = Effect.gen(function* () {
     );
     // The project's own identity is a one-minute cache that reads blank when
     // cold, so resolve it here, as the other side's oper8_project_list does.
-    const key =
+    const identity =
       here === undefined
-        ? undefined
-        : (yield* repositoryIdentities
+        ? null
+        : yield* repositoryIdentities
             .resolve(here.workspaceRoot)
-            .pipe(Effect.orElseSucceed(() => null)))?.canonicalKey;
-    if (key === undefined) {
+            .pipe(Effect.orElseSucceed(() => null));
+    if (identity === null) {
       return yield* new OrchestratorMcpFailure({
         code: "target_required",
         message: "Pass target.projectId: this thread's project has no repository to match there.",
@@ -232,13 +234,13 @@ const make = Effect.gen(function* () {
       rows.push(...listed.projects);
       cursor = listed.nextCursor;
     }
-    const matches = projectsWithRepository(rows, key);
+    const matches = projectsWithRepository(rows, identity);
     if (matches.length === 1) return matches[0]!.id;
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message:
         matches.length === 0
-          ? `No project there has this repository (${key}). Pass target.projectId; oper8_project_list with this environmentId lists them. To bring the repository there, use oper8_project_clone and then oper8_project_create with this environmentId.`
+          ? `No project there has this repository (${repositoryGroupingKeyOf(identity)}). Pass target.projectId; oper8_project_list with this environmentId lists them. To bring the repository there, use oper8_project_clone and then oper8_project_create with this environmentId.`
           : `Several projects there have this repository: ${matches.map((project) => `${project.title} (${project.id})`).join(", ")}. Pass target.projectId.`,
     });
   });
@@ -377,7 +379,8 @@ const make = Effect.gen(function* () {
       // Both are scoped to the provider session, as every key a caller passes is:
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
-      const task = taskPrompt(input);
+      const brief = taskPrompt(input);
+      const task = yield* withOwnWords(threads, scope.thread.threadId, brief);
       const title = input.title ?? parent.thread.title;
       const launched = yield* forwarding
         .call(scope, ProjectToolkit.tools.oper8_thread_launch, target.environmentId, {
@@ -437,7 +440,7 @@ const make = Effect.gen(function* () {
           parentRunId: parentRun.id,
           parentNodeId,
           task,
-          ...(input.title === undefined ? {} : { title: input.title }),
+          title: input.title ?? titleOfBrief(brief),
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),
           modelSelection: launched.modelSelection,

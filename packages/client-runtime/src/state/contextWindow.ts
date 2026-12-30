@@ -1,8 +1,9 @@
 import type { ModelSelection } from "@oper8/contracts/modelSelection";
-import type {
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2ProviderTurnTokenUsage,
-  OrchestrationV2ProviderThread,
+import {
+  holdsQueue,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2ProviderTurnTokenUsage,
+  type OrchestrationV2ProviderThread,
 } from "@oper8/contracts/orchestrationV2";
 import type { ThreadTokenUsageSnapshot } from "@oper8/contracts/providerRuntime";
 import type { ServerProvider } from "@oper8/contracts/server";
@@ -326,7 +327,7 @@ export function compactBeforeSendTokens(input: {
     !provider.slashCommands.some((command) => command.name === "compact") ||
     resolvePendingHandoff(projection, input.selection, input.providers) !== null ||
     projection.runtimeRequests.some((request) => request.status === "pending") ||
-    projection.runs.some((run) => run.status === "queued" && run.queueHeld === true) ||
+    projection.runs.some(holdsQueue) ||
     (!input.visibleTurnItems.some(
       ({ item }) =>
         item.type === "user_message" &&

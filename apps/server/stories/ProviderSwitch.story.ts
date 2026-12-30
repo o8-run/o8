@@ -35,6 +35,68 @@ describe("Spec: Provider Switch & Context Handoff", () => {
   });
   const { codex, claude } = story.providers;
 
+  const opusModel = { ...claudeModel, model: "claude-opus-4-6" };
+
+  it.effect("answers one message on another model and leaves the chat's own model alone", () => {
+    const t = Thread.ref("model-once");
+    const claudeStory = Story.make({
+      name: "model-once",
+      defaultModel: claudeModel,
+      providers: { codex: { driver: "codex" }, claude: { driver: "claudeAgent" } },
+    });
+    return claudeStory(
+      Story.runningTurn(t, "first"),
+      // Both wait in line; the one after it runs on the chat's own model again.
+      Story.when(
+        Thread.queue(t, "hard one", { modelSelection: opusModel, modelOnce: true }),
+        Thread.queue(t, "easy one"),
+      ),
+      Story.when(Thread.promoteQueued(t, 0)),
+      Story.rejected("OrchestratorDispatchError", /another model/),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "hard one"),
+      // A message that joins the turn joins its model too.
+      Story.when(
+        Thread.send(t, "and this", { modelSelection: claudeModel, deliveryIntent: "steer" }),
+      ),
+      Story.call(Provider.steerTurn, { threadId: t }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "easy one"),
+      Story.emit(Provider.turnCompleted(t)),
+      // Another agent reads the chat, answers once, and hands it back.
+      Story.when(Thread.send(t, "second look", { modelSelection: codexModel, modelOnce: true })),
+      Story.call(claudeStory.providers.claude.unloadThread, { threadId: t }),
+      Story.succeed(claudeStory.providers.claude.unloadThread),
+      Story.turnStarts(t, /second look/),
+      Story.emit(Provider.assistantMessage(t, "CODEX_SAYS")),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.when(Thread.send(t, "go on", { modelSelection: claudeModel })),
+      Story.call(claudeStory.providers.codex.unloadThread, { threadId: t }),
+      Story.succeed(claudeStory.providers.codex.unloadThread),
+      Story.turnStarts(t, /CODEX_SAYS[\s\S]*go on/),
+      Story.projection(t, ({ thread, runs, turnItems }) => {
+        assert.deepEqual(thread.modelSelection, claudeModel);
+        assert.deepEqual(
+          runs.map(({ modelSelection }) => modelSelection.model),
+          [claudeModel, opusModel, claudeModel, codexModel, claudeModel].map(({ model }) => model),
+        );
+        assert.equal(runs[4]?.providerThreadId, runs[0]?.providerThreadId);
+        assert.deepEqual(
+          turnItems.flatMap((item) => (item.type === "user_message" ? [item.modelSwitch] : [])),
+          [
+            undefined,
+            { from: claudeModel, to: opusModel, once: true },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          ],
+        );
+      }),
+    );
+  });
+
   const daily = { freshContext: true, scheduledTaskId: ScheduledTaskId.make("task:daily") };
 
   const askToDelete = (t: ThreadId): ProviderEventBuilder => {

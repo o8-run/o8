@@ -7,10 +7,19 @@ import {
   AuthSettingsWriteScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
+import { EnvironmentSymonErrand } from "./speech.ts";
 
 /** Who speaks for Symon on a call: OpenAI's realtime voice, or Kokoro on the owner's computer. */
 export const O8SymonVoice = Schema.Literals(["live", "kokoro"]);
 export type O8SymonVoice = typeof O8SymonVoice.Type;
+
+/** Work Symon sent to a chat that has not come back yet. */
+export const O8SymonErrandOut = Schema.Struct({
+  ...EnvironmentSymonErrand.fields,
+  /** When he sent it. */
+  at: Schema.String,
+});
+export type O8SymonErrandOut = typeof O8SymonErrandOut.Type;
 
 /** Where Symon stands in this app, pushed as it changes so no screen has to keep asking. */
 export const O8SymonState = Schema.Struct({
@@ -18,7 +27,13 @@ export const O8SymonState = Schema.Struct({
   unread: Schema.Number,
   /** The newest unread one, for a banner; `text` is cut short. */
   newest: Schema.NullOr(
-    Schema.Struct({ seq: Schema.Number, kind: Schema.String, text: Schema.String }),
+    Schema.Struct({
+      seq: Schema.Number,
+      kind: Schema.String,
+      text: Schema.String,
+      /** The chat it came back from. */
+      errand: Schema.optionalKey(EnvironmentSymonErrand),
+    }),
   ),
   /** The start of the last thing he wrote, read or not; an older computer does not send it. */
   said: Schema.optionalKey(Schema.String),
@@ -26,6 +41,8 @@ export const O8SymonState = Schema.Struct({
   readSeq: Schema.Number,
   /** Requests he has not answered yet. */
   waiting: Schema.Number,
+  /** The chats working for him now, oldest first; an older computer does not send it. */
+  out: Schema.optionalKey(Schema.Array(O8SymonErrandOut)),
   /** False when his brain did not answer the last read. */
   reachable: Schema.Boolean,
   voice: O8SymonVoice,

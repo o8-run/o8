@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@oper8/contracts/environment";
 import type { ContextMenuItem } from "@oper8/contracts/ipc";
 import {
   ArchiveIcon,
+  BotIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -41,6 +42,7 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
+  bot: BotIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
@@ -73,6 +75,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
   brief: ["brief", "summary", "fresh chat", "carry on", "start over"],
   notes: ["notes", "o8.md", "repo notes"],
+  "turn-into-bot": ["bot", "assistant", "schedule", "always on"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 

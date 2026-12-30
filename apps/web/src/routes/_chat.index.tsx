@@ -11,7 +11,7 @@ import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
-import { chatToReopen, endLaunch } from "../components/o8Split/firstScreen";
+import { chatToReopen, endLaunch, opensOnStartPage } from "../components/o8Split/firstScreen";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
@@ -73,6 +73,7 @@ function IndexDraftLanding() {
     expectsPrimaryEnvironment();
   // The canvas comes back around the chat it was left on, unless that chat is gone.
   const [lastChat] = useState(chatToReopen);
+  const [toStartPage] = useState(opensOnStartPage);
   const lastShell = useQuietThreadShell(lastChat);
   const reopens = lastChat !== null && lastShell !== null && lastShell.archivedAt === null;
   const waitingForChat = lastChat !== null && lastShell === null && !bootstrapped;
@@ -99,7 +100,7 @@ function IndexDraftLanding() {
     });
   }, [lastChat, reopens, router]);
 
-  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- starts a draft thread in the most recent project, or opens the start page after a long absence, while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
     if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
@@ -110,6 +111,11 @@ function IndexDraftLanding() {
       return;
     }
     startedAttemptRef.current = attempt;
+    if (toStartPage) {
+      endLaunch();
+      void router.navigate({ to: "/needs-you", replace: true });
+      return;
+    }
     void handleNewThread(readNewThreadProjectRef(projectRef), { replace: true })
       .then((opened) => {
         if (opened === null) {
@@ -119,7 +125,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, router, toStartPage]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

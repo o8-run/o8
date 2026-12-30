@@ -162,6 +162,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+o", command: "editor.openFavorite" },
   { key: "mod+shift+[", command: "thread.previous" },
   { key: "mod+shift+]", command: "thread.next" },
+  // Command never reaches a program in the terminal. Elsewhere Ctrl+P is the shells' previous
+  // command and Vim's line up, so the file picker's key takes Shift there.
+  { key: "cmd+p", command: "terminal.insertPath", when: "terminalFocus && isMac" },
+  { key: "ctrl+shift+p", command: "terminal.insertPath", when: "terminalFocus && !isMac" },
   { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
   { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },

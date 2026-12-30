@@ -48,6 +48,12 @@ and permission claims match what the protocol can enforce.
   not fake a mode by auto-answering approvals in oper8. Unoffered stored modes fall back to Supervised.
   Pass native approval and question option IDs through unchanged, and ensure every request can be
   declined.
+- **Setting a request aside needs a turn that can end on it.** `supportsRequestSetAside` lets a
+  question nobody answers stop holding the queue: the adapter answers the native request with "not
+  now" in words the model can act on, and never with an approval. Only Claude declares it, because a
+  denied tool call carries a message back to the model. Codex, Copilot, Cursor, OpenCode, Muse, Kiro,
+  fx, Antigravity, Pi, and generic ACP agents take only a bare decline or cancel, or it is unproven,
+  so their questions keep waiting for the owner.
 - **Hide plan mode unless it produces proposed-plan cards.**
 - **Startup phases come from real signals.** An adapter reports the step a starting turn is on as
   `startupPhase` on its provider session, and only when the protocol says so: a notification or an

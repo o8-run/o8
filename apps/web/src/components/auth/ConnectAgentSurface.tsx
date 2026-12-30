@@ -295,7 +295,15 @@ export function McpConsent({
       <ConnectAgentHeading
         title={gt`Connect ${{ app: details.clientName }}`}
         description={
-          environmentLabel ? (
+          details.pickedProjectsOnly ? (
+            <T>
+              This agent wants to use the threads in the projects you picked for connected apps on{" "}
+              <span className="font-medium text-foreground">
+                <Var>{environmentLabel ?? details.environmentHost}</Var>
+              </span>
+              .
+            </T>
+          ) : environmentLabel ? (
             <T>
               This agent wants to use the threads in every project on{" "}
               <span className="font-medium text-foreground">

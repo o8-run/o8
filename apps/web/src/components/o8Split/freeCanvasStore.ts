@@ -21,6 +21,20 @@ const Label = Schema.Struct({
   to: Schema.Array(Schema.String),
 });
 export type Label = typeof Label.Type;
+const Size = Schema.Struct({ width: Schema.Finite, height: Schema.Finite });
+/**
+ * What the window's size did to the cards along one axis: from `pivot`, a point on the canvas, on
+ * they are `ratio` as large. On screen the pivot went from `from` to `to`.
+ */
+const Squeeze = Schema.Struct({
+  pivot: Schema.Finite,
+  from: Schema.Finite,
+  to: Schema.Finite,
+  ratio: Schema.Finite,
+});
+export type Squeeze = typeof Squeeze.Type;
+const Fit = Schema.Struct({ x: Squeeze, y: Squeeze, zoom: Schema.Finite });
+export type Fit = typeof Fit.Type;
 export const StoredCanvas = Schema.Struct({
   /** Whether the open canvas is on, rather than the tiled layout. */
   free: Schema.Boolean,
@@ -34,6 +48,10 @@ export const StoredCanvas = Schema.Struct({
   cornered: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Text on the canvas itself. */
   labels: Schema.optionalKey(Schema.Record(Schema.String, Label)),
+  /** The window the cards were arranged in, the one they fit now, and what that took. */
+  arranged: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ window: Size, now: Size, fit: Schema.NullOr(Fit) })),
+  ),
 });
 export type StoredCanvas = typeof StoredCanvas.Type;
 
@@ -49,14 +67,20 @@ function readStored(): StoredCanvas {
   }
 }
 
-/** `gliding` is on while a button, rather than the hand, moves the view. */
-export const useFreeCanvas = create<StoredCanvas & { readonly gliding: boolean }>(() => ({
+interface Passing {
+  /** On while a button, rather than the hand, moves the view. */
+  readonly gliding: boolean;
+  /** A card that came forward while too small to use, and so is not the one in use. */
+  readonly passed: string | null;
+}
+export const useFreeCanvas = create<StoredCanvas & Passing>(() => ({
   ...readStored(),
   gliding: false,
+  passed: null,
 }));
 
 export function keepFreeCanvas(): void {
-  const { gliding: _gliding, ...stored } = useFreeCanvas.getState();
+  const { gliding: _gliding, passed: _passed, ...stored } = useFreeCanvas.getState();
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   } catch {
@@ -87,7 +111,10 @@ export function glideTo(change: Partial<Pick<StoredCanvas, "view" | "boxes" | "l
   glide = setTimeout(() => useFreeCanvas.setState({ gliding: false }), 260);
 }
 
-export function raise(id: string): void {
-  const { order } = useFreeCanvas.getState();
-  if (order.at(-1) !== id) setFreeCanvas({ order: [...order.filter((at) => at !== id), id] });
+/** Brings a card forward, and into use unless it was only held by its name. */
+export function raise(id: string, use = true): void {
+  const { order, passed } = useFreeCanvas.getState();
+  const front = order.at(-1) === id;
+  if (use ? passed === id : !front) useFreeCanvas.setState({ passed: use ? null : id });
+  if (!front) setFreeCanvas({ order: [...order.filter((at) => at !== id), id] });
 }

@@ -13,8 +13,6 @@ import * as TestSourceControlHost from "@oper8/source-control-testing/TestSource
 import * as GitHubChangeRequestTemplate from "./gitHubChangeRequestTemplate.ts";
 
 const TEMPLATE_DIRECTORIES = [
-  ".github/PULL_REQUEST_TEMPLATE",
-  ".github/Pull_Request_Template",
   ".GITHUB/PULL_REQUEST_TEMPLATE",
   "Docs/Pull_Request_Template",
 ] as const;

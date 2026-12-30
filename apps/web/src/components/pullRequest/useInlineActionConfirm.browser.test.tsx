@@ -1,3 +1,4 @@
+import { holdDown } from "../../../test/holdDown";
 import { fakeTimers, render } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, userEvent } from "vite-plus/test/browser";
@@ -81,17 +82,19 @@ it.each(["merge", "enable-auto-merge"] as const)(
       />
     );
     await using screen = await render(control("Checking stack membership…"));
-    using _timers = fakeTimers();
     const button = screen.getByRole("button");
     await userEvent.tab();
     await expect.element(button).toHaveFocus();
     await expect.element(button).toHaveAccessibleDescription("Checking stack membership…");
     await userEvent.keyboard("{Enter}{Enter} ");
+    await holdDown(button.element());
     expect(perform).not.toHaveBeenCalled();
     await screen.rerender(control(null));
     await userEvent.click(button);
     expect(perform).not.toHaveBeenCalled();
-    await clickAgain();
+    // Merging can't be taken back, so it is held; auto-merge can, so it asks once more.
+    if (primaryAction === "merge") await holdDown(button.element());
+    else await clickAgain();
     expect(perform).toHaveBeenCalledExactlyOnceWith(primaryAction, "squash");
   },
 );

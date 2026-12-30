@@ -7,6 +7,7 @@ import type {
 import type { PreviewAnnotationPayload } from "@oper8/contracts/ipc";
 import type { UserInputQuestion } from "@oper8/contracts/providerRuntime";
 import {
+  isForwardedAnswer,
   projectComposerContextForProvider,
   replaceComposerContextReferences,
 } from "@oper8/shared/composerContextReferences";
@@ -66,7 +67,7 @@ export function projectPendingUserInputAnswer(
   return replaceComposerContextReferences(answer, (reference) => {
     const record = recordsById.get(reference.contextId);
     if (record?.kind !== reference.kind) return reference.source;
-    return record.kind === "thread"
+    return record.kind === "thread" && !isForwardedAnswer(record)
       ? formatThreadLink(record, reference.label)
       : projectComposerContextForProvider({ text: reference.source, records: [record] });
   });

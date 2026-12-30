@@ -24,6 +24,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { DEFAULT_HOSTED_APP_URL } from "@oper8/shared/connectAuth";
 
 import * as CloudLink from "../cloud/CloudLink.ts";
+import * as OutsideAppsService from "../o8OutsideApps/OutsideAppsService.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
@@ -92,6 +93,7 @@ export const layerWithLinkState = <E = never>(
       const oauth = yield* McpOAuth.McpOAuth;
       const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
+      const outsideApps = yield* Effect.serviceOption(OutsideAppsService.OutsideAppsService);
       const hostedAppUrl = yield* agentApprovalAppUrlConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HOSTED_APP_URL),
       );
@@ -187,11 +189,17 @@ export const layerWithLinkState = <E = never>(
             if ("redirectTo" in resolved) return resolved;
             const urls = yield* requestUrls;
             const session = yield* oauth.approvingSession(request, resolved);
+            // The limit does not hold a linked computer of the owner's.
+            const pickedProjectsOnly =
+              Option.isSome(outsideApps) &&
+              !resolved.client.peerLink &&
+              (yield* outsideApps.value.isLimited);
             yield* noStore;
             return {
               clientName: resolved.client.name,
               redirectHost: new URL(resolved.redirectUri).host,
               environmentHost: new URL(urls.issuer).host,
+              ...(pickedProjectsOnly ? { pickedProjectsOnly } : {}),
               ...(oauth.runtimeModeCeiling === undefined
                 ? {}
                 : { runtimeModeCeiling: oauth.runtimeModeCeiling }),

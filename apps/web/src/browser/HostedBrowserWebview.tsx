@@ -442,7 +442,9 @@ export function HostedBrowserWebview(props: {
       style={{
         ...wrapperStyle,
         overscrollBehavior: "contain",
-        ...(active && canvas ? { clipPath: canvas.clip } : {}),
+        ...(active && canvas
+          ? { clipPath: canvas.clip, maskImage: canvas.mask, maskComposite: "intersect" }
+          : {}),
         ...(active && canvasScale !== 1
           ? { transform: `scale(${canvasScale})`, transformOrigin: "0 0" }
           : {}),

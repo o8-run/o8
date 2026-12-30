@@ -1,5 +1,6 @@
-import type { EnvironmentSymonTalkLine } from "@oper8/contracts/speech";
+import { SYMON_CALL_NOTE, type EnvironmentSymonTalkLine } from "@oper8/contracts/speech";
 
+import { isGoodbye } from "./symonGoodbye.ts";
 import { createSpeechGate } from "./symonSpeechGate.ts";
 import { createTalkOverGate, isTalkingOver } from "./symonTalkOver.ts";
 
@@ -36,6 +37,11 @@ export interface SymonCallEars {
   readonly isOpen?: () => boolean;
   /** Loudness now, 0 to 1. */
   readonly level: () => number;
+  /**
+   * How loud it was before this call began, from a microphone that was open already and whose
+   * first recording holds it; null while that is not known yet.
+   */
+  readonly earlier?: () => ReadonlyArray<{ readonly ms: number; readonly level: number }> | null;
   /** Loudness while he talks, from a client that hears and speaks at once. */
   readonly levelOver?: () => number;
 }
@@ -48,6 +54,19 @@ export interface SymonCallMouth {
   readonly said?: () => number;
   readonly pause?: () => void;
   readonly resume?: () => void;
+}
+
+/** How a call that nobody looks at ends: by saying goodbye, or by saying nothing. */
+export interface SymonHandsFree {
+  /** What he answers to a goodbye. */
+  readonly goodbye: string;
+  /** What he says before he hangs up because it stayed quiet. */
+  readonly quiet: string;
+  readonly quietMostMs: number;
+  /** They still wait for an answer he promised, so quiet means nothing yet. */
+  readonly isAnswerDue: () => boolean;
+  readonly answerDueMostMs: number;
+  readonly onHangUp: () => void;
 }
 
 type TalkResult = {
@@ -87,8 +106,9 @@ export function createSymonLocalCall(options: {
   readonly onEvent: (event: Record<string, unknown>) => void;
   readonly onPhase: (phase: SymonLocalCallPhase) => void;
   readonly onFail: (message: string, reason: "no-words" | "no-answer") => void;
+  readonly handsFree?: SymonHandsFree | undefined;
 }) {
-  const { ears, mouth, onEvent } = options;
+  const { ears, mouth, onEvent, handsFree } = options;
   const gate = createSpeechGate();
   const overGate = createTalkOverGate();
   let lines: Array<EnvironmentSymonTalkLine> = [];
@@ -109,6 +129,9 @@ export function createSymonLocalCall(options: {
   let failures = 0;
   let idleMs = 0;
   let wordsMs = 0;
+  let quietMs = 0;
+  let farewell = false;
+  let caughtUp = !ears.earlier;
   let speech: AbortController | null = null;
   let saying = "";
   let voicing = false;
@@ -134,6 +157,8 @@ export function createSymonLocalCall(options: {
     said.push({ role: "user", text: cutOff ? `${CUT_OFF} ${words}` : words });
     cutOff = false;
     owesReply = true;
+    quietMs = 0;
+    farewell = handsFree !== undefined && isGoodbye(words);
   };
   const goOn = () => {
     held = false;
@@ -203,6 +228,7 @@ export function createSymonLocalCall(options: {
   /** Decides what comes next whenever something finished: answer, or go back to listening. */
   const settle = () => {
     if (closed || busy || transcribing) return;
+    if (handsFree && farewell) return void hangUp(handsFree, handsFree.goodbye);
     if (owesReply && pending.size === 0) {
       // Mid-sentence, the reply waits for the rest of it.
       if (!hearing) void respond();
@@ -260,10 +286,45 @@ export function createSymonLocalCall(options: {
       if (heardOf !== null) keepOnlySaid(heardOf);
       onEvent({ type: "response.done" });
     }
+    goOnListening();
+  };
+  const goOnListening = () => {
     busy = false;
     if (over) heardWords(over);
     over = "";
     settle();
+  };
+
+  /** Says one last thing, unless they talk over it because they were not done. */
+  const hangUp = async (call: SymonHandsFree, lastWords: string) => {
+    busy = true;
+    farewell = false;
+    stopListening();
+    await say(lastWords);
+    if (closed) return;
+    if (over) goOnListening();
+    else call.onHangUp();
+  };
+
+  /** What was said before this call began is in its first recording; this finds out how it ended. */
+  const catchUp = (earlier: NonNullable<ReturnType<NonNullable<SymonCallEars["earlier"]>>>) => {
+    let talking = false;
+    let spoke = false;
+    let ms = 0;
+    for (const piece of earlier) {
+      for (ms += piece.ms; ms >= TICK_MS; ms -= TICK_MS) {
+        const heard = gate.feed(piece.level, TICK_MS);
+        talking = heard === "speaking";
+        if (heard !== "ended") continue;
+        spoke = true;
+        gate.reset();
+      }
+    }
+    if (talking) {
+      hearing = invited = true;
+      hearingMs = 0;
+      options.onPhase("hearing");
+    } else if (spoke) readWords();
   };
 
   /** He remembers only what they heard of a sentence that was cut off. */
@@ -298,6 +359,7 @@ export function createSymonLocalCall(options: {
     speech = null;
     // Whoever started talking as he finished is simply heard next.
     held = voicing = false;
+    quietMs = 0;
     tailMs = ears.levelOver && !speaking.signal.aborted ? TAIL_MS : 0;
     if (!closed) onEvent({ type: "output_audio_buffer.stopped" });
     return heardOf;
@@ -327,9 +389,22 @@ export function createSymonLocalCall(options: {
       return;
     }
     if (!listening) return;
+    if (!caughtUp) {
+      const earlier = ears.earlier?.() ?? null;
+      if (!earlier) return;
+      caughtUp = true;
+      catchUp(earlier);
+      if (transcribing || hearing) return;
+    }
+    quietMs += TICK_MS;
     if (!invited && (ears.isOpen?.() ?? true)) invite();
     const heard = gate.feed(ears.level(), TICK_MS);
     if (heard === "waiting") {
+      if (handsFree) {
+        const isDue = pending.size > 0 || handsFree.isAnswerDue();
+        if (quietMs >= (isDue ? handsFree.answerDueMostMs : handsFree.quietMostMs))
+          return void hangUp(handsFree, handsFree.quiet);
+      }
       idleMs += TICK_MS;
       if (idleMs < IDLE_MOST_MS) return;
       stopListening();
@@ -363,7 +438,7 @@ export function createSymonLocalCall(options: {
         answers.push({ role: "tool", id, name, text: item.output ?? "" });
       } else if (event.type === "conversation.item.create" && item?.type === "message") {
         const text = (item.content ?? []).map((part) => part.text ?? "").join("\n");
-        const note = `(Not said by them; a note to you.) ${text}`;
+        const note = `${SYMON_CALL_NOTE} ${text}`;
         if (text) said.push({ role: "user", text: note });
       } else if (event.type === "response.create") {
         owesReply = true;

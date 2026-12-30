@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { PhoneOffIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 
@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8Symon } from "../../state/o8Symon";
 import { useEnvironmentQuery } from "../../state/query";
+import { expectsPrimaryEnvironment } from "../../state/shell";
 import { SymonMark } from "../o8/O8Wordmark";
 import { Button } from "../ui/button";
 import { SidebarGroup, useSidebarMobile } from "../ui/sidebar";
@@ -14,7 +15,7 @@ import { toastManager } from "../ui/toast";
 import { stillWaiting, useLastBriefing } from "./lastBriefing";
 import { useSymonCallStatus } from "./SymonCallBar";
 import { endSymonCall, isOnSymonCall, useSymonCall } from "./symonCall";
-import { isSymonOnScreen } from "./symonOnScreen";
+import { isSymonOnScreen, useSymonOnScreen } from "./symonOnScreen";
 
 // The newest message already announced or already there when the app opened, so none repeats.
 let announced: number | null = null;
@@ -24,6 +25,15 @@ function announceUpTo(seq: number): number | null {
   const before = announced;
   announced = seq;
   return before;
+}
+
+let notice: string | null = null;
+function showNotice(toast: Parameters<typeof toastManager.add>[0]): void {
+  notice = toastManager.add(toast);
+}
+function closeNotice(): void {
+  if (notice !== null) toastManager.close(notice);
+  notice = null;
 }
 
 /** One line of what he wrote, without the marks that only mean something once rendered. */
@@ -53,10 +63,11 @@ export function SymonSidebarRow() {
     if (before === null || !newest || newest.seq <= before || isSymonOnScreen()) return;
     // He says it out loud.
     if (isOnSymonCall()) return;
-    toastManager.add({
+    showNotice({
       type: "info",
-      title: newest.kind === "note" ? gt`New from Symon` : gt`Symon answered`,
-      description: newest.text,
+      title:
+        newest.errand?.title ?? (newest.kind === "note" ? gt`New from Symon` : gt`Symon answered`),
+      description: firstWords(newest.text),
       actionProps: { children: gt`Open`, onClick: () => void navigate({ to: "/symon" }) },
     });
   });
@@ -65,13 +76,21 @@ export function SymonSidebarRow() {
     if (latestSeq !== undefined) announce();
   }, [latestSeq]);
 
+  const onScreen = useSymonOnScreen();
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- a toast lives outside React; the page now shows the same words
+  useEffect(() => {
+    if (onScreen) closeNotice();
+  }, [onScreen]);
+
   const waitsForYou = useLastBriefing((last) => stillWaiting(last).length);
 
   const callStatus = useSymonCallStatus();
   const onCall = useSymonCall(({ state }) => state !== null && state.phase !== "ended");
 
-  if (environmentId === null) return null;
+  // His place is held while this computer is still being found, so the list below never moves.
+  if (environmentId === null && !expectsPrimaryEnvironment()) return null;
   const unread = state?.unread ?? 0;
+  const out = state?.out?.length ?? 0;
   const detail = onCall
     ? (callStatus ?? "")
     : !state
@@ -84,7 +103,15 @@ export function SymonSidebarRow() {
             ? firstWords(newest.text)
             : waitsForYou > 0
               ? gt`${{ count: waitsForYou }} waiting for you`
-              : "";
+              : out > 0
+                ? gt`${plural(
+                    { count: out },
+                    {
+                      one: part`${{ count: out }} chat at work`,
+                      other: part`${{ count: out }} chats at work`,
+                    },
+                  )}`
+                : "";
   return (
     <SidebarGroup className="shrink-0">
       <div className="relative">

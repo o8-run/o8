@@ -38,5 +38,9 @@ export function createO8BotsAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentReg
       label: "environment-command:o8-bots:mention",
       tag: O8_BOTS_WS_METHODS.mention,
     }),
+    ask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:o8-bots:ask",
+      tag: O8_BOTS_WS_METHODS.ask,
+    }),
   };
 }

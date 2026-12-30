@@ -19,7 +19,8 @@ const isWaiting = (check: PullRequestCheck) =>
 
 export type PullRequestDrawerState =
   | { readonly kind: "merged"; readonly onItsOwn: boolean }
-  | { readonly kind: "merging" }
+  /** `waits`: its host has the merge and does it once its queue or its checks let it. */
+  | { readonly kind: "merging"; readonly waits: boolean }
   | { readonly kind: "stopped" }
   | { readonly kind: "repairing-checks"; readonly checks: ReadonlyArray<string> }
   | { readonly kind: "resolving-conflicts" }
@@ -82,7 +83,9 @@ export function resolvePullRequestDrawerState(input: {
   if (loop?.status === "merged" || detail?.state === "merged") {
     return { kind: "merged", onItsOwn: loop?.status === "merged" && loop.mergesItself === true };
   }
-  if (loop?.status === "merging" || input.mergePending) return { kind: "merging" };
+  if (loop?.status === "merging" || input.mergePending) {
+    return { kind: "merging", waits: loop?.waitsForHost === true };
+  }
   if (loop?.status === "failed") return { kind: "stopped" };
   if (loop !== null) {
     const repair = o8ReviewRepairNow(loop);

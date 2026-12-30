@@ -3,6 +3,7 @@
 import * as NodeChildProcess from "node:child_process";
 
 import { ProjectId } from "@oper8/contracts/baseSchemas";
+import type { O8ReviewBreak } from "@oper8/contracts/o8ReviewLoop";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -26,8 +27,12 @@ const withProject = <A, E>(
   body: (project: {
     readonly run: (
       command: string,
-      head?: string,
-    ) => Effect.Effect<{ readonly outcome: string; readonly output?: string }>;
+      options?: { readonly head?: string; readonly breaks?: ReadonlyArray<O8ReviewBreak> },
+    ) => Effect.Effect<{
+      readonly outcome: string;
+      readonly output?: string;
+      readonly breaks?: ReadonlyArray<{ readonly what: string; readonly noticed: boolean | null }>;
+    }>;
     readonly restart: Effect.Effect<void>;
     /** Leaves what a crash in the middle of a test leaves; the id of a process still in it. */
     readonly crashed: Effect.Effect<string>;
@@ -96,11 +101,18 @@ const withProject = <A, E>(
       ),
     );
     return yield* body({
-      run: (command, head = "change") =>
+      run: (command, { head = "change", breaks = [] } = {}) =>
         Effect.gen(function* () {
           const combined = yield* CombinedTest.CombinedTest;
           const [baseSha, headSha] = yield* Effect.all([shaOf("main"), shaOf(head)]);
-          return yield* combined.run({ projectId, workspaceRoot, baseSha, headSha, command });
+          return yield* combined.run({
+            projectId,
+            workspaceRoot,
+            baseSha,
+            headSha,
+            command,
+            breaks,
+          });
         }).pipe(Effect.provide(layer), Effect.orDie),
       restart: CombinedTest.CombinedTest.use(({ sweep }) => sweep).pipe(
         Effect.provide(layer),
@@ -162,9 +174,40 @@ describe("CombinedTest", () => {
           output: "change\nready\nit broke",
         });
         expect(yield* run("no-such-command-here")).toMatchObject({ outcome: "could-not-run" });
-        expect(yield* run("true", "clash")).toEqual({
+        expect(yield* run("true", { head: "clash" })).toEqual({
           outcome: "conflict",
           output: "shared.txt",
+        });
+        expect(yield* leftBehind).toEqual([]);
+      }),
+    ),
+  );
+
+  it.live("says which mistakes made on purpose the test noticed, and takes each back out", () =>
+    withProject(({ run, leftBehind }) =>
+      Effect.gen(function* () {
+        const swap = (what: string, file: string, find: string, replace: string) => ({
+          what,
+          file,
+          find,
+          replace,
+        });
+        const tested = yield* run("grep -q change change.txt", {
+          breaks: [
+            swap("The change is gone", "change.txt", "change", "nothing"),
+            swap("Our side is gone", "shared.txt", "ours", "theirs"),
+            swap("Never there", "change.txt", "no such words", "x"),
+            swap("Outside the copy", "../reports", "1", "2"),
+          ],
+        });
+        expect(tested).toEqual({
+          outcome: "passed",
+          breaks: [
+            { what: "The change is gone", noticed: true },
+            { what: "Our side is gone", noticed: false },
+            { what: "Never there", noticed: null },
+            { what: "Outside the copy", noticed: null },
+          ],
         });
         expect(yield* leftBehind).toEqual([]);
       }),

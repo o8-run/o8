@@ -1,7 +1,5 @@
-import { scopeThreadRef } from "@oper8/client-runtime/environment";
 import { isScratchProject } from "@oper8/client-runtime/state/projects";
 import type { O8Bot } from "@oper8/contracts/o8Bots";
-import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BotIcon, ChevronDownIcon, PlusIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
@@ -11,15 +9,19 @@ import { useProjects, useServerConfigs } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8Bots } from "../../state/o8Bots";
 import { useEnvironmentQuery } from "../../state/query";
-import { buildThreadRouteParams } from "../../threadRoutes";
-import { SidebarGroup } from "../ui/sidebar";
+import { SidebarGroup, useSidebar } from "../ui/sidebar";
 import { BotDialog } from "./BotDialog";
 import { openBotDialog, setBotDialogOpen, useBotDialog } from "./botDialogStore";
+import { useOpenBotPage, useShownBotId, useShownThreadId } from "./useBots";
 
 export function SidebarBotsSection() {
   const gt = useGT();
   const m = useMessages();
-  const navigate = useNavigate();
+  const openBotPage = useOpenBotPage();
+  const shownBotId = useShownBotId();
+  const shownThreadId = useShownThreadId();
+  const isShown = (bot: O8Bot) => bot.id === shownBotId || bot.threadId === shownThreadId;
+  const { isMobile, setOpenMobile } = useSidebar();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const serverConfigs = useServerConfigs();
   const projects = useProjects()
@@ -48,13 +50,6 @@ export function SidebarBotsSection() {
 
   if (primaryEnvironmentId === null) return null;
 
-  const openBotThread = (bot: O8Bot) => {
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(primaryEnvironmentId, bot.threadId)),
-    });
-  };
-
   const dialog = dialogOpen ? (
     <BotDialog
       key={editingBot?.id ?? "new"}
@@ -63,12 +58,7 @@ export function SidebarBotsSection() {
       environmentId={primaryEnvironmentId}
       projects={projects}
       bot={editingBot}
-      memories={
-        editingBot !== null
-          ? (state?.memories ?? []).filter((memory) => memory.botId === editingBot.id)
-          : []
-      }
-      onCreated={openBotThread}
+      onCreated={(bot) => openBotPage(primaryEnvironmentId, bot.id)}
     />
   ) : null;
   // Symon is the one bot until the person makes another, from the command palette.
@@ -108,8 +98,15 @@ export function SidebarBotsSection() {
               <li key={bot.id} className="group flex items-center gap-1">
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-foreground hover:bg-accent"
-                  onClick={() => openBotThread(bot)}
+                  aria-current={isShown(bot) ? "page" : undefined}
+                  className={cn(
+                    "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-foreground",
+                    isShown(bot) ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
+                  )}
+                  onClick={() => {
+                    if (isMobile) setOpenMobile(false);
+                    openBotPage(primaryEnvironmentId, bot.id);
+                  }}
                 >
                   <span
                     className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-3xs font-semibold text-primary"
@@ -121,7 +118,7 @@ export function SidebarBotsSection() {
                   {isRunning ? (
                     <span
                       className="size-1.5 shrink-0 rounded-full bg-primary"
-                      aria-label={gt`Running background task`}
+                      aria-label={gt`Working`}
                     />
                   ) : null}
                 </button>

@@ -11,6 +11,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import { SYMON_CALL_NOTE, type EnvironmentSymonTalkLine } from "@oper8/contracts/speech";
+
 import { CANVAS_CALL_TOOL, CANVAS_TOOL } from "./symonCanvas.ts";
 
 /** Talking with Symon out loud: the phone holds the call with OpenAI, this computer opens it. */
@@ -323,6 +325,50 @@ export const localCall = (
   system: callInstructions(memory, bots, stillWorkingOn) + LOCAL_VOICE,
   tools: callTools(bots).map(({ type: _, ...tool }) => tool),
 });
+
+const UNLOCK_TOOL = "ask_to_unlock";
+/**
+ * Symon on a locked phone. It knows nothing of the owner's rather than being told to keep quiet,
+ * because whoever holds the phone could talk it out of keeping quiet.
+ */
+const LOCKED = [
+  "You are Symon, the personal assistant of the person this phone belongs to, talking out loud. You are",
+  "measured, warm, direct and specific, and you skip filler, hype and stock closers. Their phone is",
+  "locked, so you cannot tell who is talking. Talk about anything that is not private: questions,",
+  "ideas, thinking something through, passing the time. You do not have their messages, memory, plans,",
+  "mail, calendar, files or projects right now, and you cannot send, change, start or remember",
+  "anything. The moment they want any of that, say in one short sentence that you need the phone",
+  `unlocked for it, and call ${UNLOCK_TOOL} in the same turn. You carry on by yourself once it is`,
+  "unlocked, so do not make them ask twice. Never guess what is in their messages or plans, and do not",
+  "say whether something is there.",
+].join(" ");
+const LOCKED_TOOLS = [
+  {
+    name: UNLOCK_TOOL,
+    description:
+      "They want something of the owner's, such as their messages, plans or files, or want something done. Waits for the unlock.",
+    parameters: { type: "object", properties: {} },
+  },
+];
+const ANSWER_WAITS = `${SYMON_CALL_NOTE} An answer they waited for is here. Say so without saying what it is about, and call ${UNLOCK_TOOL}.`;
+
+/** The same call while the phone is locked: only what was said out loud, without what was looked up. */
+export const lockedCall = (lines: ReadonlyArray<EnvironmentSymonTalkLine>) => {
+  const isNote = (line: EnvironmentSymonTalkLine) =>
+    line.role === "user" && line.text.startsWith(SYMON_CALL_NOTE);
+  const heard = lines.flatMap((line): EnvironmentSymonTalkLine[] => {
+    if (line.role === "tool" || isNote(line) || !line.text) return [];
+    return [{ role: line.role, text: line.text }];
+  });
+  return {
+    system: LOCKED + LOCAL_VOICE,
+    tools: LOCKED_TOOLS,
+    lines:
+      heard.at(-1)?.role === "user"
+        ? heard
+        : [...heard, { role: "user" as const, text: ANSWER_WAITS }],
+  };
+};
 
 /**
  * Opens a ten-minute voice session for the phone. The account's own credential stays here.

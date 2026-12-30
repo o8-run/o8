@@ -466,8 +466,11 @@ const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
 
 // Capture login-shell PATH because the server launches provider CLIs by name.
 const RESOLVED_PATH_LINE = `printf 'resolvedPath:%s\\n' "$PATH"`;
+// A profile can export a quoted `~`, which no shell expands.
+export const EXPAND_OPER8_ROOT_LINE = `case "\${OPER8_HOME:-}" in "~" | "~/"*) OPER8_HOME="$HOME\${OPER8_HOME#"~"}" ;; esac`;
 // wsl.exe --exec skips the profile, so the server only sees a profile-exported OPER8_HOME if passed on.
-const OPER8_ROOT_LINE = `printf 'oper8Home:%s\\n' "\${OPER8_HOME:-}"`;
+const OPER8_ROOT_LINE = `${EXPAND_OPER8_ROOT_LINE}
+printf 'oper8Home:%s\\n' "\${OPER8_HOME:-}"`;
 
 const NODE_PTY_PROBE_SCRIPT = (
   linuxServerDir: string,

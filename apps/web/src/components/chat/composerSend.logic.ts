@@ -3,6 +3,7 @@ import type { ThreadContextRecord } from "@oper8/contracts/composerContext";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@oper8/client-runtime/composer-editor/inline-context-references";
+import { isForwardedAnswer } from "@oper8/shared/composerContextReferences";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 
 /** Compare user content, including edited image bytes, without treating upload metadata as an edit. */
@@ -28,14 +29,16 @@ export function composerDraftContentChanged(
   );
 }
 
-/** Attached threads the prompt still links to; replacing linked text leaves stale records. */
+/** Threads the prompt still links to and the agent reads itself; a forwarded answer brings its text. */
 export function referencedThreadContexts(draft: {
   readonly prompt: string;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
 }): ReadonlyArray<ThreadContextRecord> {
   if (draft.threadContexts.length === 0) return [];
   const referenced = new Set(collectInlineContextIds(draft.prompt));
-  return draft.threadContexts.filter((record) => referenced.has(record.contextId));
+  return draft.threadContexts.filter(
+    (record) => !isForwardedAnswer(record) && referenced.has(record.contextId),
+  );
 }
 
 interface ThreadReaders {

@@ -1,12 +1,16 @@
+import { RegistryProvider } from "@effect/atom-react";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@oper8/contracts/baseSchemas";
+import type { EnvironmentO8Ask } from "@oper8/client-runtime/state/o8-ask";
+import { HOLD_MS } from "@oper8/client-runtime/state/o8-hold";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
+import { everyO8AskAtom } from "../../state/o8Ask";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
@@ -29,10 +33,13 @@ const prompt: PendingUserInput = {
   ],
 };
 
-function panel(onToggleOption: (questionId: string, optionValue: string) => boolean) {
+function panel(
+  onToggleOption: (questionId: string, optionValue: string) => boolean,
+  request = prompt,
+) {
   return (
     <ComposerPendingUserInputPanel
-      pendingUserInputs={[prompt]}
+      pendingUserInputs={[request]}
       cwd={undefined}
       threadRef={threadRef}
       respondingRequestIds={[]}
@@ -229,7 +236,9 @@ it("shows the next question from the top after the previous one was scrolled", a
   );
   await using screen = await render(tallPanel(0));
   await expect.element(screen.getByText("Question 1 text")).toBeVisible();
-  const viewport = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  const optionsViewport = () =>
+    screen.getByRole("group").element().closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  const viewport = optionsViewport();
   expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
   viewport.scrollTop = viewport.scrollHeight;
   expect(viewport.scrollTop).toBeGreaterThan(0);
@@ -237,6 +246,55 @@ it("shows the next question from the top after the previous one was scrolled", a
   await screen.rerender(tallPanel(1));
   await expect.element(screen.getByText("Question 2 text")).toBeInTheDocument();
 
-  const current = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
-  expect(current.scrollTop).toBe(0);
+  expect(optionsViewport().scrollTop).toBe(0);
+});
+
+it("takes a held key for a yes that can't be undone, and one press for a no", async () => {
+  const action = {
+    title: "Send the invoice",
+    does: "Sends it to the customer.",
+    reach: "outside",
+    seenBy: "The customer",
+    undo: { possible: false, how: "A sent mail stays sent." },
+    notChecked: null,
+  };
+  const asks = new Map([[prompt.requestId as string, { action } as EnvironmentO8Ask]]);
+  const onToggleOption = vi.fn(() => true);
+  const [question] = prompt.questions;
+  // The card reads the time it first showed.
+  using _timers = fakeTimers();
+  const options = ["Allow this once", "Not now"].map((label) => ({ label, description: label }));
+  await using screen = await render(
+    <RegistryProvider initialValues={[[everyO8AskAtom, asks]]}>
+      {panel(onToggleOption, {
+        ...prompt,
+        questions: [{ ...question!, options, multiSelect: false }],
+      })}
+    </RegistryProvider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Hold to allow" })).toBeVisible();
+  const key = (type: string, digit: string, repeat = false) =>
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent(type, { key: digit, bubbles: true, cancelable: true, repeat }),
+      );
+    });
+  const wait = () => act(() => void vi.advanceTimersByTime(HOLD_MS));
+
+  // Still down from the card before this one.
+  await key("keydown", "1", true);
+  await wait();
+  await key("keyup", "1");
+  await key("keydown", "1");
+  await key("keyup", "1");
+  await wait();
+  expect(onToggleOption).not.toHaveBeenCalled();
+
+  await key("keydown", "1");
+  await key("keydown", "1", true);
+  await wait();
+  expect(onToggleOption.mock.calls).toEqual([["question", "Allow this once"]]);
+
+  await key("keydown", "2");
+  expect(onToggleOption).toHaveBeenLastCalledWith("question", "Not now");
 });

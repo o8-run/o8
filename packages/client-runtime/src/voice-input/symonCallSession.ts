@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date, oper8/no-untranslated-copy -- Clients run a call outside an Effect runtime, and its text is told to the voice model, which speaks the person's language.
 import type { O8SymonVoice } from "@oper8/contracts/o8Symon";
-import type { EnvironmentSymonLiveSession } from "@oper8/contracts/speech";
+import type { EnvironmentSymonLiveSession, EnvironmentSymonMessage } from "@oper8/contracts/speech";
 import * as Schema from "effect/Schema";
 
 import type { PreparedConnection } from "../connection/model.ts";
@@ -20,6 +20,7 @@ import {
   readQuestion,
   readQuickRequest,
   readSymonRequest,
+  sortSymonNews,
   SYMON_CALL_TOOLS,
 } from "./symonCallTools.ts";
 import type { SymonLocalCallPhase } from "./symonLocalCall.ts";
@@ -126,6 +127,13 @@ export function createSymonCallSession(options: {
   readonly showsQuestions?: boolean;
   /** He told them about everything up to here. */
   readonly onRead: (seq: number) => void;
+  /** What the call read of his conversation: all of it as it opens, then only what is new. */
+  readonly onMessages?: (read: {
+    readonly messages: ReadonlyArray<EnvironmentSymonMessage>;
+    readonly isOpening: boolean;
+    /** He still works on something they asked for. */
+    readonly isWorking: boolean;
+  }) => void;
   readonly openLive: (
     input: LineHandlers & { readonly session: typeof EnvironmentSymonLiveSession.Type },
   ) => Promise<SymonCallLine>;
@@ -231,15 +239,14 @@ export function createSymonCallSession(options: {
   const readAnswers = async (): Promise<ReadonlyArray<string> | null> => {
     const read = await run(requests.messages(prepared, seenSeq)).catch(() => null);
     if (!read || isOver()) return null;
-    const answers: string[] = [];
-    const notes: string[] = [];
-    for (const message of read.messages) {
-      seenSeq = Math.max(seenSeq, message.seq);
-      if (message.from !== "symon" || message.kind === "update" || message.kind === "call")
-        continue;
-      if (message.text.trim()) (message.kind === "note" ? notes : answers).push(message.text);
-    }
+    const { answers, notes } = sortSymonNews(read.messages);
+    for (const { seq } of read.messages) seenSeq = Math.max(seenSeq, seq);
     options.onRead(seenSeq);
+    options.onMessages?.({
+      messages: read.messages,
+      isOpening: false,
+      isWorking: read.waiting.length > 0,
+    });
     if (answers.length > 0) {
       if (waiter) waiter.answers.push(...answers);
       else
@@ -272,18 +279,27 @@ export function createSymonCallSession(options: {
     if (!isOver()) set({ working: false });
   };
 
+  let resumed = false;
   /** Opens on where the conversation stands, and picks up what he was still working on. */
   const resume = async () => {
     const read = await run(requests.messages(prepared, 0)).catch(() => null);
     if (!read) return;
+    resumed = true;
     seenSeq = read.messages.reduce((most, message) => Math.max(most, message.seq), seenSeq);
     for (const id of read.waiting) late.add(id);
+    options.onMessages?.({
+      messages: read.messages,
+      isOpening: true,
+      isWorking: read.waiting.length > 0,
+    });
   };
 
   /** Hands a request to his brain on the computer and waits for the answer. */
   const askBrain = async (request: string) => {
     const requestId = newId();
     asked.add(`me:${requestId}`);
+    // Read from the start, every old message would pass for the answer.
+    if (!resumed) await resume();
     const symon = options.watch();
     await run(requests.ask(prepared, requestId, request));
     const deadline = Date.now() + ANSWER_WAIT_MS;

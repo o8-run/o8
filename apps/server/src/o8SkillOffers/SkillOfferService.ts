@@ -32,6 +32,7 @@ import {
   registerO8TurnContextResolver,
   ServerConfig,
 } from "../o8/extensionApi.ts";
+import { FIX_CHAT_PREFIX } from "../o8CustomerReports/reportRules.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -160,6 +161,7 @@ const make = Effect.gen(function* () {
         AND json_extract(message.payload_json, '$.createdBy') = 'user'
         AND json_extract(thread.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
         AND json_extract(thread.payload_json, '$.delegatedFrom') IS NULL
+        AND substr(message.thread_id, 1, ${FIX_CHAT_PREFIX.length}) <> ${FIX_CHAT_PREFIX}
       ORDER BY message.created_at
     `;
     return rows.flatMap((row) => {

@@ -73,6 +73,8 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/access",
   "/settings/about",
   "/settings/open-source-licenses",
+  "/settings/review-loop", // oper8
+  "/settings/inbox", // oper8
 ]);
 
 interface SettingsScopeMenuProps {

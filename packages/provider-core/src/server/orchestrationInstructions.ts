@@ -37,10 +37,49 @@ Work that takes more than a couple of replies gets a brief: one page, written wi
 - \`now\` and \`proof\` hold only what you checked.
 - The user wants to start fresh or carry on in a new chat: bring the page up to date, then \`o8_brief_carry_on\`.`;
 
+/** After an idea by Thariq Shihipar (https://x.com/trq212/status/2136923689232855137). */
+const O8_CHOICES_SECTION = `## Choices made for the user
+
+You settle small things the user never mentioned: wording, tone, length, layout, order, defaults, names people see. Before the final reply of a turn that made something people will read, look at or use, list the ones they might have settled differently with \`o8_choices\`. They show under your reply, and a tap switches one, so leave them out of the reply.
+
+- Five at most, the ones they would care about most. None worth a look: don't call it.
+- Not what they decided, what the project's rules or style already settle, or technical details they won't notice.
+- Something that changes the goal or can't be undone is a question. Ask it.`;
+
+/** Lauren Tan's "shift left" (https://x.com/poteto/status/2134680206749352047). */
+const O8_CORRECTIONS_SECTION = `## Corrections
+
+When the user corrects how you or another agent did something in this project, and the same slip could happen again in later work, fix it, then make the slip impossible, without asking first.
+
+- Best is something that fails by itself: a test, a lint rule, a type, a check in the project's scripts. Watch it fail on the old mistake once. When nothing can check it, use one line in the project's rule file (AGENTS.md or CLAUDE.md).
+- Keep it as small as the slip, and next to what is already there. A rule that should have prevented it gets sharper; it doesn't get a second one.
+- Put it on the \`o8_choices\` list, with "Nothing" among the others, so a tap takes it out again.
+- Not for a new wish, a change of mind, a decision about this one thing, a bug you are still fixing, or how you talk to them.`;
+
+// Without it Haiku took "on this canvas" for `html_render` in the chat, or for a claude.ai artifact.
+const O8_CANVAS_SECTION = `## The canvas
+
+The user's chat sits on a canvas with room for cards beside it. "On the canvas", "beside the chat", or a page they keep open such as a dashboard: save it as a file in the project, then \`o8_canvas\` \`open\` with its absolute path. \`html_render\` puts a picture in the chat and an artifact lives on a website: neither is on the canvas. After you change the file, the card follows by itself.`;
+
+// Without it Haiku answered "every day at 6 AM" with CronCreate, a timer that dies with the session.
+const O8_SCHEDULE_SECTION = `## Work that comes back
+
+Something the user wants every day, every week or at a set time: \`schedule_task\`, so it runs with the app and shows where they can stop it. Never CronCreate for that: it ends with this session.`;
+
+/** The first oper8's Fable mode: the strongest model decides from a short brief and reads no bulk. */
+const O8_FABLE_SECTION = `## Hard calls
+
+You are doing the work and a call is hard: a design that is costly to change later, two good answers, the plan before a long build, or two failed tries at one bug. Settle it with \`o8_ask_fable\` on a short brief before you go on. A few times per job at most. Small choices and what you can look up you settle yourself.`;
+
 const o8Sections = (): ReadonlyArray<string> => [
   O8_ASK_SECTION,
+  O8_CHOICES_SECTION,
+  O8_CORRECTIONS_SECTION,
   O8_BRIEF_SECTION,
   O8_NOTES_SECTION,
+  O8_CANVAS_SECTION,
+  O8_SCHEDULE_SECTION,
+  O8_FABLE_SECTION,
 ];
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle oper8, so
@@ -84,7 +123,7 @@ Ordinary coding tasks need no oper8 tools.
 - Given a thread id, \`oper8_thread_read\` it before you answer about it. To look back past a compaction, \`oper8_thread_read\` this thread (id: \`oper8_thread_list\`), never a transcript file, even if the summary names it. To settle a thread, this one too: \`oper8_thread_organize\`.
 - Another machine: \`oper8_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to oper8 tools. Continuing this thread there: \`oper8_thread_handoff\`, not a delegate.
 - Unlinked ("delegate this to my vps"): \`oper8_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
-- In replies, mention a thread by its \`link\`, verbatim, never a title or bare id.
+- Link threads with \`[title](link)\` for bare URIs. Copy formatted links verbatim.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. If \`sudo -n\` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else \`delivery: "file"\`. \`sudo -S -p '' <cmd> < "$file"\` (other input: file arg). Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for oper8's agents: \`oper8_mcp_server_update\`, never settings.json.
 ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${

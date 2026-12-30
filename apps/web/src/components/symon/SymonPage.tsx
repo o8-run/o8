@@ -1,5 +1,6 @@
 import {
   placeCalls,
+  requestSymonAnswerChat,
   requestSymonAsk,
   requestSymonBriefing,
   requestSymonMessages,
@@ -8,7 +9,7 @@ import {
   symonPageHtml,
 } from "@oper8/client-runtime/voice-input";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
-import type { EnvironmentSymonAttachment } from "@oper8/contracts/speech";
+import type { EnvironmentSymonAttachment, EnvironmentSymonErrand } from "@oper8/contracts/speech";
 import * as Option from "effect/Option";
 import { part, plural, T, useGT } from "gt-react";
 import { ArrowUpIcon, ImageIcon, PhoneIcon, XIcon } from "lucide-react";
@@ -33,6 +34,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ComposerAttachButton } from "../chat/ComposerAttachmentStrip";
 import { ComposerImageThumbnail } from "../chat/ComposerImageThumbnail";
 import { messageActionPillClassName } from "../chat/ComposerPrimaryActions";
+import { ComposerNearRing } from "../chat/ComposerNearRing";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
@@ -42,6 +44,7 @@ import { useShowMainApp } from "../sidebar/mainAppLocation";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SymonBriefing } from "./SymonBriefing";
 import { SymonDecisions } from "./SymonDecisions";
+import { SymonErrandBack, SymonErrandsOut } from "./SymonErrands";
 import { SymonCallBar } from "./SymonCallBar";
 import { keepBriefing, markAnswered, stillWaiting, useLastBriefing } from "./lastBriefing";
 import {
@@ -67,6 +70,8 @@ interface SymonMessage {
   readonly picture?: string | undefined;
   /** On Symon's messages: he sent a page, fetched by message id. */
   readonly page?: boolean | undefined;
+  /** The chat it came back from, or on the person's messages the chat it went straight to. */
+  readonly errand?: EnvironmentSymonErrand | undefined;
   /** Its place in the conversation the server keeps; absent until the server has it. */
   readonly seq?: number;
 }
@@ -223,7 +228,7 @@ export function SymonConversation(props: {
   // While they work through what waits on them, the page stays there instead of following replies.
   // Holds how much Symon had written when they started.
   const [deciding, setDeciding] = useState<number | null>(null);
-  const written = messages.filter(({ from }) => from === "symon").length;
+  const written = messages.filter(({ from, errand }) => from === "symon" && !errand).length;
   const wrote = deciding !== null && written > deciding;
   const staying = deciding !== null && (decisions.length > 0 || thinking || wrote);
   const decide = (label: string) => {
@@ -233,9 +238,17 @@ export function SymonConversation(props: {
   };
   /** The title of the briefing item the next message is about. */
   const [about, setAbout] = useState<string | null>(null);
+  /** The chat the next message goes straight to. */
+  const [to, setTo] = useState<EnvironmentSymonErrand | null>(null);
+  const writeTo = (errand: EnvironmentSymonErrand) => {
+    setAbout(null);
+    setTo(errand);
+  };
   // The briefing sits after everything read before this visit, so news and replies follow it.
-  const [readBefore, setReadBefore] = useState<number | null>(null);
-  if (readBefore === null && symon) setReadBefore(symon.readSeq);
+  const [opened, setOpened] = useState<{ readSeq: number; latestSeq: number } | null>(null);
+  if (opened === null && symon) setOpened({ readSeq: symon.readSeq, latestSeq: symon.latestSeq });
+  const readBefore = opened?.readSeq ?? null;
+  const newsSeq = symon && opened && symon.latestSeq !== opened.latestSeq ? symon.latestSeq : null;
   const briefed = briefing !== null && readBefore !== null;
   const briefingAt = briefed
     ? messages.findLastIndex((message) => message.seq !== undefined && message.seq <= readBefore) +
@@ -260,6 +273,16 @@ export function SymonConversation(props: {
     if (box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_PX)
       box.scrollTop = box.scrollHeight;
   }, [spokenChars, call.state?.phase]);
+
+  const outCount = symon?.out?.length ?? 0;
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- keeps the end of the scroller (a DOM node) in view when what is below it grows
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || briefingLast || staying) return;
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_PX)
+      box.scrollTop = box.scrollHeight;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs again when a chat goes out or comes back, or its computer turns to one
+  }, [to, outCount, briefingLast, staying]);
 
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- watches whether the conversation is in view
   useEffect(() => {
@@ -289,8 +312,8 @@ export function SymonConversation(props: {
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what he writes may change the briefing too
-  }, [prepared, symon?.latestSeq]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- what he writes after the page opened may change the briefing too
+  }, [prepared, newsSeq]);
 
   const collect = useEffectEvent(async () => {
     if (!prepared) return;
@@ -366,17 +389,19 @@ export function SymonConversation(props: {
     text: string,
     pictures: ReadonlyArray<Picture>,
     answers: string | null = null,
-  ) => {
-    if (!prepared) return;
+  ): Promise<boolean> => {
+    if (!prepared) return false;
     if (answers !== null) markAnswered(answers, true);
     const requestId = randomUUID();
+    const id = `me:${requestId}`;
+    let sent = false;
     const previews = await Promise.all(
       pictures.map((picture) => createComposerImageThumbnail(picture.file)),
     );
     setMessages((current) => [
       ...current,
       {
-        id: `me:${requestId}`,
+        id,
         from: "me",
         text,
         at: new Date().toISOString(),
@@ -390,14 +415,40 @@ export function SymonConversation(props: {
         requestSymonAsk(prepared, requestId, text, attachments, answers ?? undefined),
       );
       setWaiting((current) => [...current, requestId]);
+      sent = true;
     } catch {
+      setMessages((current) => current.filter((message) => message.id !== id));
       if (answers !== null) {
         markAnswered(answers, false);
         setDecided(null);
       }
       toastManager.add({ type: "error", title: gt`Symon did not get that` });
     }
-    setSending((current) => current.filter((id) => id !== requestId));
+    setSending((current) => current.filter((pending) => pending !== requestId));
+    return sent;
+  };
+
+  const sendToChat = async (text: string, errand: EnvironmentSymonErrand) => {
+    if (!prepared) return false;
+    const requestId = randomUUID();
+    const id = `me:${requestId}`;
+    setMessages((current) => [
+      ...current,
+      { id, from: "me", text, at: new Date().toISOString(), errand },
+    ]);
+    return runEnvironmentSpeech(
+      requestSymonAnswerChat(prepared, requestId, text, errand.threadId),
+    ).then(
+      () => true,
+      () => {
+        setMessages((current) => current.filter((message) => message.id !== id));
+        toastManager.add({
+          type: "error",
+          title: gt`${{ title: errand.title }} did not get that`,
+        });
+        return false;
+      },
+    );
   };
 
   const picksCard = briefing?.waiting.find(({ fromCards }) => fromCards);
@@ -425,7 +476,10 @@ export function SymonConversation(props: {
             decide(label);
             void send(text, [], title);
           }}
-          onReply={setAbout}
+          onReply={(title) => {
+            setTo(null);
+            setAbout(title);
+          }}
           onReadAnswer={wrote ? () => setDeciding(null) : undefined}
         />
       </SymonBriefing>
@@ -457,6 +511,11 @@ export function SymonConversation(props: {
                     data-symon-message="me"
                     className="flex max-w-[85%] flex-col items-end gap-1.5 self-end"
                   >
+                    {message.errand ? (
+                      <span className="max-w-full truncate text-xs text-muted-foreground">
+                        {gt`To ${{ title: message.errand.title }}`}
+                      </span>
+                    ) : null}
                     {message.images && message.images.length > 0 ? (
                       <div className="flex flex-wrap justify-end gap-1.5">
                         {message.images.map((src) => (
@@ -491,7 +550,14 @@ export function SymonConversation(props: {
                     {(message.picture || message.page) && prepared ? (
                       <SymonSentPicture prepared={prepared} id={message.id} />
                     ) : null}
-                    {message.text ? (
+                    {message.errand && environmentId ? (
+                      <SymonErrandBack
+                        environmentId={environmentId}
+                        errand={message.errand}
+                        text={message.text}
+                        onReply={writeTo}
+                      />
+                    ) : message.text ? (
                       <ChatMarkdown
                         text={message.text}
                         cwd={undefined}
@@ -513,6 +579,11 @@ export function SymonConversation(props: {
             ) : null}
           </div>
         </div>
+        {environmentId && symon?.out && outCount > 0 ? (
+          <div className="px-4 pt-2.5">
+            <SymonErrandsOut environmentId={environmentId} out={symon.out} onReply={writeTo} />
+          </div>
+        ) : null}
         <div className="px-4 not-empty:pt-2.5">
           <SymonCallBar />
         </div>
@@ -522,12 +593,25 @@ export function SymonConversation(props: {
             disabled={!prepared}
             autoFocus={props.autoFocus}
             about={about}
-            onAbout={setAbout}
-            onSend={(text, pictures) => {
+            to={to}
+            onClear={() => {
+              setAbout(null);
+              setTo(null);
+            }}
+            onSend={async (text, pictures) => {
+              if (to !== null) {
+                setTo(null);
+                const sent = await sendToChat(text, to);
+                if (!sent) setTo(to);
+                return sent;
+              }
               if (about === null) setDeciding(null);
               else decide(text || about);
               setAbout(null);
-              void send(about === null ? text : `${about}\n\n${text}`, pictures, about);
+              const words = about === null ? text : `${about}\n\n${text}`;
+              const sent = await send(words, pictures, about);
+              if (!sent) setAbout(about);
+              return sent;
             }}
             onCall={
               SYMON_CALL_AVAILABLE && (call.state === null || call.state.phase === "ended")
@@ -612,14 +696,20 @@ function SymonComposer(props: {
   readonly autoFocus: boolean | undefined;
   /** What of his the message answers. */
   readonly about: string | null;
-  readonly onAbout: (title: string | null) => void;
-  readonly onSend: (text: string, pictures: ReadonlyArray<Picture>) => void;
+  /** The chat the message goes straight to, past him. */
+  readonly to: EnvironmentSymonErrand | null;
+  /** Leaves both, so the message is a plain one to him. */
+  readonly onClear: () => void;
+  /** False when it did not get there. */
+  readonly onSend: (text: string, pictures: ReadonlyArray<Picture>) => Promise<boolean>;
   /** Calls him; absent where calls cannot be placed and while one is on. */
   readonly onCall: (() => void) | undefined;
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState("");
-  const [pictures, setPictures] = useState<ReadonlyArray<Picture>>([]);
+  const [kept, setPictures] = useState<ReadonlyArray<Picture>>([]);
+  // A chat gets words only. Pictures picked before stay for the next message to him.
+  const pictures = props.to === null ? kept : [];
   const [over, setOver] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -634,11 +724,15 @@ function SymonComposer(props: {
   });
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- moves the keyboard to the message box when they choose to answer in words
   useEffect(() => {
-    if (props.about !== null) field.current?.focus({ preventScroll: true });
-  }, [props.about]);
+    if (props.about !== null || props.to !== null) field.current?.focus({ preventScroll: true });
+  }, [props.about, props.to]);
   const sendable = !props.disabled && (draft.trim().length > 0 || pictures.length > 0);
 
   const add = (files: ReadonlyArray<File>) => {
+    if (props.to !== null) {
+      toastManager.add({ type: "error", title: gt`Only Symon takes pictures here` });
+      return;
+    }
     const found = files.filter(isPicture);
     if (found.length < files.length)
       toastManager.add({ type: "error", title: gt`Symon takes pictures only` });
@@ -655,11 +749,15 @@ function SymonComposer(props: {
     field.current?.focus({ preventScroll: true });
   };
 
-  const submit = (text: string) => {
-    if (props.disabled || (text.trim().length === 0 && pictures.length === 0)) return;
-    props.onSend(text.trim(), pictures);
+  const submit = async (words: string) => {
+    const text = words.trim();
+    if (props.disabled || (text.length === 0 && pictures.length === 0)) return;
+    const sending = props.onSend(text, pictures);
     setDraft("");
-    setPictures([]);
+    if (props.to === null) setPictures([]);
+    if (await sending) return;
+    setDraft((typed) => [text, typed].filter(Boolean).join("\n"));
+    if (props.to === null) setPictures((picked) => [...pictures, ...picked].slice(0, MAX_PICTURES));
   };
 
   return (
@@ -668,8 +766,8 @@ function SymonComposer(props: {
       className="px-4 pb-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (speech.blocksSubmission) speech.submitAfterDictation(submit);
-        else submit(draft);
+        if (speech.blocksSubmission) speech.submitAfterDictation((text) => void submit(text));
+        else void submit(draft);
       }}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
@@ -700,6 +798,7 @@ function SymonComposer(props: {
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
           <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName()}>
+            <ComposerNearRing />
             <div
               data-chat-composer-surface="true"
               className={cn(
@@ -707,14 +806,16 @@ function SymonComposer(props: {
                 over && "bg-accent/45 ring-1 ring-inset ring-primary/70",
               )}
             >
-              {props.about !== null ? (
+              {props.about !== null || props.to !== null ? (
                 <div className="flex items-center gap-2 px-4 pt-3 text-xs text-muted-foreground">
-                  <span className="min-w-0 truncate">{props.about}</span>
+                  <span className="min-w-0 truncate">
+                    {props.to === null ? props.about : gt`To ${{ title: props.to.title }}`}
+                  </span>
                   <Button
                     size="icon-tiny"
                     variant="ghost-muted"
-                    aria-label={gt`Not about this`}
-                    onClick={() => props.onAbout(null)}
+                    aria-label={props.to === null ? gt`Not about this` : gt`Write to Symon`}
+                    onClick={props.onClear}
                   >
                     <XIcon aria-hidden />
                   </Button>
@@ -756,9 +857,8 @@ function SymonComposer(props: {
                 autoFocus={props.autoFocus}
                 value={draft}
                 rows={1}
-                aria-label={gt`Message Symon`}
-                placeholder={gt`Message Symon`}
-                disabled={props.disabled}
+                aria-label={props.to === null ? gt`Message Symon` : gt`Message the chat`}
+                placeholder={props.to === null ? gt`Message Symon` : gt`Message the chat`}
                 readOnly={speech.freezesEditor}
                 onChange={(event) => setDraft(event.target.value)}
                 onPaste={(event) => {
@@ -776,14 +876,16 @@ function SymonComposer(props: {
                 className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-base outline-hidden placeholder:text-placeholder sm:text-sm"
               />
               <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
-                <ComposerAttachButton onOpenPicker={() => picker.current?.click()} />
+                {props.to === null ? (
+                  <ComposerAttachButton onOpenPicker={() => picker.current?.click()} />
+                ) : null}
                 <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                   <TextFieldSpeechControls
                     size="default"
                     speech={speech}
                     disabled={props.disabled}
                   />
-                  {props.onCall && !sendable && !speech.blocksSubmission ? (
+                  {props.onCall && props.to === null && !sendable && !speech.blocksSubmission ? (
                     // He is voice first: with nothing to send, the loudest thing here calls him.
                     <button
                       type="button"

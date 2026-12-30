@@ -148,7 +148,8 @@ export function resolveModelSwitchChange(
 
 /**
  * The note under the message that switched models, such as `GPT-5 → Mini` or `Medium → High`,
- * or null when the switch changed nothing visible.
+ * or null when the switch changed nothing visible. A switch for one message names only the model
+ * that answered it, since the chat never left its own.
  */
 export function resolveModelSwitchLabel(
   modelSwitch: OrchestrationV2ModelSwitch,
@@ -167,7 +168,9 @@ export function resolveModelSwitchLabel(
   };
   const describe = (selection: ModelSelection, effort: string | undefined) =>
     [change.modelChanged ? nameOf(selection) : null, effort].filter(Boolean).join(" ");
-  return `${describe(modelSwitch.from, change.effort?.from)} → ${describe(modelSwitch.to, change.effort?.to)}`;
+  const to = describe(modelSwitch.to, change.effort?.to);
+  if (modelSwitch.once) return change.modelChanged ? to : `${nameOf(modelSwitch.to)} ${to}`;
+  return `${describe(modelSwitch.from, change.effort?.from)} → ${to}`;
 }
 
 /** The composer's reasoning control for the model; stated values only when the catalog lacks it. */

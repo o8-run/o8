@@ -470,6 +470,22 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** An agent that stopped without saying it undid something: the person can ask again. */
+  const endUndosOf = Effect.fn("O8Ask.endUndosOf")(function* (threadId: ThreadId) {
+    const undoing = (one: O8Ask) => one.threadId === threadId && one.status === "undoing";
+    if (!(yield* store.get).asks.some(undoing)) return;
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+      runStatuses: ThreadManagement.ACTIVE_RUN_STATUSES,
+    });
+    if (runs.length > 0) return;
+    yield* store.modify((state) =>
+      Effect.succeed({
+        ...state,
+        asks: state.asks.map((one) => (undoing(one) ? { ...one, status: "done" as const } : one)),
+      }),
+    );
+  });
+
   const unregister = registerO8TurnContextResolver("o8.ask", ({ threadId }) =>
     Effect.gen(function* () {
       if ((yield* store.get).onlyFinal !== true) return undefined;
@@ -491,9 +507,21 @@ const make = Effect.gen(function* () {
         if (event.type === "runtime-request.updated" && isAskRequest(event.payload.id)) {
           return logged(settle(event.payload.id, event.payload));
         }
+        if (event.type === "run.updated" && event.payload.completedAt !== null) {
+          return logged(endUndosOf(event.threadId));
+        }
         return event.type === "thread.deleted" ? logged(closeAsksOf(event.threadId)) : Effect.void;
       }).pipe(
         Effect.catchCause((cause) => Effect.logWarning("oper8 ask event stream failed", { cause })),
+      ),
+    );
+    yield* forkParked(
+      Effect.flatMap(store.get, ({ asks }) =>
+        Effect.forEach(
+          new Set(asks.filter((one) => one.status === "undoing").map((one) => one.threadId)),
+          (threadId) => logged(endUndosOf(threadId)),
+          { discard: true },
+        ),
       ),
     );
     // An answer given while this was not listening is on the question itself.

@@ -7,6 +7,7 @@
     "./read-aloud": "./src/readAloud.ts",
     "./o8/sensitive-apps": "./src/o8/sensitiveApps.ts",
     "./o8/spoken-prose": "./src/o8/spokenProse.ts",
+    "./o8/prompt-line": "./src/o8/promptLine.ts",
     "./o8/hidden-features": "./src/o8/hiddenFeatures.ts",
     "./o8/work-outcome": "./src/o8/workOutcome.ts",
     "./formatBytes": "./src/formatBytes.ts",
@@ -111,6 +112,7 @@
     "./composerTrigger": "./src/composerTrigger.ts",
     "./triagePrompt": "./src/triagePrompt.ts",
     "./pullRequestComposerTrigger": "./src/pullRequestComposerTrigger.ts",
+    "./composerCodeFence": "./src/composerCodeFence.ts",
     "./composerInlineTokens": "./src/composerInlineTokens.ts",
     "./assistantCitations": "./src/assistantCitations.ts",
     "./promptLinks": "./src/promptLinks.ts",
@@ -218,6 +220,7 @@
     "./projectScriptsCopy": "./src/projectScriptsCopy.ts",
     "./orchestrationTimingCopy": "./src/orchestrationTimingCopy.ts",
     "./codexArtifactTemplatesCopy": "./src/codexArtifactTemplatesCopy.ts",
+    "./codexArtifactTemplatesMarkdown": "./src/codexArtifactTemplatesMarkdown.ts",
     "./toolActivityCopy": "./src/toolActivityCopy.ts",
     "./promptLinksCopy": "./src/promptLinksCopy.ts",
     "./paletteSearchCopy": "./src/paletteSearchCopy.ts",
@@ -228,6 +231,7 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts"
   },
   "dependencies": {
+    "@lezer/markdown": "1.8.3",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@oper8/contracts": "workspace:*",

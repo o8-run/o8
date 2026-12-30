@@ -11,6 +11,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { ToastProvider } from "~/components/ui/toast";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { readPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
+import { holdDown } from "../../../test/holdDown";
 import { act, render } from "../../../test/render";
 
 const { command, executeQuery, newThread, permissions, prepareThread, reads, shown } = vi.hoisted(
@@ -225,8 +226,9 @@ it("keeps a merge and a review on the head the reader was shown until they load 
       call?.input?.[key] === undefined ? [] : [call.input.expectedHeadSha],
     );
   const merge = async () => {
-    await screen.getByRole("button", { name: "Squash and merge" }).click();
-    await screen.getByRole("button", { name: "Confirm merge?" }).click();
+    const button = screen.getByRole("button", { name: "Squash and merge" });
+    await expect.element(button).toBeEnabled();
+    await holdDown(button.element());
   };
   shown.detail = at("shown-head");
   await using screen = await render(panel());

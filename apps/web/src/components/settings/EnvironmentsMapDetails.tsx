@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@oper8/client-runtime/connection";
 import type { PeerLinkHealth } from "@oper8/client-runtime/state/peerLinks";
+import { peerLinkStatusText } from "@oper8/client-runtime/link-form";
 import { AuthMcpClientAccess } from "@oper8/contracts/auth";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import { resolveEnvironmentMachineKind } from "@oper8/contracts/server";
@@ -39,7 +40,7 @@ import {
   linkNeedsAttention,
   linkTroubleRank,
 } from "@oper8/client-runtime/environments-map";
-import { peerLinkStatusText, useForgetPeerLink } from "./LinkedEnvironmentsSettings";
+import { useForgetPeerLink } from "./LinkedEnvironmentsSettings";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 
 type GT = ReturnType<typeof useGT>;
@@ -926,7 +927,7 @@ function LinkDetails({
           )}
         >
           <HealthGlyph health={health} />
-          {peerLinkStatusText(health, gt)}
+          {peerLinkStatusText(health, m)}
         </dd>
         <dt className={term}>{gt({ context: "label before the date a link expires" })`Expires`}</dt>
         <dd className="text-foreground">{when(link.expiresAt)}</dd>

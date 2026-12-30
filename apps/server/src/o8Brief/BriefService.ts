@@ -11,6 +11,7 @@ import {
   type O8BriefThreadInput,
   type O8BriefView,
 } from "@oper8/contracts/o8Brief";
+import type { O8NextSteps } from "@oper8/contracts/o8StartPage";
 import {
   isDelegatedAppThread,
   type OrchestrationV2ThreadShell,
@@ -35,6 +36,7 @@ import {
   BriefState,
   carriedPage,
   CARRY_ON_MESSAGE,
+  nextStepsOf,
   type SavedBrief,
   strikeRule,
   toClient,
@@ -50,6 +52,8 @@ export class BriefService extends Context.Service<
   BriefService,
   {
     readonly subscribe: (input: O8BriefThreadInput) => Stream.Stream<O8BriefView>;
+    /** What comes next in every chat that has a brief. */
+    readonly nextSteps: Stream.Stream<O8NextSteps>;
     readonly read: (threadId: ThreadId) => Effect.Effect<O8BriefView>;
     /** The agent's page, with what the person struck kept. */
     readonly write: (input: {
@@ -189,6 +193,8 @@ const make = Effect.gen(function* () {
       interactionMode: shell.interactionMode,
       ...(shell.toolOverrides === undefined ? {} : { toolOverrides: shell.toolOverrides }),
       ...(shell.group == null ? {} : { group: shell.group }),
+      // Without it, work another computer started would lose the limits of that computer's link.
+      ...(shell.linkOrigin === undefined ? {} : { linkOrigin: shell.linkOrigin }),
       workspaceStrategy:
         shell.worktreePath === null
           ? { type: "root" }
@@ -275,6 +281,7 @@ const make = Effect.gen(function* () {
         Stream.changes,
         Stream.map(view),
       ),
+    nextSteps: store.changes.pipe(Stream.map(nextStepsOf), Stream.changes),
     read: Effect.fn("O8Brief.read")(function* (threadId) {
       return view(briefOf(yield* store.get, threadId));
     }),

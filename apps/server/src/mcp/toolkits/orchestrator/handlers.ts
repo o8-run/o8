@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@oper8/contracts/orchestratorMcp";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import { noteOutsideChat } from "../../../o8OutsideApps/OutsideAppsService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -229,6 +230,7 @@ const handlers = {
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* noteOutsideChat(scope, input.threadId);
           return yield* service.sendToThread(scope, input);
         }),
     ),

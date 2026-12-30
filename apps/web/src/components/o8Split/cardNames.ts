@@ -8,6 +8,7 @@ import {
   FilesIcon,
   Globe2Icon,
   type LucideIcon,
+  MapIcon,
   NotebookPenIcon,
   SquareTerminalIcon,
 } from "lucide-react";
@@ -27,6 +28,7 @@ export const CARD_ICONS: Readonly<Record<CardKind, LucideIcon>> = {
   changes: FileDiffIcon,
   notes: NotebookPenIcon,
   subagents: BotIcon,
+  map: MapIcon,
   "pull-request": PullRequestGlyph.pullRequest,
   issue: CircleDotIcon,
 };
@@ -40,6 +42,7 @@ export function useCardNames(): Readonly<Record<CardKind, string>> {
     changes: gt`Changes`,
     notes: gt`Notes`,
     subagents: gt`Subagents`,
+    map: gt`Code map`,
     "pull-request": gt`Pull request`,
     issue: gt`Issue`,
   };
@@ -72,6 +75,8 @@ export function useNameCard() {
       }
       case "files":
         return tool.path === null ? [kind, ""] : [fileBasename(tool.path), tool.path];
+      case "map":
+        return [kind, tool.path];
       case "pull-request":
         return [`${kind} #${tool.number}`, tool.repository];
       case "issue":

@@ -15,10 +15,18 @@ export function resolveDesktopBaseDir(input: {
   readonly joinPath: JoinPath;
   readonly oper8Home: Option.Option<string>;
 }): string {
-  return Option.getOrElse(normalizeConfiguredBaseDir(input.oper8Home), () =>
-    // `~/.o8` belongs to o8 Classic.
-    input.joinPath(input.homeDirectory, ".oper8"),
-  );
+  const configured = normalizeConfiguredBaseDir(input.oper8Home);
+  // `~/.o8` belongs to o8 Classic.
+  if (Option.isNone(configured)) {
+    return input.joinPath(input.homeDirectory, ".oper8");
+  }
+  const baseDir = configured.value;
+  // Same rule as the server's resolveBaseDir, or the two would keep their state in different folders.
+  if (baseDir === "~") return input.homeDirectory;
+  if (baseDir.startsWith("~/") || baseDir.startsWith("~\\")) {
+    return input.joinPath(input.homeDirectory, baseDir.slice(2));
+  }
+  return baseDir;
 }
 
 export function resolveDesktopStateDir(input: {

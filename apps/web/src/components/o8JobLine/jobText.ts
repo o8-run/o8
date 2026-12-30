@@ -1,10 +1,10 @@
 import type { O8Job } from "@oper8/contracts/o8JobLine";
 import { useGT } from "gt-react";
 
-/** Where a job stands, or why it stopped, in one sentence. */
-export function useJobDetail() {
+/** Why the work in a chat stopped, in one sentence. */
+export function useStoppedText() {
   const gt = useGT();
-  const stopped = ({ stopped, pullRequest }: O8Job) => {
+  return ({ stopped, pullRequest }: Pick<O8Job, "stopped" | "pullRequest">) => {
     const detail = stopped?.detail ?? "";
     switch (stopped?.reason) {
       case "closed":
@@ -21,6 +21,12 @@ export function useJobDetail() {
         return gt`The agent was stopped before it finished.`;
     }
   };
+}
+
+/** Where a job stands, or why it stopped, in one sentence. */
+export function useJobDetail() {
+  const gt = useGT();
+  const stopped = useStoppedText();
   return (job: O8Job, place: { readonly next: boolean; readonly paused: boolean }) => {
     switch (job.status) {
       case "merged":

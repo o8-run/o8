@@ -26,6 +26,7 @@ import {
 } from "../../types";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
+import { ForwardedAnswerCard } from "./ForwardedAnswer";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
 import { HighlightedTokens } from "./HighlightedTokens";
@@ -57,7 +58,10 @@ import {
   pullRequestContextKindLabel,
   reviewCommentContextLabel,
 } from "~/lib/composerContextRecords";
-import { formatComposerContextReference } from "@oper8/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  isForwardedAnswer,
+} from "@oper8/shared/composerContextReferences";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
@@ -414,7 +418,9 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       kind: "thread",
       canRender: (record) => record.kind === "thread",
       render: (record, context) =>
-        record.kind === "thread" ? (
+        isForwardedAnswer(record) ? (
+          <ForwardedAnswerCard record={record} copyMarkdown={context.copyMarkdown} />
+        ) : record.kind === "thread" ? (
           <ThreadContextChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />

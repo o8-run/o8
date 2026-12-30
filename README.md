@@ -16,6 +16,9 @@ oper8 drives the agents you already have on your computer: Claude Code, Codex, O
 
 - **Review loop.** When an agent opens a pull request, a different model reviews it and the first one fixes what it finds. You approve the merge, or let the project merge on its own.
 - **What needs you.** One page with every change, question and approval that waits for you. A web change comes with before and after pictures.
+- **Start page.** What finished while you were away, and what comes next.
+- **Bots.** An agent with its own page and memory that works on a schedule and reports back.
+- **Your plan's limits.** Agents see how much is left. When it runs low they hold heavy jobs until it resets, and each job shows what it used.
 - **Threads.** One conversation per task, each in its own worktree if you want it. You can change agent or model in the middle of a thread.
 - **Canvas.** Put chats, terminals, browsers and files on one open surface, or tile them. Drag a thread to an edge to split the window.
 - **On your phone.** Start work, answer questions and merge from an iPhone. It talks straight to your own computer.

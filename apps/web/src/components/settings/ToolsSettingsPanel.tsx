@@ -21,6 +21,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { O8SettingsSections } from "../../o8/webExtensions"; // oper8
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { readThreadShell } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -379,6 +380,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           </div>
         </FoldedSettingsSection>
       ) : null}
+      <O8SettingsSections page="/settings/tools" /> {/* oper8 */}
       {servers.dialog}
     </SettingsPageContainer>
   );

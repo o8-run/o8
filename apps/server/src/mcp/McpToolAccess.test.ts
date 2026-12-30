@@ -835,6 +835,57 @@ it.effect("starts a bot's background run no broader than the agent asking for it
   }),
 );
 
+it.effect("lets an agent instruct only the bots and chats it could write to", () =>
+  Effect.gen(function* () {
+    const told: Array<string> = [];
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (scope: McpInvocationContext.McpInvocationScope, chatId: ThreadId) =>
+        Effect.forEach(["o8_bot_create", "o8_bot_update"], (name) =>
+          server
+            .callTool({ name, arguments: { chatId, name, about: "a", instructions: "i" } })
+            .pipe(
+              Effect.exit,
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            ),
+        );
+      yield* call(supervised, fullAccessThreadId);
+      yield* call(supervised, supervisedThreadId);
+      yield* call(fullAccess, supervisedThreadId);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(BotMcpTools.O8BotToolkit, BotMcpTools.layerHandlers).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(makeSeededThreadsLayer()),
+          Layer.provide(
+            // oxlint-disable-next-line oper8/no-mock-soup-in-tests -- the real one launches a provider session
+            Layer.mock(BotService.BotService)({
+              getBotByThreadId: (threadId) => Effect.succeed({ id: threadId } as never),
+              create: ({ existingThreadId, name }) =>
+                Effect.sync(() => {
+                  told.push(`${name} ${existingThreadId}`);
+                  return { id: "bot", handle: "bot", threadId: existingThreadId } as never;
+                }),
+              update: ({ botId, name }) =>
+                Effect.sync(() => {
+                  told.push(`${name} ${botId}`);
+                  return { name, handle: "bot" } as never;
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+    // The supervised chat may become a bot itself, but a bot can't rewrite what it was told.
+    expect(told).toEqual([
+      `o8_bot_create ${supervisedThreadId}`,
+      `o8_bot_create ${supervisedThreadId}`,
+      `o8_bot_update ${supervisedThreadId}`,
+    ]);
+  }),
+);
+
 it.effect("lets no linked chat start a fresh one from its brief, which would not be linked", () =>
   Effect.gen(function* () {
     const linked = ThreadId.make("thread:linked");

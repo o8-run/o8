@@ -39,6 +39,7 @@ const GROUPS: ReadonlyArray<{
     rows: [
       ["commandPalette.toggle", msg("Find anything")],
       ["filePicker.toggle", msg("Open a file")],
+      ["terminal.insertPath", msg("Type a file path in the terminal")],
       ["thread.next", msg("Next chat")],
       ["thread.jump.1", msg("Jump to a chat")],
       ["navigation.back", msg("Go back")],
@@ -54,6 +55,7 @@ const GROUPS: ReadonlyArray<{
       ["chat.find", msg("Find in this chat")],
       ["thread.stop", msg("Stop the agent")],
       ["thread.settle", msg("Settle this chat")],
+      ["thread.undo", msg("Take back what you just did or sent")],
     ],
   },
   {

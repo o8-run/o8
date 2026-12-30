@@ -7,7 +7,10 @@ import {
 } from "react";
 
 import { cn } from "../../lib/utils";
+import { type EdgeStyle, edgeStyle, pastEdge } from "./canvasEdge";
+import { TOOLBARS, useCardStore } from "./canvasCards";
 import { isMediaPane, mediaAspect } from "./canvasMedia";
+import { noteLeft, noteTyping, useCardStep } from "./cardSteps";
 import { cornerLine } from "./corners";
 import { type Handle, boxUnder, resizeBox, snapMove, toScreen } from "./freeCanvas";
 import {
@@ -29,6 +32,10 @@ const HOLD = "[data-o8-handle], [data-chat-header]";
 const CONTROLS =
   "button, a, input, textarea, select, video, [role=button], [role=menuitem], [contenteditable=true]";
 const FIELDS = "a, input, textarea, [contenteditable=true]";
+const FACE = "[data-o8-face]";
+const GRIP = "[data-o8-grip]";
+/** Taken off the top of a card without a toolbar, so every card's name has the same room. */
+const TOOLBAR = 46;
 const HANDLES: ReadonlyArray<Handle> = [
   { x: 0, y: -1 },
   { x: 0, y: 1 },
@@ -78,7 +85,7 @@ function cornerStyle(id: string, box: Rect): CSSProperties {
 }
 
 /** A card's own place on the open canvas, as the screen shows it. */
-function useCardStyle(id: string, free: boolean): CSSProperties | null {
+function useCardStyle(id: string, free: boolean): EdgeStyle | null {
   const box = useFreeCanvas((state) => (free ? state.boxes[id] : undefined));
   const view = useFreeCanvas((state) => (free ? state.view : null));
   const depth = useFreeCanvas((state) => (free ? state.order.indexOf(id) + 1 : 0));
@@ -96,7 +103,9 @@ function useCardStyle(id: string, free: boolean): CSSProperties | null {
     zIndex: depth,
     "--o8-zoom": view.zoom,
     "--o8-right": `${x + box.w * view.zoom}px`,
-  } as CSSProperties;
+    "--o8-lower": Math.max(0.5, 1 - TOOLBAR / (box.h - TOOLBAR)),
+    ...edgeStyle(pastEdge(x, box.w, view.zoom)),
+  } as EdgeStyle;
 }
 
 /**
@@ -130,6 +139,8 @@ export function O8PaneBox(props: {
   const card = useCardStyle(id, free);
   const cornered = useFreeCanvas((state) => state.cornered === id);
   const picked = usePicked((state) => free && state.ids.includes(id));
+  const step = useCardStep(id, kind === "card");
+  const plain = useCardStore((state) => !TOOLBARS.has(state.cards[id]?.tool.kind));
   const heldRef = useRef<Held | null>(null);
   const draggedRef = useRef(false);
 
@@ -139,7 +150,7 @@ export function O8PaneBox(props: {
     // A menu opened from the card is in its React tree, but not in its box.
     if (!free || !event.currentTarget.contains(target)) return;
     if (docked && target.closest("[data-preview-panel-mode]")) return;
-    raise(id);
+    raise(id, target.closest(`${FACE}, ${GRIP}`) === null);
     const handle = target.closest(HOLD);
     if (event.shiftKey && event.button === 0 && handle && !cornered && !target.closest(CONTROLS)) {
       event.stopPropagation();
@@ -217,10 +228,7 @@ export function O8PaneBox(props: {
     const target = event.target as Element;
     // Pressing a card's header only brings it forward: here it does not change the main thread.
     const onHeader =
-      kind !== "main" &&
-      target.closest(HOLD) &&
-      !target.closest(CONTROLS) &&
-      !target.closest("[data-o8-face]");
+      kind !== "main" && target.closest(HOLD) && !target.closest(CONTROLS) && !target.closest(FACE);
     if (draggedRef.current || onHeader) event.stopPropagation();
     draggedRef.current = false;
   };
@@ -235,6 +243,9 @@ export function O8PaneBox(props: {
       data-o8-fills={props.fills ? "" : undefined}
       data-o8-media={kind === "media" ? "" : undefined}
       data-o8-card={kind === "card" ? "" : undefined}
+      data-o8-bare={kind === "card" && step === "bare" ? "" : undefined}
+      data-o8-lowered={kind === "card" && plain && step === "live" ? "" : undefined}
+      data-o8-past-edge={card?.["--o8-cut"] ? "" : undefined}
       className={cn(
         "absolute flex min-h-0 min-w-0",
         kind === "main" && "flex-col",
@@ -253,6 +264,14 @@ export function O8PaneBox(props: {
       onPointerUp={end}
       onPointerCancel={end}
       onClickCapture={onClickCapture}
+      onFocus={() => noteTyping(id)}
+      onInput={() => noteTyping(id)}
+      onBlur={(event) => noteLeft(id, event.currentTarget)}
+      onKeyUp={(event) => {
+        // The keyboard moved into the card, which is as good as a press on it.
+        if (free && event.key === "Tab" && event.currentTarget.contains(event.target as Element))
+          raise(id);
+      }}
       onContextMenu={(event) => {
         const target = event.target as Element;
         if (event.defaultPrevented || !event.currentTarget.contains(target)) return;
@@ -286,13 +305,15 @@ const vars = (style: CSSProperties): CSSProperties =>
   Object.fromEntries(Object.entries(style).filter(([name]) => name.startsWith("--")));
 
 /** The main pane is the whole workspace here, and o8Split.css puts its chat in the card's place. */
-const dockedStyle = (style: CSSProperties, card: CSSProperties) =>
+const dockedStyle = (style: CSSProperties, card: EdgeStyle) =>
   ({
     ...style,
     zIndex: card.zIndex,
     "--o8-card-width": `${card.width}px`,
     "--o8-card-height": `${card.height}px`,
     "--o8-card-place": card.transform,
+    "--o8-card-cut": card["--o8-cut"],
+    "--o8-card-soft": card["--o8-soft"],
   }) as CSSProperties;
 
 /** All in screen pixels: how far a grip reaches outside its card and into it, and along a corner's two sides. */
@@ -345,7 +366,7 @@ function GripMark({ handle: { x, y }, zoom }: { readonly handle: Handle; readonl
     ...(y === 0 ? {} : { [y === -1 ? "top" : "bottom"]: from }),
   };
   const look =
-    "pointer-events-none absolute text-foreground/60 opacity-0 transition-opacity duration-150 group-hover/grip:opacity-100 group-active/grip:opacity-100";
+    "pointer-events-none absolute text-foreground/60 opacity-0 transition-opacity duration-150 group-hover/grip:opacity-100 group-active/grip:text-primary group-active/grip:opacity-100";
   if (x === 0 || y === 0)
     return (
       <span
@@ -410,6 +431,8 @@ function ResizeGrip({ id, handle }: { readonly id: string; readonly handle: Hand
         const held = heldRef.current;
         if (!held) return;
         const by = { x: (event.clientX - held.x) / zoom, y: (event.clientY - held.y) / zoom };
+        // Being sized is not being used: a card made small steps down on the way.
+        useFreeCanvas.setState({ passed: id });
         const media = isMediaPane(id);
         moveBox(
           id,

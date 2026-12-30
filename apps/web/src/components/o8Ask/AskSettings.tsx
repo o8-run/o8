@@ -7,8 +7,9 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8Ask } from "../../state/o8Ask";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SavedSwitch } from "../o8/SavedSwitch";
+import { SetAsideRow } from "../o8SetAside/SetAsideSettings";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
-import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 
 function AskSettingsSection() {
@@ -39,19 +40,20 @@ function AskSettingsSection() {
         title={gt`Only ask when it can't be undone`}
         description={gt`Agents carry on without your yes. Bigger steps show under Done for you, with Undo. You are still asked about money, access, messages, posts and merges in locked projects.`}
         control={
-          <Switch
-            aria-label={gt`Only ask when it can't be undone`}
-            checked={state.data?.onlyFinal ?? false}
-            disabled={state.data?.onlyFinal === undefined}
-            onCheckedChange={(checked) => void save(Boolean(checked))}
+          <SavedSwitch
+            saved={state}
+            read={(data) => data.onlyFinal}
+            label={gt`Only ask when it can't be undone`}
+            onChange={(checked) => void save(checked)}
           />
         }
       />
+      <SetAsideRow environmentId={environmentId} />
     </SettingsSection>
   );
 }
 
 export const O8AskWebFeature = defineO8WebFeature({
   id: "o8.ask",
-  settingsSection: AskSettingsSection,
+  settings: { page: "/settings/chat", section: AskSettingsSection },
 });

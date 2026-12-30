@@ -14,6 +14,10 @@ import { setSplitLayout, useSplitLayoutStore } from "./splitLayoutStore";
 
 const CHAT_KEY = "o8:open-chat:v1";
 const MET_KEY = "o8:symon-met:v1";
+const HERE_KEY = "o8:last-here:v1";
+/** Away this long, the owner wants to know what happened before going on with a chat. */
+const AWAY_MS = 4 * 60 * 60 * 1000;
+const NOTE_EVERY_MS = 60_000;
 /** A greeting beside the chat, not half of the window. */
 const CHAT_SHARE = 0.62;
 
@@ -39,9 +43,24 @@ export const endLaunch = () => {
   launching = false;
 };
 
+let hereAt = Number(read(HERE_KEY));
+const cameBack = hereAt > 0 && Date.now() - hereAt >= AWAY_MS;
+const noteHere = () => {
+  const now = Date.now();
+  if (now - hereAt < NOTE_EVERY_MS) return;
+  hereAt = now;
+  keep(HERE_KEY, String(now));
+};
+// A click or a key, not an open window: that may stay up all night.
+for (const sign of ["pointerdown", "keydown"])
+  window.addEventListener(sign, noteHere, { capture: true, passive: true });
+
+/** Whether this launch shows the start page instead of the last chat. */
+export const opensOnStartPage = (): boolean => launching && cameBack;
+
 /** The chat that was in the middle of the canvas when the app closed. */
 export const chatToReopen = (): ScopedThreadRef | null =>
-  launching ? parseScopedThreadKey(read(CHAT_KEY) ?? "") : null;
+  launching && !cameBack ? parseScopedThreadKey(read(CHAT_KEY) ?? "") : null;
 
 /** A new chat keeps its own draft, so none is remembered for it. */
 export function rememberOpenChat(threadKey: string | null): void {

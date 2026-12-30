@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
+import { isStaleProcessSignalMessage } from "@oper8/client-runtime/process-signal";
 
 import { ProcessSignalActions } from "./ProcessSignalActions";
 import { resolveUsageAccess } from "@oper8/client-runtime/state/usage-access";
@@ -69,10 +70,6 @@ function RelativeTimeNoWrap(props: { value: DateTime.Utc }) {
 function shortenTraceId(traceId: string): string {
   if (traceId.length <= 32) return traceId;
   return `${traceId.slice(0, 18)}...${traceId.slice(-10)}`;
-}
-
-function isStaleProcessSignalMessage(message: string | undefined): boolean {
-  return message?.includes("not a live descendant") ?? false;
 }
 
 export function StatBlock({

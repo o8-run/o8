@@ -8,7 +8,9 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { afterEach, expect, vi } from "vite-plus/test";
 
-import { namesToExpect, openSymonLive } from "./symonLive.ts";
+import { SYMON_CALL_NOTE } from "@oper8/contracts/speech";
+
+import { localCall, lockedCall, namesToExpect, openSymonLive } from "./symonLive.ts";
 
 const jwt = (exp: number) =>
   ["e30", Buffer.from(JSON.stringify({ exp })).toString("base64url"), "signature".repeat(4)].join(
@@ -151,4 +153,24 @@ it("listens for the names in Symon's memory, most used first", () => {
       calls: ["You: I'm asking about Twinleaf."],
     }),
   ).toEqual(["Symon", "oper8", "Lisl", "Crimson Lane", "Twinleaf"]);
+});
+
+it("gives a locked phone nothing of the owner's to talk about or act with", () => {
+  const { system, tools, lines } = lockedCall([
+    { role: "user", text: "What did the florist say?" },
+    {
+      role: "assistant",
+      text: "Unlock your phone for that.",
+      calls: [{ id: "1", name: "ask_symon", arguments: '{"request":"florist"}' }],
+    },
+    { role: "tool", id: "1", name: "ask_symon", text: "She wants $4,200" },
+    { role: "user", text: `${SYMON_CALL_NOTE} The florist wants $4,200` },
+  ]);
+  expect(JSON.stringify(lines)).not.toContain("4,200");
+  expect(lines.map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
+  const open = localCall(null, [], []);
+  const names = (list: ReadonlyArray<{ readonly name: string }>) => list.map(({ name }) => name);
+  expect(tools).toHaveLength(1);
+  expect(names(open.tools)).not.toEqual(expect.arrayContaining(names(tools)));
+  for (const name of names(open.tools)) expect(system).not.toContain(name);
 });

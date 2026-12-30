@@ -354,6 +354,8 @@ export const EnvironmentSymonAskRequest = Schema.Struct({
   text: Schema.String.check(Schema.isMaxLength(40_000)),
   /** The title of the briefing item this answers, which then stops waiting. */
   about: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  /** A chat Symon sent work to: the message goes straight there, with no turn of his. */
+  threadId: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   attachments: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -363,6 +365,13 @@ export const EnvironmentSymonAskRequest = Schema.Struct({
     ).check(Schema.isMaxLength(4)),
   ),
 });
+/** A chat Symon handed work to. */
+export const EnvironmentSymonErrand = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  project: Schema.String,
+});
+export type EnvironmentSymonErrand = typeof EnvironmentSymonErrand.Type;
 /** One message of the conversation the person keeps with Symon in this app. */
 export const EnvironmentSymonMessage = Schema.Struct({
   /** Counts up with every message, so a page asks only for what it has not seen. */
@@ -373,9 +382,11 @@ export const EnvironmentSymonMessage = Schema.Struct({
   at: Schema.String,
   /**
    * On Symon's messages: "update" while he is still working, "final" for the answer, "note" for
-   * something he left here on his own.
+   * something he left here on his own, "errand" for what came back from a chat he sent work to.
    */
   kind: Schema.optional(Schema.String),
+  /** The chat this came back from, or on the person's messages the chat it went straight to. */
+  errand: Schema.optional(EnvironmentSymonErrand),
   /** On the person's messages: how many pictures went with it. */
   pictures: Schema.optional(Schema.Number),
   /** On Symon's messages: the type of the picture he sent, read with symonPicture by `id`. */
@@ -478,6 +489,8 @@ export const EnvironmentSymonTalkLine = Schema.Union([
   }),
 ]);
 export type EnvironmentSymonTalkLine = typeof EnvironmentSymonTalkLine.Type;
+/** Opens a user line that the app wrote for Symon, such as an answer that landed during the call. */
+export const SYMON_CALL_NOTE = "(Not said by them; a note to you.)";
 export const EnvironmentSymonTalkRequest = Schema.Struct({
   /** The same for every turn of one call, so what he knows is gathered once. */
   callId: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{8,64}$/)),
@@ -485,6 +498,8 @@ export const EnvironmentSymonTalkRequest = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(400),
   ),
+  /** The phone is locked, so whoever talks may not be its owner: he knows and does nothing of theirs. */
+  locked: Schema.optional(Schema.Boolean),
 });
 /** What he says next, and the tools the phone runs for him before asking again. */
 export const EnvironmentSymonTalkResult = Schema.Struct({
@@ -492,6 +507,11 @@ export const EnvironmentSymonTalkResult = Schema.Struct({
   calls: Schema.Array(
     Schema.Struct({ id: Schema.String, name: Schema.String, arguments: Schema.String }),
   ),
+  /**
+   * Set on every answer to a locked phone: whether they asked for something that waits for the
+   * unlock. Missing from a server that does not know about locked phones.
+   */
+  needsUnlock: Schema.optional(Schema.Boolean),
 });
 /** What Symon has ready for the person when they open him, before they say anything. */
 export const EnvironmentSymonBriefing = Schema.Struct({

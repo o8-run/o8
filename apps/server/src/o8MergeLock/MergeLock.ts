@@ -5,6 +5,8 @@
  * It reads what the review loop and the asks saved, because both need the orchestrator, which
  * needs the provider sessions this is part of.
  */
+import * as NodeOS from "node:os";
+
 import type { ThreadId } from "@oper8/contracts/baseSchemas";
 import { O8AskState } from "@oper8/contracts/o8Ask";
 import { O8ReviewLoopState } from "@oper8/contracts/o8ReviewLoop";
@@ -18,6 +20,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import { ASKS_FILE } from "../o8Ask/askRules.ts";
+import { isReportFixChat } from "../o8CustomerReports/reportRules.ts";
 import { loopIdOf, REVIEWER_THREAD_PREFIX } from "../o8ReviewLoop/reviewLoopRules.ts";
 import { REVIEW_LOOP_FILE } from "../o8ReviewLoop/reviewLoopStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -27,13 +30,25 @@ import {
   ownPullRequestRepositories,
   pullRequestSyncKey,
 } from "../pullRequest/pullRequestSyncKey.ts";
-import { type GitStep, gitStepsOf, heldMerge, heldPush, yesFor } from "./mergeLockRules.ts";
+import {
+  type GitStep,
+  gitStepsOf,
+  heldMerge,
+  heldPush,
+  unclearPush,
+  yesFor,
+} from "./mergeLockRules.ts";
 
 const decodeReviewLoop = Schema.decodeUnknownEffect(Schema.fromJsonString(O8ReviewLoopState));
 const decodeAsks = Schema.decodeUnknownEffect(Schema.fromJsonString(O8AskState));
 
+const MAIN_NAMES = ["main", "master"];
 const NO_LOOPS: O8ReviewLoopState = { projects: [], loops: [] };
 const NO_ASKS: O8AskState = { asks: [] };
+
+/** Whether a chat works from a stranger's words: it reads them itself, or one that does began it. */
+const readsStrangers = (threadId: string) =>
+  threadId.startsWith(REVIEWER_THREAD_PREFIX) || isReportFixChat(threadId);
 
 /** When each yes first opened the lock. Shared, since the merge tool and the shell each make a lock. */
 const usedYeses = new Map<string, number>();
@@ -62,6 +77,9 @@ const isRepositoryOf = (project: OrchestrationProjectShell, { host, repository }
   );
 };
 
+/** The chat that the caller's chat and all between them grew out of, or null when unreadable. */
+type StartedBy = Effect.Effect<string | null>;
+
 export const make = Effect.gen(function* () {
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
@@ -89,11 +107,18 @@ export const make = Effect.gen(function* () {
 
   /**
    * The projects this chat finds locked, or none, which is what nearly every check ends on. All are
-   * for a reviewer, who reads what may be a stranger's words, and while the settings can't be read.
+   * for a chat that works from a stranger's words, and while that or the settings can't be read.
    */
-  const locked = Effect.fn("O8MergeLock.locked")(function* (threadId: string | undefined) {
+  const locked = Effect.fn("O8MergeLock.locked")(function* (
+    threadId: string | undefined,
+    startedBy: StartedBy,
+  ) {
     const state = yield* read(REVIEW_LOOP_FILE, decodeReviewLoop, NO_LOOPS);
-    const every = state === null || threadId?.startsWith(REVIEWER_THREAD_PREFIX) === true;
+    const every =
+      state === null ||
+      (threadId !== undefined &&
+        (readsStrangers(threadId) ||
+          (yield* startedBy.pipe(Effect.map((id) => id === null || readsStrangers(id))))));
     const ids = (state ?? NO_LOOPS).projects.filter(isLocked).map(({ projectId }) => projectId);
     if ((!every && ids.length === 0) || Option.isNone(projects)) {
       return { state: state ?? NO_LOOPS, shells: [] };
@@ -127,12 +152,13 @@ export const make = Effect.gen(function* () {
 
   const refuseMerge = Effect.fn("O8MergeLock.refuseMerge")(function* (input: {
     readonly threadId: ThreadId | undefined;
+    readonly startedBy: StartedBy;
     readonly projectId: string | null;
     readonly host: string;
     readonly repository: string;
     readonly number: number;
   }) {
-    const { state, shells } = yield* locked(input.threadId);
+    const { state, shells } = yield* locked(input.threadId, input.startedBy);
     const project = shells.find((shell) => isRepositoryOf(shell, input));
     if (project === undefined) return null;
     if (
@@ -185,18 +211,34 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** The branch a push reaches, or null when Git can't say. */
+  const branchOf = Effect.fn("O8MergeLock.branchOf")(function* (
+    step: Extract<GitStep, { kind: "push" }>,
+  ) {
+    const { dir, branch, unsure } = step;
+    if (step.unclear === true) return null;
+    const isBranch =
+      branch !== null &&
+      (unsure !== true ||
+        MAIN_NAMES.includes(branch) ||
+        (yield* gitSays(dir, ["branch", "--all", "--list", branch, `*/${branch}`])) !== null);
+    return isBranch ? branch : yield* gitSays(dir, ["branch", "--show-current"]);
+  });
+
   /** Why an agent's shell command does not run, or null. */
   const refuseCommand = Effect.fn("O8MergeLock.refuseCommand")(function* (input: {
     readonly threadId: ThreadId;
+    readonly startedBy: StartedBy;
     readonly projectId: string | null;
     readonly command: string;
     readonly cwd: string;
   }) {
     const steps = gitStepsOf(input.command, input.cwd);
     if (steps.length === 0) return null;
-    const { state, shells } = yield* locked(input.threadId);
+    const { state, shells } = yield* locked(input.threadId, input.startedBy);
     if (shells.length === 0) return null;
-    for (const step of steps) {
+    for (const written of steps) {
+      const step = { ...written, dir: written.dir.replace(/^~(?=\/|$)/, NodeOS.homedir()) };
       const project = yield* reaches(step, shells, input.projectId);
       if (project === undefined) continue;
       const away = project.id !== input.projectId;
@@ -216,12 +258,10 @@ export const make = Effect.gen(function* () {
         });
       }
       const origin = yield* gitSays(step.dir, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
-      const main = origin === null ? ["main", "master"] : [origin.replace(/^origin\//, "")];
-      const branch =
-        step.kind === "push-all"
-          ? main[0]!
-          : (step.branch ?? (yield* gitSays(step.dir, ["branch", "--show-current"])));
-      if (branch === null || !main.includes(branch)) continue;
+      const main = origin === null ? MAIN_NAMES : [origin.replace(/^origin\//, "")];
+      const branch = step.kind === "push-all" ? main[0]! : yield* branchOf(step);
+      if (branch === null) return unclearPush(project.title, main[0]!);
+      if (!main.includes(branch)) continue;
       if (yield* saidYes(input.threadId, project, { push: branch })) continue;
       return heldPush(project.title, branch, away);
     }

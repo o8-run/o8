@@ -133,6 +133,8 @@ export function describePanes({
 }
 
 function describeCard(tool: CardTool, ref: ScopedThreadRef) {
+  if (tool.kind === "map")
+    return { kind: "files", map: true, ...(tool.path === "" ? {} : { path: tool.path }) } as const;
   const { kind } = tool;
   if (kind === "files" && tool.path !== null) return { kind, path: tool.path };
   if (kind !== "web") return { kind };
@@ -348,7 +350,9 @@ export async function act(
           tool === "terminal"
             ? terminalToShow(ownThread)
             : tool === "files"
-              ? { kind: tool, path: null }
+              ? shown._tag === "tool" && shown.map
+                ? { kind: "map", path: "" }
+                : { kind: tool, path: null }
               : { kind: tool };
         return openCard(ownThread, card, spotNow()) === null ? full : null;
       }

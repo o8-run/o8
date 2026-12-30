@@ -19,9 +19,9 @@ export const isShownUserMessageItem = (item: OrchestrationV2TurnItem): boolean =
 
 type ModelSwitchRun = OrchestrationV2ThreadProjection["runs"][number];
 
-/** A run that has not been undone and has started or can start. */
+/** A run on the thread's own model that has not been undone and has started or can start. */
 export const isModelSwitchCandidate = (run: ModelSwitchRun): boolean =>
-  run.status !== "rolled_back" && run.status !== "queued";
+  run.status !== "rolled_back" && run.status !== "queued" && run.modelOnce !== true;
 
 /** A run `modelSwitchSince` can measure from: its prompt is shown, or its handoff row shows it. */
 export const anchorsModelSwitch = (run: ModelSwitchRun, shownMessageIds: ReadonlySet<string>) =>
@@ -37,7 +37,7 @@ export const anchorsModelSwitch = (run: ModelSwitchRun, shownMessageIds: Readonl
 export function modelSwitchSince(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
   to: ModelSelection,
-  baseline?: ModelSelection,
+  options: { readonly baseline?: ModelSelection | undefined; readonly once?: boolean } = {},
 ): Pick<Extract<OrchestrationV2TurnItem, { type: "user_message" }>, "modelSwitch"> {
   const shown = new Set<string>();
   for (const item of projection.turnItems) {
@@ -49,6 +49,8 @@ export function modelSwitchSince(
     if (!anchorsModelSwitch(run, shown)) continue;
     if (previous === undefined || runRanAfter(run, previous)) previous = run;
   }
-  const from = previous?.modelSelection ?? baseline;
-  return from === undefined || modelSelectionsEqual(from, to) ? {} : { modelSwitch: { from, to } };
+  const from = previous?.modelSelection ?? options.baseline;
+  return from === undefined || modelSelectionsEqual(from, to)
+    ? {}
+    : { modelSwitch: { from, to, ...(options.once === true ? { once: true as const } : {}) } };
 }

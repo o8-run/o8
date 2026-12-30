@@ -51,7 +51,7 @@ function embeddedIconPng(bytes: Uint8Array) {
 }
 
 /** Reads at most `limit` bytes; undefined past it. */
-const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
+export const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
   Effect.suspend(() => {
     const chunks: Array<Uint8Array> = [];
     let size = 0;

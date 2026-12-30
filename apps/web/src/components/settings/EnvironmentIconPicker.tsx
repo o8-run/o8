@@ -1,13 +1,16 @@
+import {
+  ENVIRONMENT_MACHINE_KIND_LABELS,
+  environmentIconLock,
+} from "@oper8/client-runtime/environment-identity";
 import { AuthSettingsWriteScope } from "@oper8/contracts/auth";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import { ENVIRONMENT_MACHINE_KINDS, isEnvironmentMachineKind } from "@oper8/contracts/environment";
 import { resolveEnvironmentMachineKind, type ServerConfig } from "@oper8/contracts/server";
-import { mSource, msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
-import type { MessageResolver } from "../../i18n/messages";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentScope } from "../../state/session";
-import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   MenuItem,
   MenuRadioGroup,
@@ -17,22 +20,6 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "../ui/menu";
-
-function resolveEnvironmentIconPickerLock(
-  input: {
-    readonly serverConfig: Pick<ServerConfig, "environment"> | null;
-    readonly operateAccess: "granted" | "denied" | "pending";
-  },
-  resolve: MessageResolver = mSource,
-): string | null {
-  if (input.serverConfig === null) {
-    return resolve(msg("Connect to this environment to change its icon."));
-  }
-  if (input.operateAccess !== "granted") {
-    return resolve(msg("Your session on this environment cannot change its settings."));
-  }
-  return null;
-}
 
 export function EnvironmentIconMenu({
   environmentId,
@@ -44,10 +31,11 @@ export function EnvironmentIconMenu({
   const gt = useGT();
   const resolve = useMessages();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const operateAccess = useEnvironmentScope(environmentId, AuthSettingsWriteScope)
-    ? "granted"
-    : "denied";
-  const lock = resolveEnvironmentIconPickerLock({ serverConfig, operateAccess }, resolve);
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const lock = environmentIconLock(
+    { environment: serverConfig?.environment ?? null, canWriteSettings },
+    resolve,
+  );
   const detected = serverConfig?.environment.platform.machine ?? "server";
   const resolved = resolveEnvironmentMachineKind(serverConfig);
 

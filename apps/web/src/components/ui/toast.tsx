@@ -44,6 +44,8 @@ export type ThreadToastData = {
   threadRef?: ScopedThreadRef | null;
   threadId?: ThreadId | null;
   leadingIcon?: ReactNode;
+  /** A small drawing beside both lines, in place of the icon. */
+  picture?: ReactNode;
   tooltipStyle?: boolean;
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
@@ -427,6 +429,7 @@ function ToastBodyContent({
 
   return (
     <>
+      {toastData?.picture ? <div className="mr-1.5 shrink-0">{toastData.picture}</div> : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col gap-0.5",
@@ -439,7 +442,7 @@ function ToastBodyContent({
             !stackedActionLayout && !hasTrailingControls && "pr-6",
           )}
         >
-          {leadingIcon ? (
+          {toastData?.picture ? null : leadingIcon ? (
             <div
               className="flex h-lh w-4 shrink-0 items-center justify-center"
               data-slot="toast-icon"

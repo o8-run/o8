@@ -26,3 +26,8 @@ it.each(THEME_CSS_HOOKS.map((hook) => hook.selector))(
     expect(source).toMatch(sourcePattern(selector));
   },
 );
+
+// Chrome would restyle the whole window for every paragraph an agent streams, and typing waits for it.
+it("no rule reaches into the page from a :has() on its root", () => {
+  expect(source.match(/^(?:html|body|:root)\S*:has\([^{}]*\)\s+[^\s{][^{}]*(?=\{)/gm)).toBeNull();
+});

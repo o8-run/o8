@@ -1,6 +1,7 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+import * as SymonConversation from "../speech/symonConversation.ts";
 import * as SymonJobs from "../speech/symonJobs.ts";
 import * as CanvasService from "../o8Canvas/CanvasService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -467,6 +468,7 @@ export const layerProduction = Layer.mergeAll(
         layerThreadLaunchProvided,
         ProjectStore.layer,
         CanvasService.layer,
+        SymonConversation.layer,
       ),
     ),
   ),

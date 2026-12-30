@@ -226,6 +226,42 @@ it.effect("gives each action a card of its own and follows every kind of answer"
   }).pipe(Effect.provide(layerApp)),
 );
 
+it.effect("offers the undo again when the agent stops without doing it", () =>
+  Effect.gen(function* () {
+    yield* runningChat;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const endRuns = Effect.gen(function* () {
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const now = yield* DateTime.now;
+      yield* Effect.forEach(runs, (run) =>
+        projections.apply({
+          id: EventId.make(`end:${run.id}`),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...run, status: "interrupted", completedAt: now },
+        }),
+      );
+    });
+    const merge = yield* appRun((asks) =>
+      Effect.gen(function* () {
+        const [one] = yield* asks.ask({ threadId, actions: [action("Merge")] });
+        yield* asks.report({ threadId, askId: one!.id, outcome: "done", result: "Merged." });
+        yield* asks.undo({ askId: one!.id });
+        return yield* until(asks, one!, "undoing");
+      }),
+    );
+    yield* appRun((asks) => until(asks, merge, "undoing"));
+    yield* endRuns;
+    yield* appRun((asks) =>
+      Effect.gen(function* () {
+        expect(yield* until(asks, merge, "done")).toMatchObject({ result: "Merged." });
+        yield* asks.undo({ askId: merge.id });
+      }),
+    );
+  }).pipe(Effect.provide(layerApp)),
+);
+
 it.effect("keeps a waiting ask over a restart, and hears an answer given while it was down", () =>
   Effect.gen(function* () {
     yield* runningChat;

@@ -436,10 +436,13 @@ export const sidePanes = () => listPanes(currentRoot()).filter((id) => id !== MA
 export const tidyCanvas = () =>
   useFreeCanvas.getState().free ? tidyFreeCanvas() : setSplitLayout(tidyLayout(currentRoot()));
 
+/** The code map needs the room of the canvas, so the side panel has no place for it. */
+export const canMoveToPanel = (tool: CardTool) => tool.kind !== "map";
+
 /** Shows a card in its thread's side panel instead. */
 export function moveCardToPanel(id: string): void {
   const card = cardOf(id);
-  if (!card) return;
+  if (!card || !canMoveToPanel(card.tool)) return;
   const { tool, ...ref } = card;
   removePanes([id]);
   const panel = useRightPanelStore.getState();

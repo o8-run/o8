@@ -19,6 +19,7 @@ import { messageSenderReference, threadReferenceRef } from "@oper8/client-runtim
 import {
   resolveUserMessageDelivery,
   resolveUserMessagePresentation,
+  splitForwardedAnswers,
   splitUserMessageFileQuotes,
 } from "@oper8/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
@@ -496,6 +497,7 @@ function ThreadMovedRow(props: {
   return (
     <TimelineSystemDivider
       icon={MonitorUpIcon}
+      centerDetail
       // A read-only view has no environment of its own to name as the destination.
       label={fromLabel !== null && !showDestination ? gt`Thread moved from` : gt`Thread moved`}
       detail={
@@ -759,7 +761,11 @@ function UserTimelineRow({
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  const { forwarded, text: ownText } = splitForwardedAnswers(
+    resolvedContext.text,
+    resolvedContext.records,
+  );
+  const body = splitUserMessageFileQuotes(ownText, resolvedContext.records);
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -1400,6 +1406,7 @@ function UserTimelineRow({
                 <div onCopyCapture={onBodyCopyCapture}>
                   <CollapsibleUserMessageBody
                     text={body.text}
+                    forwarded={forwarded}
                     quotes={body.quotes}
                     renderContextReference={renderContextReference}
                     skills={ctx.skills}
@@ -1523,6 +1530,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
+  forwarded: ReturnType<typeof splitForwardedAnswers>["forwarded"];
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ProviderMentionSkill>;
@@ -1532,7 +1540,8 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const [expanded, setExpanded] = useState(false);
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
-  const hasVisibleBody = props.text.trim().length > 0 || props.quotes.length > 0;
+  const cards = props.quotes.length + props.forwarded.length;
+  const hasVisibleBody = props.text.trim().length > 0 || cards > 0;
   const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
     props.collapsible !== false && hasVisibleBody,
   );
@@ -1560,10 +1569,12 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               : undefined
           }
         >
-          <div
-            ref={contentRef}
-            className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
-          >
+          <div ref={contentRef} className={cards > 0 ? "flex min-w-0 flex-col gap-2.5" : undefined}>
+            {props.forwarded.map((record) => (
+              <div key={record.contextId} className="min-w-0">
+                {props.renderContextReference(record)}
+              </div>
+            ))}
             <UserMessageBody
               text={props.text}
               renderContextReference={props.renderContextReference}

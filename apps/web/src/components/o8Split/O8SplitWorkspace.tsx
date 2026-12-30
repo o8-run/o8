@@ -39,6 +39,7 @@ import {
   useThreadContextDragGhost,
 } from "../chat/threadContextDrag";
 import type { ThreadContextDropRef } from "../chat/threadContextDrop.logic";
+import { EdgeGrip, pointEdgeGrip } from "../ui/edge-grip";
 import { toastManager } from "../ui/toast";
 import {
   forgetMedia,
@@ -971,9 +972,7 @@ function SplitDivider(props: {
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        const along = row ? event.clientY - box.y : event.clientX - box.x;
-        event.currentTarget.style.setProperty("--o8-grip-at", `${along}px`);
+        pointEdgeGrip(event, row ? "y" : "x");
         if (event.currentTarget.hasPointerCapture(event.pointerId))
           props.onResize(fractionAt(event));
       }}
@@ -995,7 +994,7 @@ function SplitDivider(props: {
         props.onCommit(divider.fraction + step);
       }}
     >
-      <div data-o8-grip={row ? "row" : "column"} />
+      <EdgeGrip along={row ? "y" : "x"} />
     </div>
   );
 }

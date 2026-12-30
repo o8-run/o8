@@ -28,6 +28,7 @@ import { JobLineSection } from "../o8JobLine/JobLineSection";
 import { O8Scorecard } from "../o8Scorecard/O8Scorecard";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
+import { HoldButton } from "../ui/hold-button";
 import { ScrollArea } from "../ui/scroll-area";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -106,14 +107,26 @@ function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
         }}
         end={
           loop.readyReason === "passed" && loop.mergesItself !== true && waits && !open ? (
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={!actions.canApprove}
-              onClick={() => void actions.approve()}
-            >
-              {gt`Merge`}
-            </Button>
+            actions.mergeIsClean ? (
+              <HoldButton
+                key={loop.headSha}
+                size="compact"
+                variant="outline"
+                label={gt`Hold to merge`}
+                question={actions.mergeQuestion}
+                disabled={!actions.canApprove}
+                onHeld={() => void actions.approve({ confirmed: true })}
+              />
+            ) : (
+              <Button
+                size="compact"
+                variant="outline"
+                disabled={!actions.canApprove}
+                onClick={() => void actions.approve()}
+              >
+                {gt`Merge`}
+              </Button>
+            )
           ) : (
             <>
               <span className="shrink-0 text-xs text-muted-foreground">{status}</span>

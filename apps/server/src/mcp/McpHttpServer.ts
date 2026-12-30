@@ -30,7 +30,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { AuthSessionId, ThreadId, type RunId } from "@oper8/contracts/baseSchemas";
+import { AuthSessionId, ThreadId, type ProjectId, type RunId } from "@oper8/contracts/baseSchemas";
 import { DeviceToolError } from "@oper8/contracts/device";
 import { managedCapabilityDenial } from "@oper8/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@oper8/contracts/orchestrationV2";
@@ -45,6 +45,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -97,8 +98,14 @@ import * as AskMcpTools from "../o8Ask/AskMcpTools.ts";
 import * as BotMcpTools from "../o8Bots/BotMcpTools.ts";
 import * as BriefMcpTools from "../o8Brief/BriefMcpTools.ts";
 import * as CanvasMcpTools from "../o8Canvas/CanvasMcpTools.ts";
+import * as ChoicesMcpTools from "../o8Choices/ChoicesMcpTools.ts";
+import * as FableMcpTools from "../o8Fable/FableMcpTools.ts";
+import * as LimitsMcpTools from "../o8Limits/LimitsMcpTools.ts";
 import * as ComputerUseMcpTools from "../o8ComputerUse/ComputerUseMcpTools.ts";
+import * as CustomerReportsMcpTools from "../o8CustomerReports/CustomerReportsMcpTools.ts";
 import * as JobLineMcpTools from "../o8JobLine/JobLineMcpTools.ts";
+import * as OutsideAppsGate from "../o8OutsideApps/outsideAppsGate.ts";
+import * as OutsideAppsService from "../o8OutsideApps/OutsideAppsService.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
@@ -362,6 +369,28 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const outsideApps = yield* Effect.serviceOption(OutsideAppsService.OutsideAppsService);
+  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  // The descriptor reads files, and every forwarded call passes here.
+  const environmentLabel = yield* Effect.cachedWithTTL(
+    Option.isNone(environment)
+      ? Effect.undefined
+      : Effect.map(environment.value.getDescriptor, ({ label }) => label),
+    "1 minute",
+  );
+  /** Names this environment to the agent that gets the linked thread's message. */
+  const withReceiverLabel = Effect.fnUntraced(function* (
+    invocation: McpInvocationContext.McpInvocationScope,
+  ) {
+    const client = invocation.client;
+    if (client?.senderThread === undefined) return invocation;
+    const receiverLabel = yield* environmentLabel;
+    if (receiverLabel === undefined) return invocation;
+    return {
+      ...invocation,
+      client: { ...client, senderThread: { ...client.senderThread, receiverLabel } },
+    };
+  });
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -386,18 +415,32 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   const lookupScope = yield* Effect.scope;
+  // Sibling threads can connect together. Share the running project check, never its
+  // completed answer. Retire the shared handle after one wait so a hung CLI cannot
+  // strand every new thread in that project.
+  const projectChecks = yield* Cache.make({
+    capacity: 1_000,
+    timeToLive: FORGE_LOOKUP_WAIT,
+    lookup: (projectId: ProjectId) =>
+      Effect.cachedWithTTL(
+        Option.isSome(pullRequests)
+          ? pullRequests.value.servesProject(projectId)
+          : Effect.undefined,
+        Duration.zero,
+      ),
+  });
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
   const forgeOfThread = yield* Cache.make({
     capacity: 1_000,
     timeToLive: Duration.minutes(1),
     lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
-      Option.isNone(pullRequests) || Option.isNone(projections)
+      Option.isNone(projections)
         ? Effect.undefined
         : projections.value.getThreadShell(threadId).pipe(
             Effect.flatMap((thread) =>
               thread === null
                 ? Effect.undefined
-                : pullRequests.value.servesProject(thread.projectId),
+                : Cache.get(projectChecks, thread.projectId).pipe(Effect.flatten),
             ),
             Effect.orElseSucceed(() => undefined),
           ),
@@ -476,7 +519,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withLinkLabel(withSenderThread(invocation, request), request),
+      withLinkLabel(yield* withReceiverLabel(withSenderThread(invocation, request)), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;
@@ -489,8 +532,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
+    const onlyProjects = Option.isNone(outsideApps)
+      ? undefined
+      : yield* outsideApps.value.limitFor(limited);
     return {
       ...limited,
+      ...(onlyProjects === undefined ? {} : { onlyProjects }),
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
@@ -1700,9 +1747,25 @@ const layerO8BriefToolkit = toolkitRegistration(
   BriefMcpTools.O8BriefToolkit,
   BriefMcpTools.layerHandlers,
 );
+const layerO8ChoicesToolkit = toolkitRegistration(
+  ChoicesMcpTools.O8ChoicesToolkit,
+  ChoicesMcpTools.layerHandlers,
+);
+const layerO8FableToolkit = toolkitRegistration(
+  FableMcpTools.O8FableToolkit,
+  FableMcpTools.layerHandlers,
+);
+const layerO8LimitsToolkit = toolkitRegistration(
+  LimitsMcpTools.O8LimitsToolkit,
+  LimitsMcpTools.layerHandlers,
+);
 const layerO8CanvasToolkit = toolkitRegistration(
   CanvasMcpTools.O8CanvasToolkit,
   CanvasMcpTools.layerHandlers,
+);
+const layerO8CustomerReportsToolkit = toolkitRegistration(
+  CustomerReportsMcpTools.O8CustomerReportsToolkit,
+  CustomerReportsMcpTools.layerHandlers,
 );
 const layerO8JobLineToolkit = toolkitRegistration(
   JobLineMcpTools.O8JobLineToolkit,
@@ -2045,6 +2108,9 @@ const layerDeferredListing = McpServer.visibility(
   { global: true },
 );
 
+/** Holds apps connected from outside to the projects the owner lets them see. */
+const layerOutsideAppsGate = McpServer.visibility(OutsideAppsGate.make, { global: true });
+
 /** Outside layerTools: the clients its budget measures never list `tool_search` or `tool_call`. */
 export const layerToolSearch = Layer.mergeAll(
   servedToolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
@@ -2125,8 +2191,13 @@ export const layer = layerMcpTransport(
       layerO8BriefToolkit,
       layerO8BotToolkit,
       layerO8CanvasToolkit,
+      layerO8ChoicesToolkit,
+      layerO8FableToolkit,
+      layerO8LimitsToolkit,
       layerO8ComputerUseToolkit,
+      layerO8CustomerReportsToolkit,
       layerO8JobLineToolkit,
+      layerOutsideAppsGate,
     ),
   ).pipe(Layer.provide(ToolFailures.layer)),
 );

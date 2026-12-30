@@ -17,6 +17,12 @@ html[data-o8-look][data-o8-float] [data-slot="sidebar-inset"] [data-o8-split-mai
     padding-inline: 0.75rem;
   }
 }
+/* A new chat's greeting stands over its message box, and in a low card it ran into the header. */
+@container o8-chat ((max-height: 25rem) or ((max-width: 17.5rem) and (max-height: 30rem))) {
+  [data-o8-free] [data-chat-composer-stack] > :has(h1) {
+    display: none;
+  }
+}
 /* Asked of the box right around the messages: a farther one missed some resizes. */
 @container (max-width: 26rem) {
   [data-o8-pane] .messages-timeline-scroll {
@@ -134,28 +140,29 @@ html[data-o8-look][data-o8-float] [data-slot="sidebar-inset"] [data-o8-split-mai
     transparent
   );
 }
-/* Behind the whole window: the page's own colours give way to it. */
-body:has(> [data-o8-moving-ground]) {
+/* Behind the whole window: the page's own colours give way to it.
+   An attribute, because `body:has(…) …` makes every streamed paragraph restyle the whole window. */
+body[data-o8-window-ground] {
   isolation: isolate;
 }
 body > [data-o8-moving-ground] {
   position: fixed;
   z-index: -1;
 }
-body:has(> [data-o8-moving-ground])
+body[data-o8-window-ground]
   :is([data-slot="sidebar-inset"]:has([data-o8-canvas]), [data-o8-canvas]) {
   background-color: transparent;
   border-color: transparent;
 }
 /* A page, or a chat by itself, is read straight off it. The soft ones have dark patches, so a veil goes between. */
-body:has(> [data-o8-moving-ground]) [data-slot="sidebar-inset"]:not(:has([data-o8-canvas])) {
+body[data-o8-window-ground] [data-slot="sidebar-inset"]:not(:has([data-o8-canvas])) {
   background-color: color-mix(
     in oklab,
     var(--app-chrome-background) calc(max(var(--o8-card, 0), var(--o8-ground-veil, 0.5)) * 100%),
     transparent
   );
 }
-body:has(> [data-o8-moving-ground="waves"]) {
+body[data-o8-window-ground="waves"] {
   --o8-ground-veil: 0;
 }
 /* On the glass it is a thin layer, so the desktop still shows through. */
@@ -241,43 +248,21 @@ html[data-o8-look="glass"]
   visibility: hidden;
 }
 
-/* The gap between cards is where they are resized. It shows a short grip where it is pointed at. */
-[data-o8-grip] {
-  --o8-at-line: clamp(40px, var(--o8-grip-at, 50%), 100% - 40px);
-  position: absolute;
-  top: var(--o8-at-line);
-  left: 50%;
-  width: 4px;
-  height: 44px;
-  translate: -50% -50%;
-  pointer-events: none;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 55%, transparent);
-  opacity: 0;
-  scale: 0.7;
-  transition:
-    opacity 140ms ease-out,
-    scale 140ms ease-out;
-}
-[data-o8-grip="column"] {
-  top: 50%;
-  left: var(--o8-at-line);
-  width: 44px;
-  height: 4px;
-}
-[role="separator"]:is(:hover, :active, :focus-visible) > [data-o8-grip] {
-  opacity: 1;
-  scale: 1;
-}
-[role="separator"]:is(:active, :focus-visible) > [data-o8-grip] {
-  background: var(--primary);
-}
-
 /* A terminal card is small, so its toolbar covers the first line only while the pointer is over it. */
 [data-o8-canvas] > [data-o8-card]:not(:hover) [data-terminal-toolbar] {
   opacity: 0;
 }
 
+/* A card this small, and not in use, has room for what it shows and not for what works on it. */
+[data-o8-bare] :is([data-surface-subheader], [data-symon-composer]) {
+  display: none;
+}
+/* Far out a card's name covers its header and its toolbar. One without a toolbar shows what it has a
+   little smaller, below the name: a layout would wrap a terminal's lines anew. */
+[data-o8-lowered] > section > header ~ * {
+  transform: scale(var(--o8-lower));
+  transform-origin: 50% 100%;
+}
 /* These change with every step of the view. Were they inherited, each step would restyle everything
    inside every card. */
 @property --o8-zoom {
@@ -356,6 +341,16 @@ html[data-o8-look="glass"]
   pointer-events: auto;
 }
 [data-o8-free]
+  > [data-o8-docked][data-o8-fills]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  inset: 0 var(--o8-dock, 0px) 0 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-o8-free]
   > [data-o8-docked]
   [data-preview-panel-mode="inline"]:not([data-preview-panel-mode] *) {
   pointer-events: auto;
@@ -370,6 +365,188 @@ html[data-o8-look="glass"]
 [data-o8-free] > [data-o8-docked] > [data-o8-grips] {
   --o8-past: calc((var(--o8-right, 0px) + var(--o8-dock, 0px) - 100cqw) / var(--o8-zoom, 1));
   clip-path: inset(-40px max(-40px, var(--o8-past)) -40px -40px);
+}
+
+/* The canvas's left edge, where the chat list is, as chosen on the Appearance page. `data-o8-edge` is
+   there only while an open canvas shows.
+   Fade: only what is past the edge fades, and no wider than it is past it, so a card that fits stays
+   sharp. It is each card's own mask: one mask over them all would take the blur from their glass. */
+@property --o8-cut {
+  syntax: "*";
+  inherits: false;
+}
+@property --o8-soft {
+  syntax: "*";
+  inherits: false;
+}
+html[data-o8-edge="fade"] [data-o8-free] [data-o8-past-edge]:not([data-o8-docked]),
+html[data-o8-edge="fade"] [data-o8-free] > [data-o8-docked][data-o8-past-edge] > [data-o8-grips],
+html[data-o8-edge="fade"]
+  [data-o8-free]
+  > [data-o8-docked][data-o8-past-edge]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  --o8-round: 60px;
+  --o8-from: calc(var(--o8-cut) + var(--o8-round));
+  mask: linear-gradient(
+      90deg,
+      transparent var(--o8-from),
+      rgb(0 0 0 / 12%) calc(var(--o8-from) + var(--o8-soft) * 0.25),
+      rgb(0 0 0 / 50%) calc(var(--o8-from) + var(--o8-soft) * 0.55),
+      black calc(var(--o8-from) + var(--o8-soft))
+    )
+    calc(-1 * var(--o8-round)) calc(-1 * var(--o8-round)) / calc(100% + 2 * var(--o8-round))
+    calc(100% + 2 * var(--o8-round)) no-repeat border-box no-clip;
+}
+html[data-o8-edge="fade"]
+  [data-o8-free]
+  > [data-o8-docked][data-o8-past-edge]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  --o8-cut: var(--o8-card-cut);
+  --o8-soft: var(--o8-card-soft);
+}
+html[data-o8-edge="fade"] {
+  --o8-edge-fade: linear-gradient(90deg, transparent, black 180px);
+}
+html[data-o8-edge="fade"] [data-o8-free] > :is([data-o8-backdrop], [data-o8-agent-lines]) {
+  mask-image: var(--o8-edge-fade);
+}
+/* The workspace has no line and no shade of its own there, and gets both on the way in. Inside any
+   other corners than four alike and round, Chromium leaves the mask off whatever blurs what is
+   behind it, so these are as near as such corners come to the ones the line below draws. */
+html[data-o8-edge="fade"][data-o8-look] [data-slot="sidebar-inset"] {
+  --o8-slab: var(--background);
+  border-color: transparent;
+  border-radius: 10px;
+  corner-shape: round;
+  background: linear-gradient(90deg, transparent, var(--o8-slab) 180px) border-box;
+}
+html[data-o8-edge="fade"][data-o8-look="glass"] [data-slot="sidebar-inset"] {
+  --o8-slab: color-mix(
+    in oklab,
+    var(--app-chrome-background) calc(var(--o8-card, 0.42) * 100%),
+    transparent
+  );
+}
+html[data-o8-edge="fade"][data-o8-look][data-o8-float] [data-slot="sidebar-inset"]::after {
+  content: "";
+  position: absolute;
+  z-index: 47;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  border-left-width: 0;
+  border-radius: 0 var(--o8-corner-window) var(--o8-corner-window) 0;
+  corner-shape: var(--o8-corner-shape);
+  mask-image: var(--o8-edge-fade);
+}
+
+/* Glass: the workspace reaches under the list, to where it starts with the list closed, and what is
+   on it stays where it was. */
+html[data-o8-look] {
+  --o8-list-gap: 0px;
+}
+html[data-o8-look][data-o8-float] {
+  --o8-list-gap: var(--o8-float);
+}
+html[data-o8-edge="glass"][data-o8-look]
+  [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"] {
+  margin-left: calc(var(--o8-list-gap) - var(--sidebar-width));
+  padding-left: calc(var(--sidebar-width) - var(--o8-list-gap));
+}
+/* While the list is dragged wider its width is not in the variable yet, so it reaches further. */
+html[data-o8-edge="glass"][data-o8-look]
+  [data-sidebar-drag-state]
+  > [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"] {
+  margin-left: -100vw;
+  padding-left: 100vw;
+}
+html[data-o8-edge="glass"]
+  [data-panel-animations="true"]:not([data-sidebar-drag-state])
+  > [data-slot="sidebar-inset"] {
+  transition:
+    margin-left var(--panel-animation-duration) ease-out,
+    padding-left var(--panel-animation-duration) ease-out;
+}
+html[data-o8-edge="glass"] [data-o8-free],
+html[data-o8-edge="glass"] [data-o8-free] > [data-o8-labels] {
+  overflow: visible;
+}
+/* Not `hidden`, which would let a card that takes the focus scroll the whole workspace to it. */
+html[data-o8-edge="glass"][data-o8-look] [data-slot="sidebar-inset"]:has(> [data-o8-free]) {
+  overflow: clip;
+}
+html[data-o8-edge="glass"] [data-o8-free] > [data-o8-labels] {
+  clip-path: inset(0 0 0 -100vw);
+}
+html[data-o8-edge="glass"] [data-o8-free]::before {
+  content: "";
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: var(--sidebar-width);
+  background: color-mix(in srgb, var(--foreground) 5%, var(--background)) var(--o8-ground-image)
+    right / var(--o8-ground-size);
+}
+
+/* Out of the way: the canvas has the whole width, and the list comes over it. */
+html[data-o8-edge="away"] [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-gap"] {
+  width: 0 !important;
+}
+html[data-o8-edge="away"][data-o8-look][data-o8-float]
+  [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"] {
+  margin-left: var(--o8-float);
+}
+html[data-o8-edge="away"]
+  [data-sidebar-drawer="in"]
+  > [data-slot="sidebar"]
+  [data-slot="sidebar-container"] {
+  left: calc(-1 * var(--sidebar-width) - 24px);
+}
+/* Its button is where it always is, and shows when it is pointed at. */
+html[data-o8-edge="away"]
+  [data-sidebar-drawer="in"]
+  [data-sidebar-control]:not(:hover, :focus-within) {
+  opacity: 0;
+}
+[data-sidebar-control] {
+  transition: opacity 150ms ease-out;
+}
+/* What stands at the canvas's left edge stands beside the list while that is out. */
+html[data-o8-list-out] [data-o8-free] {
+  --o8-list-over: calc(var(--sidebar-width) - var(--o8-list-gap));
+}
+[data-o8-list-hint] {
+  position: fixed;
+  z-index: 41;
+  top: 50%;
+  left: 1.5px;
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  translate: 0 -50%;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--foreground) 28%, transparent);
+}
+
+/* In both the list is a sheet of glass in front of the cards, and of the desktop's web pages. */
+html:is([data-o8-edge="glass"], [data-o8-edge="away"]) [data-slot="sidebar-container"] {
+  z-index: 45;
+  padding-inline: calc(var(--o8-list-gap) / 2) 2px;
+}
+html:is([data-o8-edge="glass"], [data-o8-edge="away"]) [data-slot="sidebar-container"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--o8-list-gap) 0 var(--o8-list-gap) var(--o8-list-gap);
+  border-radius: var(--o8-corner-outer);
+  corner-shape: var(--o8-corner-outer-shape);
+  background: color-mix(in oklab, var(--app-chrome-background) 44%, transparent);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent),
+    0 10px 34px -10px rgb(0 0 0 / 28%);
 }
 
 /* Who started whom. The line stays quiet: only its colour says that the agent is at work. */
@@ -440,7 +617,29 @@ html[data-o8-look="glass"]
   outline-offset: 3px;
 }
 
-[data-electron-browser-host][data-o8-held] webview {
+/* The round map. Its drawing takes the colors of its cards from here: fill, text and stroke. */
+[data-o8-ball] {
+  fill: var(--primary);
+  color: color-mix(in oklab, var(--primary) 58%, var(--popover));
+  stroke: color-mix(in oklab, var(--primary) 30%, var(--popover));
+  background: color-mix(in oklab, var(--popover) 55%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 55%),
+    inset 0 -14px 26px color-mix(in oklab, var(--primary) 14%, transparent),
+    0 14px 34px rgb(0 0 0 / 20%);
+}
+.dark [data-o8-ball] {
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 22%),
+    inset 0 -14px 26px rgb(0 0 0 / 22%),
+    0 14px 34px rgb(0 0 0 / 34%);
+}
+
+/* A page keeps the pointer to itself. It lets it through while something is dragged across it, and
+   while the list is out, which goes once the pointer has left it. */
+[data-electron-browser-host][data-o8-held] webview,
+html[data-o8-list-out] :is([data-electron-browser-host] webview, [data-o8-canvas] iframe) {
   pointer-events: none;
 }
 
@@ -464,4 +663,19 @@ html[data-o8-look="glass"]
 }
 [data-o8-label-text] {
   padding: 0.2em 0.5em;
+}
+
+/* What the tour speaks of is lit, and the rest of the canvas a little darker. */
+[data-o8-tour-light] {
+  --o8-tour-shade: rgb(from color-mix(in oklab, var(--primary) 35%, black) r g b / 18%);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--primary) 70%, transparent),
+    0 0 0 9999px var(--o8-tour-shade);
+}
+.dark [data-o8-tour-light] {
+  --o8-tour-shade: rgb(0 0 0 / 38%);
+}
+[data-o8-tour-light="ball"] {
+  border-radius: 50%;
 }

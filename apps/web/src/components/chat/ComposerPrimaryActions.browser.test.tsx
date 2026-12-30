@@ -1,7 +1,11 @@
 import "~/index.css";
 
+import { scopeThreadRef } from "@oper8/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
+import { ProviderInstanceId } from "@oper8/contracts/providerInstance";
 import { createRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 
 vi.mock("~/hooks/useSettings", () => ({
@@ -231,3 +235,51 @@ it("previews the action the held modifier selects after paste resets shortcut st
   await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
   expect(send()).toHaveAccessibleName("Steer message");
 });
+
+it.each(["hold", "right click", "arrow key"] as const)(
+  "picks a model for one message from Send (%s)",
+  async (way) => {
+    const props = setup();
+    const onSend = vi.fn();
+    const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" };
+    await using screen = await render(
+      <div style={{ padding: "300px" }}>
+        <ComposerPrimaryActions
+          {...props}
+          isRunning={false}
+          canInterrupt={false}
+          hasSendableContent
+          modelOnce={{
+            threadRef: scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("thread")),
+            choices: () => [
+              {
+                instanceId: opus.instanceId,
+                own: true,
+                name: "Claude",
+                models: [
+                  { key: "opus", name: "Opus 5.6", selection: opus, current: false, efforts: [] },
+                ],
+              },
+            ],
+            onSend,
+          }}
+        />
+      </div>,
+    );
+    const send = screen.getByRole("button", { name: "Submit message" });
+    if (way === "hold") await send.click({ delay: 700 });
+    else if (way === "right click") await send.click({ button: "right" });
+    else {
+      (send.element() as HTMLButtonElement).focus();
+      await userEvent.keyboard("{ArrowUp}");
+    }
+    const row = screen.getByRole("menuitem", { name: "Opus 5.6" });
+    await expect.element(row).toBeVisible();
+    expect(props.onSubmitMessage).not.toHaveBeenCalled();
+    await row.click();
+    expect(onSend).toHaveBeenCalledExactlyOnceWith(opus);
+    await expect.element(row).not.toBeInTheDocument();
+    await send.click();
+    expect(props.onSubmitMessage).toHaveBeenCalledOnce();
+  },
+);

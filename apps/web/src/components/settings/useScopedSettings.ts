@@ -1,3 +1,4 @@
+import { scopedSettingsAreMixed } from "@oper8/client-runtime/scoped-settings";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@oper8/contracts/auth";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import {
@@ -28,7 +29,6 @@ import {
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
-  scopedSettingsAreMixed,
   scopedSettingsSource,
   settlePendingScopedWrites,
   type ProjectOverrideEntry,

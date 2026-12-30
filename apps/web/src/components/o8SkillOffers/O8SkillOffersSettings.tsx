@@ -7,8 +7,8 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8SkillOffers } from "../../state/o8SkillOffers";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SavedSwitch } from "../o8/SavedSwitch";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
-import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 
 function O8SkillOffersSettingsSection() {
@@ -39,11 +39,11 @@ function O8SkillOffersSettingsSection() {
         title={gt`Offer to save repeated requests`}
         description={gt`When you ask for the same job a third time in two weeks, the chat offers to save it as a skill. Your text model compares requests, a few short calls a day.`}
         control={
-          <Switch
-            aria-label={gt`Offer to save repeated requests`}
-            checked={state.data?.enabled ?? false}
-            disabled={state.data === undefined}
-            onCheckedChange={(checked) => void save(Boolean(checked))}
+          <SavedSwitch
+            saved={state}
+            read={(data) => data.enabled}
+            label={gt`Offer to save repeated requests`}
+            onChange={(checked) => void save(checked)}
           />
         }
       />
@@ -53,5 +53,5 @@ function O8SkillOffersSettingsSection() {
 
 export const O8SkillOffersWebFeature = defineO8WebFeature({
   id: "o8.skill-offers",
-  settingsSection: O8SkillOffersSettingsSection,
+  settings: { page: "/settings/tools", section: O8SkillOffersSettingsSection },
 });

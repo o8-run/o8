@@ -50,7 +50,7 @@ interface Behind {
 /** What the reviews caught and what the changes cost, in place of the list that opened it. */
 export function O8Scorecard(props: ReviewOpens & { readonly onBack: () => void }) {
   const gt = useGT();
-  const { reviews } = useAtomValue(everyO8ReviewAtom);
+  const { reviews, isPending } = useAtomValue(everyO8ReviewAtom);
   const [period, setPeriod] = useState<{ readonly name: Period; readonly since?: string }>(() => ({
     name: "month",
     ...sinceOf("month"),
@@ -108,7 +108,7 @@ export function O8Scorecard(props: ReviewOpens & { readonly onBack: () => void }
           </ToggleGroup>
         </div>
       )}
-      {scope === null || data?.changes.length === 0 ? (
+      {(scope === null && !isPending) || data?.changes.length === 0 ? (
         <Note>
           {scope === null || period.name === "all"
             ? gt`No pull request has been reviewed yet.`

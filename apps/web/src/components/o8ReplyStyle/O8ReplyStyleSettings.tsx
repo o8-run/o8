@@ -7,8 +7,8 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8ReplyStyle } from "../../state/o8ReplyStyle";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SavedSwitch } from "../o8/SavedSwitch";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
-import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 
 function O8ReplyStyleSettingsSection() {
@@ -39,11 +39,11 @@ function O8ReplyStyleSettingsSection() {
         title={gt`Short, action-first replies`}
         description={gt`Every agent leads with the result or next step, keeps lists short, checks before it says done, and says what comes next. Agent-to-agent threads keep full detail.`}
         control={
-          <Switch
-            aria-label={gt`Short, action-first replies`}
-            checked={state.data?.enabled ?? false}
-            disabled={state.data === undefined}
-            onCheckedChange={(checked) => void save(Boolean(checked))}
+          <SavedSwitch
+            saved={state}
+            read={(data) => data.enabled}
+            label={gt`Short, action-first replies`}
+            onChange={(checked) => void save(checked)}
           />
         }
       />
@@ -53,5 +53,5 @@ function O8ReplyStyleSettingsSection() {
 
 export const O8ReplyStyleWebFeature = defineO8WebFeature({
   id: "o8.reply-style",
-  settingsSection: O8ReplyStyleSettingsSection,
+  settings: { page: "/settings/chat", section: O8ReplyStyleSettingsSection },
 });

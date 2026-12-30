@@ -1,20 +1,27 @@
 import type { EnvironmentSymonTalkLine } from "@oper8/contracts/speech";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { isGoodbye } from "./symonGoodbye.ts";
 import { createSymonLocalCall, type SymonCallEars } from "./symonLocalCall.ts";
+import { createSymonLockedTalk } from "./symonLockedTalk.ts";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 type Answer = { text: string; calls: { id: string; name: string; arguments: string }[] };
 
-function place(answers: ReadonlyArray<Answer>) {
+function place(
+  answers: ReadonlyArray<Answer>,
+  button?: { readonly earlier?: ReadonlyArray<{ ms: number; level: number }> },
+) {
   let handlers: Parameters<SymonCallEars["start"]>[0] | null = null;
   let level = 0;
   let over = 0;
   let said = 0;
   let id = 0;
   let open = true;
+  let due = false;
+  const onHangUp = vi.fn();
   const phases: string[] = [];
   const asked: EnvironmentSymonTalkLine[][] = [];
   const spoken: string[] = [];
@@ -26,6 +33,7 @@ function place(answers: ReadonlyArray<Answer>) {
     isOpen: () => open,
     level: () => level,
     levelOver: () => over,
+    ...(button?.earlier ? { earlier: () => button.earlier ?? null } : {}),
   };
   const voice = { pause: vi.fn(), resume: vi.fn() };
   let endSpeech: () => void = () => {};
@@ -52,6 +60,14 @@ function place(answers: ReadonlyArray<Answer>) {
     onEvent: (event) => void events.push(event),
     onPhase: (phase) => void phases.push(phase),
     onFail: () => {},
+    handsFree: button && {
+      goodbye: "Bye.",
+      quiet: "I'll hang up now.",
+      quietMostMs: 60_000,
+      isAnswerDue: () => due,
+      answerDueMostMs: 300_000,
+      onHangUp,
+    },
   });
   const talk = async (room = 0.02) => {
     level = room;
@@ -73,6 +89,8 @@ function place(answers: ReadonlyArray<Answer>) {
     voice,
     asked,
     spoken,
+    onHangUp,
+    setDue: (next: boolean) => void (due = next),
     types: () => events.map((event) => event.type),
     finishSpeaking: async () => {
       endSpeech();
@@ -245,3 +263,101 @@ it.each(["", "Mm-hmm.", "wants an answer, and the band"])(
     line.call.close();
   },
 );
+
+const pieces = (seconds: number, level: number) =>
+  Array.from({ length: seconds * 50 }, () => ({ ms: 20, level }));
+
+it("answers what was said before the call began, without waiting for more", async () => {
+  const line = place([{ text: "Two things are due.", calls: [] }], {
+    earlier: [...pieces(0.5, 0.02), ...pieces(1, 0.5), ...pieces(2, 0.02)],
+  });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(line.ears.finish).toHaveBeenCalledTimes(1);
+  await line.hear("What is due?");
+  expect(line.spoken).toEqual(["Two things are due."]);
+  line.call.close();
+});
+
+it("hears out a sentence that was still going when the call began", async () => {
+  const line = place([], { earlier: [...pieces(0.5, 0.02), ...pieces(1, 0.5)] });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(line.phases).toEqual(["hearing"]);
+  expect(line.ears.finish).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(line.ears.finish).toHaveBeenCalledTimes(1);
+  line.call.close();
+});
+
+it("hangs up on a goodbye once he said his own, unless they were not done", async () => {
+  const line = place([{ text: "Sure.", calls: [] }], {});
+  await line.say("Okay, thanks. Bye, Simon.");
+  expect(line.asked).toEqual([]);
+  expect(line.spoken).toEqual(["Bye."]);
+  await line.talkOver("Wait, one more thing", 0);
+  expect(line.onHangUp).not.toHaveBeenCalled();
+  expect(line.asked).toHaveLength(1);
+  await line.finishSpeaking();
+  await line.say("Bye");
+  await line.finishSpeaking();
+  expect(line.onHangUp).toHaveBeenCalledTimes(1);
+  line.call.close();
+});
+
+it("hangs up after a quiet stretch, and waits longer for an answer he promised", async () => {
+  const line = place([], {});
+  line.setDue(true);
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect(line.spoken).toEqual([]);
+  line.setDue(false);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(line.spoken).toEqual(["I'll hang up now."]);
+  await line.finishSpeaking();
+  expect(line.onHangUp).toHaveBeenCalledTimes(1);
+  line.call.close();
+});
+
+it.each([
+  ["Bye bye.", true],
+  ["By Simon.", true],
+  ["That's all for now, talk to you later!", true],
+  ["You can hang up now, thanks.", false],
+  ["Say bye to Lisl for me", false],
+  ["Goodbye is a sad word", false],
+])("takes %j for a goodbye: %s", (said, expected) => {
+  expect(isGoodbye(said)).toBe(expected);
+});
+
+it("keeps to the locked call until the phone is unlocked, then stays open", async () => {
+  let isOpen = false;
+  let answer: { text: string; needsUnlock?: boolean } = { text: "Rome wins.", needsUnlock: false };
+  const talk = vi.fn(async (_lines: ReadonlyArray<EnvironmentSymonTalkLine>, _locked: boolean) => ({
+    ...answer,
+    calls: [{ id: "1", name: "ask_symon", arguments: "{}" }],
+  }));
+  const onUnlocked = vi.fn();
+  const phone = createSymonLockedTalk({
+    isUnlocked: async () => isOpen,
+    talk,
+    unlockFirst: "Unlock first.",
+    onUnlocked,
+  });
+  const lines = [{ role: "user" as const, text: "Rome or Paris?" }];
+  expect(await phone.talk(lines)).toEqual({ text: "Rome wins.", calls: [] });
+  isOpen = true;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(onUnlocked).not.toHaveBeenCalled();
+
+  isOpen = false;
+  answer = { text: "Your florist wrote." };
+  expect(await phone.talk(lines)).toEqual({ text: "Unlock first.", calls: [] });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(onUnlocked).not.toHaveBeenCalled();
+  isOpen = true;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(onUnlocked).toHaveBeenCalledTimes(1);
+
+  isOpen = false;
+  expect((await phone.talk(lines)).calls).toHaveLength(1);
+  expect(talk.mock.calls.map(([, locked]) => locked)).toEqual([true, true, false]);
+  phone.close();
+});

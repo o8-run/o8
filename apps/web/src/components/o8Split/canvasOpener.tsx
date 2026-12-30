@@ -35,6 +35,7 @@ import { toastManager } from "../ui/toast";
 import { useCanvasTools } from "./O8CanvasMenu";
 import { useCardProject } from "./O8CardPane";
 import { type PaneSpot, openCard, openChatHere, openWebCard } from "./canvasCardActions";
+import type { TourTopic } from "./canvasTour";
 import type { Point } from "./freeCanvas";
 import { writeLabel } from "./freeCanvasActions";
 import { useFreeCanvas } from "./freeCanvasStore";
@@ -65,6 +66,10 @@ interface Row {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly run: () => void;
+}
+
+interface ToolRow extends Row {
+  readonly topic: TourTopic;
 }
 
 /** Type a name on the empty canvas, and what is picked opens right there. */
@@ -255,20 +260,23 @@ function OpenerList(
         },
       };
     });
-  const everyTool: ReadonlyArray<Row> = [
-    ...tools.map(({ kind, name, Icon, add }): Row => ({
+  const everyTool: ReadonlyArray<ToolRow> = [
+    ...tools.map(({ kind, name, Icon, add }): ToolRow => ({
+      topic: kind,
       key: `tool:${kind}`,
       icon: <Icon className={ICON} />,
       title: name,
       run: () => add(spot),
     })),
     {
+      topic: "photo",
       key: "tool:photo",
       icon: <ImageIcon className={ICON} />,
       title: gt`Photo or video`,
       run: () => props.pickFiles(spot),
     },
     {
+      topic: "text",
       key: "tool:text",
       icon: <TypeIcon className={ICON} />,
       title: gt`Text`,

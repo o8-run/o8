@@ -8,6 +8,7 @@ import {
   readAloudSpeech,
   readAloudText,
   readAloudSentenceStart,
+  readAloudSkip,
   splitReadAloudSpans,
   splitReadAloudText,
   spokenWordAt,
@@ -770,4 +771,22 @@ it("matches a bare path to what a renderer shows without taking the prose beside
   expect(place(reply, shown, "read")).toEqual({ start: 12, end: 16 });
   // The chip's words land on the chip, with the lone word before it that nothing else places.
   expect(place(reply, shown, "line")).toEqual({ start: 0, end: 6 });
+});
+
+it("skips about ten seconds and lands where a sentence starts", () => {
+  const sentence = (n: number) => `Sentence number ${n} runs for a little while here. `;
+  const text = Array.from({ length: 12 }, (_, index) => sentence(index + 1)).join("");
+  const starts = (at: number | null) => (at === null ? null : text.slice(at, at + 18).trim());
+  const at = text.indexOf("Sentence number 6") + 9;
+  expect(starts(readAloudSkip(text, at, 10))).toBe("Sentence number 10");
+  expect(starts(readAloudSkip(text, at, -10))).toBe("Sentence number 3");
+  // Faster speech covers more text in the same ten seconds.
+  expect(starts(readAloudSkip(text, at, -10, 1.5))).toBe("Sentence number 1");
+  expect(readAloudSkip(text, 20, -10)).toBe(0);
+  expect(readAloudSkip(text, text.length - 30, 10)).toBeNull();
+
+  // With no sentence near, a word's start has to do.
+  const long = "word ".repeat(200);
+  expect(readAloudSkip(long, 500, 10)! % 5).toBe(0);
+  expect(readAloudSkip(long, 502, -10)! % 5).toBe(0);
 });

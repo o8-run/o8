@@ -1,11 +1,12 @@
 import {
+  EnvironmentSymonErrand,
   EnvironmentSymonPicture,
   EnvironmentSymonPictureMime,
   type EnvironmentSymonAttachment,
   type EnvironmentSymonCallLogRequest,
   type EnvironmentSymonMessage,
 } from "@oper8/contracts/speech";
-import type { O8SymonState, O8SymonVoice } from "@oper8/contracts/o8Symon";
+import { O8SymonErrandOut, type O8SymonState, type O8SymonVoice } from "@oper8/contracts/o8Symon";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -24,6 +25,10 @@ import { forkParked } from "../serverActivation.ts";
 import { askSymon, hasSymonBrainRoute, symonNext, symonOutbox } from "./symonBrain.ts";
 import { chatgptSignInExpiry } from "./symonLive.ts";
 
+/** Work he sent to a chat, with the run that answers it. */
+const Errand = Schema.Struct({ ...O8SymonErrandOut.fields, runId: Schema.String });
+export type Errand = typeof Errand.Type;
+
 const Saved = Schema.Struct({
   next: Schema.Number,
   /** The newest message the person has seen; a file from before this counts as all seen. */
@@ -31,6 +36,7 @@ const Saved = Schema.Struct({
   voice: Schema.optional(Schema.Literals(["live", "kokoro"])),
   /** Answers saved here that the brain has not been told about yet. */
   unacked: Schema.Array(Schema.String),
+  out: Schema.optional(Schema.Array(Errand)),
   messages: Schema.Array(
     Schema.Struct({
       seq: Schema.Number,
@@ -44,6 +50,7 @@ const Saved = Schema.Struct({
       picture: Schema.optional(EnvironmentSymonPictureMime),
       page: Schema.optional(Schema.Boolean),
       answered: Schema.optional(Schema.Boolean),
+      errand: Schema.optional(EnvironmentSymonErrand),
     }),
   ),
 });
@@ -96,6 +103,7 @@ export const make = Effect.gen(function* () {
   let messages: Array<Kept> = [];
   let readSeq = 0;
   let voice: O8SymonVoice = "live";
+  let out: ReadonlyArray<Errand> = [];
   // Read on the first request for Symon, so a server that never talks to him opens no file.
   const load = yield* Effect.cached(
     Effect.fromOption(file).pipe(
@@ -107,6 +115,7 @@ export const make = Effect.gen(function* () {
         messages = [...saved.messages];
         readSeq = saved.readSeq ?? saved.next - 1;
         voice = saved.voice ?? "live";
+        out = saved.out ?? [];
       }),
       Effect.ignore,
     ),
@@ -132,6 +141,7 @@ export const make = Effect.gen(function* () {
             seq: newest.seq,
             kind: newest.kind ?? "final",
             text: newest.text.slice(0, BANNER_CHARS),
+            ...(newest.errand ? { errand: newest.errand } : {}),
           }
         : null,
       ...(said ? { said: said.text.slice(0, BANNER_CHARS) } : {}),
@@ -140,6 +150,7 @@ export const make = Effect.gen(function* () {
       waiting: messages.filter(
         (message) => message.from === "me" && !message.answered && now - message.atMs < WAITING_MS,
       ).length,
+      out: out.map(({ runId: _, ...errand }) => errand),
       reachable,
       voice,
       liveSignInExpiresAt: yield* chatgptSignInExpiry,
@@ -158,7 +169,7 @@ export const make = Effect.gen(function* () {
     Option.match(file, {
       onNone: () => Effect.void,
       onSome: (saved) =>
-        fs.writeFileString(saved, JSON.stringify({ next, readSeq, voice, unacked, messages })),
+        fs.writeFileString(saved, JSON.stringify({ next, readSeq, voice, unacked, out, messages })),
     }),
   ).pipe(Effect.ignore({ log: true }), Effect.andThen(publish));
 
@@ -238,12 +249,12 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  /** Adds the person's message to the conversation and hands it to Symon. */
-  const ask = Effect.fn("symonConversation.ask")(function* (
+  /** Adds the person's message and hands it over; one that did not arrive is taken out again. */
+  const keepMine = Effect.fnUntraced(function* <A, E, R>(
     requestId: string,
     text: string,
-    attachments: ReadonlyArray<EnvironmentSymonAttachment>,
-    about?: string,
+    more: Pick<Kept, "pictures" | "errand" | "answered">,
+    handOver: Effect.Effect<A, E, R>,
   ) {
     yield* load;
     const id = `me:${requestId}`;
@@ -258,12 +269,11 @@ export const make = Effect.gen(function* () {
         text,
         at: DateTime.formatIso(now),
         atMs: DateTime.toEpochMillis(now),
-        ...(attachments.length > 0 ? { pictures: attachments.length } : {}),
+        ...more,
       },
     ].slice(-KEPT);
     yield* save;
-    yield* askSymon(requestId, text, attachments, about).pipe(
-      // A message Symon never got does not stay in the thread as if he had.
+    yield* handOver.pipe(
       Effect.tapError(() =>
         Effect.suspend(() => {
           messages = messages.filter((message) => message.id !== id);
@@ -272,6 +282,66 @@ export const make = Effect.gen(function* () {
       ),
     );
   });
+
+  /** Adds the person's message to the conversation and hands it to Symon. */
+  const ask = Effect.fn("symonConversation.ask")(function* (
+    requestId: string,
+    text: string,
+    attachments: ReadonlyArray<EnvironmentSymonAttachment>,
+    about?: string,
+  ) {
+    yield* keepMine(
+      requestId,
+      text,
+      attachments.length > 0 ? { pictures: attachments.length } : {},
+      askSymon(requestId, text, attachments, about),
+    );
+  });
+
+  /** The person's words for a chat he sent work to, which skip him. */
+  const askChat = <A, E, R>(
+    requestId: string,
+    text: string,
+    errand: EnvironmentSymonErrand,
+    send: Effect.Effect<A, E, R>,
+  ) => keepMine(requestId, text, { errand, answered: true }, send);
+
+  /** Work left for a chat: it shows as out until `cameBack`. */
+  const sentOut = Effect.fn("symonConversation.sentOut")(function* (errand: Errand) {
+    yield* load;
+    out = [...out.filter(({ threadId }) => threadId !== errand.threadId), errand];
+    yield* save;
+  });
+
+  /** Ends an errand; `text` is what came back, null when the person ended it themselves. */
+  const cameBack = Effect.fn("symonConversation.cameBack")(function* (
+    { threadId, runId, title, project }: Errand,
+    text: string | null,
+  ) {
+    yield* load;
+    // A newer message to that chat took its place, and that one still has to answer.
+    if (!out.some((errand) => errand.runId === runId)) return;
+    out = out.filter((errand) => errand.runId !== runId);
+    if (text !== null) {
+      const now = yield* DateTime.now;
+      messages = [
+        ...messages,
+        {
+          seq: next++,
+          id: `errand:${runId}`,
+          from: "symon" as const,
+          text,
+          at: DateTime.formatIso(now),
+          atMs: DateTime.toEpochMillis(now),
+          kind: "errand",
+          errand: { threadId, title, project },
+        },
+      ].slice(-KEPT);
+    }
+    yield* save;
+  });
+
+  const stillOut = Effect.map(load, () => out);
 
   /** Adds what was said on a finished call, so the conversation reads the same spoken or typed. */
   const addCall = Effect.fn("symonConversation.addCall")(function* (
@@ -370,7 +440,21 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  return { sync, ask, addCall, unanswered, picture, markRead, setVoice, subscribe, watch };
+  return {
+    sync,
+    ask,
+    askChat,
+    sentOut,
+    cameBack,
+    stillOut,
+    addCall,
+    unanswered,
+    picture,
+    markRead,
+    setVoice,
+    subscribe,
+    watch,
+  };
 });
 
 /** One conversation for the whole server: its HTTP calls, its live state and the held read share it. */

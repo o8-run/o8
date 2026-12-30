@@ -11,11 +11,19 @@ export type O8Look = {
   readonly lightType: boolean;
   /** The other open chats, as a small deck after the chat's title. */
   readonly deck: boolean;
+  /** The moving background shows how the agents are doing. */
+  readonly mood: boolean;
+  /** How cards on the open canvas leave it on the left, where the chat list is. */
+  readonly edge: CanvasEdge;
   /** How strongly the page tints the window glass, 20 to 100. */
   readonly veil: number;
   /** How strongly the workspace card tints what is behind it, 0 to 100. */
   readonly card: number;
 };
+
+/** Cards fade out, slide under a list of glass, or have the whole width while the list is away. */
+export const CANVAS_EDGES = ["fade", "glass", "away"] as const;
+export type CanvasEdge = (typeof CANVAS_EDGES)[number];
 
 export const O8_LOOK_STORAGE_KEY = "o8:look";
 export const DEFAULT_O8_LOOK: O8Look = {
@@ -23,6 +31,8 @@ export const DEFAULT_O8_LOOK: O8Look = {
   float: true,
   lightType: true,
   deck: true,
+  mood: true,
+  edge: "fade",
   veil: 100,
   card: 0,
 };
@@ -48,6 +58,8 @@ function read(): O8Look {
       float: stored.float !== false,
       lightType: stored.lightType !== false,
       deck: stored.deck !== false,
+      mood: stored.mood !== false,
+      edge: CANVAS_EDGES.find((edge) => edge === stored.edge) ?? DEFAULT_O8_LOOK.edge,
       veil: within(stored.veil, "veil", DEFAULT_O8_LOOK.veil),
       card: within(stored.card, "card", DEFAULT_O8_LOOK.card),
     };

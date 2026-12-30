@@ -37,6 +37,8 @@ const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 16 * 16;
 const SIDEBAR_COLLAPSE_DRAG_RATIO = 0.75;
 
+type SidebarDrawer = "in" | "out";
+
 type SidebarContextProps = {
   state: ResponsiveSidebarState;
   open: boolean;
@@ -47,6 +49,9 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  /** Whether the open sidebar lies over the page and is put away, or is out. Null while it has its own place. */
+  drawer: SidebarDrawer | null;
+  setDrawer: (drawer: SidebarDrawer | null) => void;
   /** Runs before the desktop sidebar collapses. */
   onCollapse: (listener: () => void) => () => void;
 };
@@ -114,14 +119,23 @@ function useSidebarMobile() {
 }
 
 function useSidebarVisibility() {
-  const { isMobile, open, openMobile } = useSidebar();
-  return isMobile ? openMobile : open;
+  const { isMobile, open, openMobile, drawer } = useSidebar();
+  return isMobile ? openMobile : open && drawer !== "in";
 }
 
 /** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
 function useMobileSidebarSheetMounted() {
   const context = React.use(SidebarContext);
   return context !== null && context.isMobile && context.mobileSheetMounted;
+}
+
+/** Closes the mobile sidebar sheet when `open` turns true, so it cannot hide what just opened. */
+function useCloseMobileSidebarOnOpen(open: boolean) {
+  const setOpenMobile = React.use(SidebarMobileContext)?.setOpenMobile;
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- shortcuts, menus and agents all open panels through stores, so no single handler sees every open
+  React.useEffect(() => {
+    if (open) setOpenMobile?.(false);
+  }, [open, setOpenMobile]);
 }
 
 // The `max-md` breakpoint, also read when a shortcut fires.
@@ -157,6 +171,7 @@ function moveFocusOutOfCollapsingSidebar() {
 interface SidebarOpenState {
   readonly open: boolean;
   readonly openMobile: boolean;
+  readonly drawer: SidebarDrawer | null;
 }
 
 /** Per-provider open state, kept outside React so shortcuts can toggle it at event time. */
@@ -164,6 +179,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
   let state: SidebarOpenState = {
     open: readStoredSidebarOpen(storageKey) ?? defaultOpen,
     openMobile: false,
+    drawer: null,
   };
   const listeners = new Set<() => void>();
   const collapseListeners = new Set<() => void>();
@@ -178,7 +194,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     }
     if (open !== state.open) {
       if (!isMobileViewport()) announceSidebarVisibility(open, m);
-      publish({ ...state, open });
+      publish({ ...state, open, drawer: open && state.drawer ? "out" : state.drawer });
     }
     if (storageKey) writeLocalStorageValue(storageKey, open, defaultOpen, Schema.Boolean);
   };
@@ -187,6 +203,17 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     // Popups stack above the sheet, and a keyboard shortcut gives them no outside press.
     if (openMobile) closeOpenPopups();
     publish({ ...state, openMobile });
+  };
+  const setDrawer = (drawer: SidebarDrawer | null) => {
+    if (drawer !== state.drawer) publish({ ...state, drawer });
+  };
+  const toggle = () => {
+    if (isMobileViewport()) return setOpenMobile(!state.openMobile);
+    if (!state.open || state.drawer === null) return setOpen(!state.open);
+    const drawer = state.drawer === "in" ? "out" : "in";
+    if (drawer === "in") moveFocusOutOfCollapsingSidebar();
+    announceSidebarVisibility(drawer === "out", m);
+    setDrawer(drawer);
   };
   return {
     subscribe: (listener: () => void) => {
@@ -205,7 +232,8 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     getSnapshot: () => state,
     setOpen,
     setOpenMobile,
-    toggle: () => (isMobileViewport() ? setOpenMobile(!state.openMobile) : setOpen(!state.open)),
+    setDrawer,
+    toggle,
     onCollapse: (listener: () => void) => {
       collapseListeners.add(listener);
       return () => {
@@ -229,7 +257,7 @@ function SidebarProvider({
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const m = useStableCallback(useMessages());
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
-  const { open, openMobile } = React.useSyncExternalStore(
+  const { open, openMobile, drawer } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
     store.getSnapshot,
@@ -255,6 +283,8 @@ function SidebarProvider({
     setOpenMobile: store.setOpenMobile,
     state,
     toggleSidebar: store.toggle,
+    drawer,
+    setDrawer: store.setDrawer,
     onCollapse: store.onCollapse,
   };
   const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };
@@ -265,6 +295,7 @@ function SidebarProvider({
         <div
           className={cn("group/sidebar-wrapper flex min-h-svh w-full", className)}
           data-sidebar-state={state}
+          data-sidebar-drawer={drawer ?? undefined}
           data-slot="sidebar-wrapper"
           style={
             {
@@ -365,6 +396,7 @@ function Sidebar({
           {/* Children stay mounted while closed so their window shortcuts, like thread jumps, keep working. */}
           <SheetPopup
             keepMounted
+            layer="navigation"
             {...(panelAnimationsActive ? {} : { transitionDurationMs: 0 })}
             className={cn(
               "w-(--sidebar-width) max-w-none bg-sidebar surface-grain p-0 text-sidebar-foreground",
@@ -1047,6 +1079,7 @@ export {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useCloseMobileSidebarOnOpen,
   useMobileSidebarSheetMounted,
   useSidebar,
   useSidebarMobile,

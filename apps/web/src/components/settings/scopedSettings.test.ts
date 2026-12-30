@@ -1,3 +1,4 @@
+import { scopedSettingsAreMixed } from "@oper8/client-runtime/scoped-settings";
 import { EnvironmentAuthorizationError } from "@oper8/contracts/auth";
 import { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import { ProviderInstanceId } from "@oper8/contracts/providerInstance";
@@ -24,7 +25,6 @@ import {
   planScopedSettingsClear,
   planScopedSettingsPatch,
   resolveScopedSettingsTargets,
-  scopedSettingsAreMixed,
   scopedSettingsSource,
   selectScopedSettingsEnvironments,
 } from "./scopedSettings";

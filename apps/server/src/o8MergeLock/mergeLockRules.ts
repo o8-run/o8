@@ -6,7 +6,10 @@
 import type { O8Ask } from "@oper8/contracts/o8Ask";
 import type { O8ReviewLoop } from "@oper8/contracts/o8ReviewLoop";
 
-/** `branch` is null for whatever is checked out in `dir`. */
+/**
+ * `branch` is null for whatever is checked out in `dir`. `unsure` is a name that `git checkout` was
+ * given, which can be a file as well. `unclear` is a branch only the shell will know.
+ */
 export type GitStep =
   | {
       readonly kind: "merge";
@@ -19,18 +22,24 @@ export type GitStep =
       readonly dir: string;
       readonly repository: string | null;
       readonly branch: string | null;
+      readonly unsure?: true;
+      readonly unclear?: true;
     }
   | { readonly kind: "push-all"; readonly dir: string; readonly repository: string | null };
 
+/** The branch that is checked out, asked for in the line itself. */
+const CURRENT_BRANCH =
+  /\$\(\s*git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)\s*\)|`git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)`/g;
 const HEREDOC = /<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g;
 
 /** The commands of a shell line as words, one list per command. */
 const commandsOf = (line: string): ReadonlyArray<ReadonlyArray<string>> => {
-  const text = line.replace(HEREDOC, "$3\n").replace(/\\\n/g, " ");
+  const text = line.replace(HEREDOC, "$3\n").replace(/\\\n/g, " ").replace(CURRENT_BRANCH, "HEAD");
   const commands: string[][] = [[]];
   let word = "";
   let inWord = false;
   let quote = "";
+  let inTicks = false;
   const endWord = () => {
     if (inWord) commands.at(-1)!.push(word);
     word = "";
@@ -51,7 +60,15 @@ const commandsOf = (line: string): ReadonlyArray<ReadonlyArray<string>> => {
       inWord = true;
     } else if (char === "#" && !inWord) {
       while (at + 1 < text.length && text[at + 1] !== "\n") at++;
-    } else if (/[;&|\n(){}`]/.test(char)) {
+    } else if (
+      /[;&|\n()`]/.test(char) ||
+      (/[{}]/.test(char) && !inWord && !/\w/.test(text[at + 1] ?? ""))
+    ) {
+      // What stands in backticks is filled in here, as with "$(".
+      if (char === "`" && (inTicks = !inTicks)) {
+        word += "$";
+        inWord = true;
+      }
       endWord();
       if (commands.at(-1)!.length > 0) commands.push([]);
     } else if (/\s/.test(char)) endWord();
@@ -65,8 +82,10 @@ const commandsOf = (line: string): ReadonlyArray<ReadonlyArray<string>> => {
 };
 
 const nameOf = (word: string) => word.slice(word.lastIndexOf("/") + 1);
-const joinDir = (dir: string, to: string) =>
-  to.startsWith("/") || to.startsWith("~") ? to : `${dir}/${to}`;
+const joinDir = (dir: string, given: string) => {
+  const to = given.replace(/^\$HOME(?=\/|$)/, "~");
+  return to.startsWith("/") || to.startsWith("~") ? to : `${dir}/${to}`;
+};
 
 /** The value of the first of `names` in `words`, given as the next word or after "=". */
 const optionOf = (words: ReadonlyArray<string>, names: ReadonlyArray<string>) => {
@@ -87,18 +106,43 @@ const FORGES = new Set(["git", "gh", "glab"]);
 /** Words of the shell itself that a command can stand behind. */
 const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!"]);
 
-const PULL_MERGE = /(?:repos\/([^/\s]+\/[^/\s]+)\/)?pulls\/(\d+)\/merge\b/;
+/** What only the shell fills in, or a pattern that stands for many names. */
+const FILLED_IN = /[$`*?[]/;
+const branchNamed = (branch: string | null) =>
+  branch !== null && FILLED_IN.test(branch) && !branch.startsWith("refs/tags/")
+    ? { branch: null, unclear: true as const }
+    : { branch };
+/** The repository a command names. One the shell or `gh` fills in is taken for the folder's own. */
+const repositoryNamed = (repository: string | null | undefined) =>
+  repository === undefined || repository === null || /[${]/.test(repository) ? null : repository;
+
+const REPOSITORY = String.raw`repos\/([^/\s]+\/[^/\s]+|\$[^/\s]+)`;
+const PULL_MERGE = new RegExp(
+  String.raw`(?:${REPOSITORY}\/)?pulls\/(\d+|[^/\s]*\$[^/\s]*)\/merge\b`,
+);
+const REF = new RegExp(String.raw`${REPOSITORY}\/git\/refs\/heads\/([^\s?]+)`);
+/** GitHub's own call that merges one branch into another. */
+const INTO = new RegExp(String.raw`${REPOSITORY}\/merges(?=\s|$)`);
+/** GitHub's call that commits one file, to the default branch unless it names another. */
+const FILE = new RegExp(String.raw`${REPOSITORY}\/contents\/`);
 const GRAPHQL_MERGE =
   /\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b/;
+const GRAPHQL_PUSH = /\b(createCommitOnBranch|updateRefs?)\b/;
 
 /** Every step of a shell line that puts something on a remote branch, in order. */
 export const gitStepsOf = (line: string, cwd: string): ReadonlyArray<GitStep> => {
   // Nearly every command stops here.
-  if (!/\bpush\b|\bmerges?\b|\baccept\b|PullRequest|mergeBranch|refs\/heads/.test(line)) return [];
+  if (
+    !/\bpush\b|\bmerges?\b|\baccept\b|PullRequest|mergeBranch|refs\/heads|\/contents\/|OnBranch|updateRef/.test(
+      line,
+    )
+  )
+    return [];
   const steps: GitStep[] = [];
   let dir = cwd;
   /** What an earlier command of the line checked out, since that is what gets pushed. */
   let checkedOut: string | null = null;
+  let unsure = false;
   for (const command of commandsOf(line)) {
     let words = command.slice(
       command.findIndex((word) => !/^\w+=/.test(word) && !KEYWORDS.has(word)),
@@ -125,7 +169,10 @@ export const gitStepsOf = (line: string, cwd: string): ReadonlyArray<GitStep> =>
       const where = folder === null ? dir : joinDir(dir, folder);
       if (subcommand === "checkout" || subcommand === "switch") {
         const branch = args.filter((arg) => !arg.startsWith("-"))[0];
-        if (branch !== undefined && !args.includes("--")) checkedOut = branch;
+        if (branch !== undefined && !args.includes("--")) {
+          checkedOut = branch;
+          unsure = subcommand === "checkout" && !args.some((arg) => /^-[bB]/.test(arg));
+        }
       }
       if (subcommand !== "push" || args.includes("--dry-run") || args.includes("-n")) continue;
       if (args.some((arg) => arg === "--all" || arg === "--branches" || arg === "--mirror")) {
@@ -143,14 +190,24 @@ export const gitStepsOf = (line: string, cwd: string): ReadonlyArray<GitStep> =>
           .replace(/^\+/, "")
           .split(":")
           .at(-1)!
-          .replace(/^refs\/heads\//, "");
-        const branch = to === "HEAD" || to === "@" ? checkedOut : to;
-        steps.push({ kind: "push", dir: where, repository: null, branch });
+          .replace(/^(?:refs\/)?heads\//, "");
+        const here = to === "HEAD" || to === "@";
+        const branch = here ? checkedOut : to;
+        steps.push({
+          kind: "push",
+          dir: where,
+          repository: null,
+          // A remote the shell fills in can hold the branch as well.
+          ...(FILLED_IN.test(targets[0] ?? "") ? branchNamed("$") : branchNamed(branch)),
+          ...(here && checkedOut !== null && unsure && !FILLED_IN.test(checkedOut)
+            ? { unsure }
+            : {}),
+        });
       }
     } else if (name === "gh" || name === "glab") {
-      const repository = optionOf(rest, ["-R", "--repo"]);
+      const repository = repositoryNamed(optionOf(rest, ["-R", "--repo"]));
       const text = rest.join(" ");
-      const number = (value: string | undefined) => (value === undefined ? null : Number(value));
+      const number = (value: string | undefined) => Number(value) || null;
       const own = /\b(?:pr\s+merge|mr\s+(?:merge|accept))\b(.*)/.exec(text);
       if (own !== null) {
         const url = /([^/\s]+\/[^/\s]+)\/(?:-\/)?(?:pull|merge_requests)\/(\d+)/.exec(own[1]!);
@@ -169,32 +226,59 @@ export const gitStepsOf = (line: string, cwd: string): ReadonlyArray<GitStep> =>
         ""
       ).toUpperCase();
       const merge = PULL_MERGE.exec(text);
-      const ref = /repos\/([^/\s]+\/[^/\s]+)\/git\/refs\/heads\/([^\s?]+)/.exec(text);
-      /** GitHub's own call that merges one branch into another. */
-      const into = /repos\/([^/\s]+\/[^/\s]+)\/merges(?=\s|$)[\s\S]*?\sbase=(\S+)/.exec(text);
+      const ref = REF.exec(text);
+      const into = INTO.exec(text);
+      const file = FILE.exec(text);
       if (merge !== null && method === "PUT") {
         steps.push({
           kind: "merge",
           dir,
-          repository: merge[1] ?? repository,
+          repository: repositoryNamed(merge[1]) ?? repository,
           number: number(merge[2]),
         });
       } else if (GRAPHQL_MERGE.test(text)) {
         steps.push({ kind: "merge", dir, repository, number: null });
       } else if (ref !== null && (method === "PATCH" || method === "DELETE")) {
-        steps.push({ kind: "push", dir, repository: ref[1]!, branch: ref[2]! });
+        steps.push({
+          kind: "push",
+          dir,
+          repository: repositoryNamed(ref[1]),
+          ...branchNamed(ref[2]!),
+        });
       } else if (into !== null) {
-        steps.push({ kind: "push", dir, repository: into[1]!, branch: into[2]! });
+        steps.push({
+          kind: "push",
+          dir,
+          repository: repositoryNamed(into[1]),
+          ...branchNamed(/\sbase=(\S+)/.exec(text)?.[1] ?? "$"),
+        });
+      } else if (file !== null && (method === "PUT" || method === "DELETE")) {
+        const branch = /\sbranch=(\S+)/.exec(text)?.[1];
+        steps.push(
+          branch === undefined
+            ? { kind: "push-all", dir, repository: repositoryNamed(file[1]) }
+            : {
+                kind: "push",
+                dir,
+                repository: repositoryNamed(file[1]),
+                ...branchNamed(branch),
+              },
+        );
+      } else if (GRAPHQL_PUSH.test(text)) {
+        steps.push({ kind: "push-all", dir, repository });
       }
     }
   }
   return steps;
 };
 
+const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (title: string, what: string) =>
-  new RegExp(`(^|[^\\w/-])${what.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`, "i").test(
-    title,
-  );
+  new RegExp(`(^|[^\\w/-])${literally(what)}(?![\\w/-])`, "i").test(title);
+/** Only a card that is about this one thing, so "Don't merge #12" or a list of them opens nothing. */
+const isTitled = (title: string, start: string, what: string) =>
+  new RegExp(`^${start}${literally(what)}(?![\\w/-])`, "i").test(title.trim()) &&
+  !/\b(?:not|never)\b|n't\b/i.test(title);
 
 /** A yes is for now: the project it was given for has moved on a day later. */
 const YES_LASTS_MS = 24 * 60 * 60_000;
@@ -230,8 +314,8 @@ export const yesFor = (
     // The same number or branch exists in other projects too.
     if (ask.projectId !== by.project.id && !names(title, by.project.title)) return false;
     return "merge" in to
-      ? /\bmerge/i.test(title) && names(title, `#${to.merge}`)
-      : /\bpush/i.test(title) && names(title, to.push);
+      ? isTitled(title, "merge (?:pull request |pr )?", `#${to.merge}`)
+      : isTitled(title, "push (?:.*\\s)?to ", to.push);
   })?.id ?? null;
 
 /** Why a pull request does not merge now, and what the agent does about it. */
@@ -264,6 +348,10 @@ export const heldMerge = (input: {
             : "waiting";
   return `${held} ${next[state]} Only if the person wants it merged without that, put up an o8_ask titled "Merge #${number}${away ? ` in ${project}` : ""}", and merge after their yes.`;
 };
+
+/** The command leaves open which branch it reaches, and the main one can't be ruled out. */
+export const unclearPush = (project: string, branch: string): string =>
+  `Not pushed: in ${project}, agents don't push to ${branch}, and this command doesn't show which branch it pushes. Name your own: git push origin <branch>.`;
 
 export const heldPush = (project: string, branch: string, away: boolean): string =>
   `Not pushed: in ${project}, agents don't push to ${branch}. Push your own branch and open a pull request; it is reviewed from there. Only if the person wants this push anyway, put up an o8_ask titled "Push to ${branch}${away ? ` in ${project}` : ""}", and push after their yes.`;

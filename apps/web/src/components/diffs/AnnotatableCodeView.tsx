@@ -9,7 +9,7 @@ import type {
 import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
 import type { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@oper8/contracts/environment";
-import type { DiffLine, MovedCodeFold } from "@oper8/client-runtime/moved-code";
+import type { DiffLine, PlacedMark } from "@oper8/client-runtime/change-story";
 import { useGT } from "gt-react";
 import { QuoteIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
@@ -27,10 +27,10 @@ import {
 } from "~/reviewCommentContext";
 
 import { nextFileCommentId } from "../files/fileCommentAnnotations";
+import { ChangeHeadline, ChangeStoryRows } from "./ChangeStoryRows";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
-import { MovedCodeRows } from "./MovedCodeRows";
 import { StyledDiffCodeView, type StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
-import { withMovedCode, type MovedCode } from "./useMovedCode";
+import { storyVersion, withStory, type ChangeStory } from "./useChangeStory";
 
 interface DiffCommentAnnotationEntry {
   id: string;
@@ -43,7 +43,7 @@ interface DiffCommentAnnotationEntry {
 interface DiffCommentAnnotationGroup {
   entries: DiffCommentAnnotationEntry[];
   imagePath?: string;
-  folds?: ReadonlyArray<MovedCodeFold>;
+  marks?: ReadonlyArray<PlacedMark>;
 }
 
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
@@ -191,8 +191,8 @@ interface AnnotatableCodeViewProps {
     collapsed: boolean,
   ) => ReactNode;
   onFileCollapsedChange: (fileKey: string, collapsed: boolean) => void;
-  /** Leaves code that only moved out of the files, until asked for. */
-  movedCode?: MovedCode;
+  /** Says what happened instead of showing lines a sentence explains, until asked for them. */
+  story?: ChangeStory;
   /** Git sends no patch for an image, so its row can show the file at this path instead. */
   imagePreviewPath?: (fileDiff: FileDiffMetadata) => string | null;
   renderImagePreview?: (path: string) => ReactNode;
@@ -221,7 +221,7 @@ export function AnnotatableCodeView({
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
   onFileCollapsedChange,
-  movedCode,
+  story,
   imagePreviewPath,
   renderImagePreview,
 }: AnnotatableCodeViewProps) {
@@ -367,11 +367,12 @@ export function AnnotatableCodeView({
           line: range.start,
         })),
       ]);
-      const folded = collapsed ? null : (movedCode?.fold(fileDiff, commented) ?? null);
+      const folded = collapsed ? null : (story?.fold(fileDiff, commented) ?? null);
+      const headline = story?.headline(fileDiff) ?? null;
       if (folded) {
-        annotations = withMovedCode(annotations, folded.folds, { entries: [] });
+        annotations = withStory(annotations, folded.marks, { entries: [] });
       }
-      let versionInput = `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:${folded ? `${folded.fileDiff.isPartial}${folded.folds.map(({ id }) => id).join()}` : ""}:`;
+      let versionInput = `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:${storyVersion(folded, headline)}:`;
       if (annotations.length > 0) {
         let firstEntry = true;
         for (const annotation of annotations) {
@@ -446,10 +447,17 @@ export function AnnotatableCodeView({
       {...(onScroll ? { onScroll } : {})}
       {...(className ? { className } : {})}
       {...(unsafeCSSExtra ? { unsafeCSSExtra } : {})}
-      {...(renderHeaderMetadata
+      {...(renderHeaderMetadata || story
         ? {
-            renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>
-              renderHeaderMetadata(filesByKey.get(item.id)!.fileDiff),
+            renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) => {
+              const { fileDiff } = filesByKey.get(item.id)!;
+              return (
+                <>
+                  <ChangeHeadline headline={story?.headline(fileDiff) ?? null} />
+                  {renderHeaderMetadata?.(fileDiff)}
+                </>
+              );
+            },
           }
         : {})}
       {...(renderCodeViewFooter ? { renderCodeViewFooter } : {})}
@@ -476,10 +484,10 @@ export function AnnotatableCodeView({
         if (annotation.metadata.imagePath !== undefined) {
           return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
         }
-        const folds = annotation.metadata.folds ? (
-          <MovedCodeRows folds={annotation.metadata.folds} onShow={movedCode?.show} />
+        const marks = annotation.metadata.marks ? (
+          <ChangeStoryRows marks={annotation.metadata.marks} onShow={story?.show} />
         ) : null;
-        if (annotation.metadata.entries.length === 0) return folds;
+        if (annotation.metadata.entries.length === 0) return marks;
         const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
         const comments = (
           <div
@@ -527,7 +535,7 @@ export function AnnotatableCodeView({
         return (
           <>
             {comments}
-            {folds}
+            {marks}
           </>
         );
       }}

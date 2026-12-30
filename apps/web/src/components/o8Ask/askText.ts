@@ -1,8 +1,8 @@
-import type { O8Ask, O8AskReach } from "@oper8/contracts/o8Ask";
+import { O8_ASK_ALLOW } from "@oper8/client-runtime/state/o8-ask-question";
+import type { O8Ask, O8AskAction, O8AskReach } from "@oper8/contracts/o8Ask";
 import { useGT } from "gt-react";
 
 /** The answers as the server knows them; what people read is translated. */
-const ALLOW = "Allow this once";
 const NOT_NOW = "Not now";
 
 export function useAskWords() {
@@ -21,13 +21,17 @@ export function useAskWords() {
       }
     },
     answer: (label: string) =>
-      label === ALLOW ? gt`Allow this once` : label === NOT_NOW ? gt`Not now` : label,
+      label === O8_ASK_ALLOW ? gt`Allow this once` : label === NOT_NOW ? gt`Not now` : label,
     answerHelp: (label: string) =>
-      label === ALLOW
+      label === O8_ASK_ALLOW
         ? gt`This one action, one time.`
         : label === NOT_NOW
           ? gt`The agent leaves it.`
           : null,
+    holdToAllow: gt`Hold to allow`,
+    /** For whoever can't hold: what it is and whether it can be undone. */
+    allowQuestion: ({ title, undo }: O8AskAction) =>
+      `${gt`Allow this once?`}\n${title}\n${undo.how}`,
     /** What came of an ask that no longer waits. */
     outcome: ({ status, answeredIn, withoutCard, reply, result }: O8Ask) => {
       if (withoutCard === true && status === "allowed") {

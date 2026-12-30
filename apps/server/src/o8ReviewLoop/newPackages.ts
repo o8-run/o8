@@ -24,6 +24,7 @@ export const MANIFEST_PATHSPECS = [
   "Cargo.toml",
   "pyproject.toml",
   "requirements*.txt",
+  "requirements/*.txt",
   "go.mod",
   "Gemfile",
   "composer.json",
@@ -64,7 +65,49 @@ const text = (value: unknown) => (typeof value === "string" ? value : null);
 const INSIDE_NPM = /^(?:workspace|file|link|portal):|^\.{0,2}\//;
 
 const isElsewhere = (spec: string) =>
-  /^(?:git\b|https?:|github:|gitlab:|bitbucket:|gist:|[\w-]+\/[\w.-]+(?:#|$))/.test(spec);
+  /^(?:@\s*)?(?:git\b|[a-z][\w+.-]*:\/\/|(?:github|gitlab|bitbucket|gist):|[\w-]+\/[\w.-]+(?:#|$))/i.test(
+    spec,
+  );
+
+const REGISTRIES = new Set([
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "github.com/rust-lang/crates.io-index",
+  "index.crates.io",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "rubygems.org",
+]);
+
+/** An address wherever it stands, since a line can be broken or joined to hide one. */
+const ADDRESS =
+  /(?:https?|ssh|git):\/\/(?:[^@/\s"']+@)?(\[[^\]]*\]|[^\s/:?#"'`,(){}[\]<>]+)(?::\d+)?\/?([^\s/?#"',(){}[\]<>]*)\/?([^\s/?#"',(){}[\]<>]*)|\b(?:git@)?(github|gitlab|bitbucket)(?:\.com|\.org)?:([\w.-]+)\/([\w.-]+)|\b(file:[^\s"',}]+\.(?:tgz|tar\.gz|whl|zip))/gi;
+
+/** The hosts that addresses in a text point at. On one with many people's code, the repository too. */
+const sourcesOf = (written: string) => {
+  const sources = new Set<string>();
+  for (const [, host, owner, name, forge, forgeOwner, forgeName, file] of written.matchAll(
+    ADDRESS,
+  )) {
+    const at = (
+      file ??
+      host?.replace(/^codeload\./i, "") ??
+      `${forge}.${forge === "bitbucket" ? "org" : "com"}`
+    ).toLowerCase();
+    sources.add(
+      /^(?:github|gitlab|bitbucket)\./.test(at)
+        ? `${at}/${owner ?? forgeOwner}/${(name ?? forgeName)?.replace(/\.git$/, "")}`
+        : at,
+    );
+  }
+  return sources;
+};
+
+/** A line that says where packages come from: listed under that place, so a new one shows. */
+const addSources = (uses: Map<string, string>, written: string) => {
+  for (const source of sourcesOf(written))
+    if (!REGISTRIES.has(source)) uses.set(source, `git ${source}`);
+};
 
 /**
  * The `overrides` and `resolutions` that swap in a package from another name or an address. A plain
@@ -106,7 +149,9 @@ const cargoUses = (manifest: Record<string, unknown>) => {
   ].flatMap((from) =>
     ["dependencies", "dev-dependencies", "build-dependencies"].map((kind) => table(from, kind)),
   );
-  for (const [name, value] of groups.flatMap(Object.entries)) {
+  // These swap in a crate from elsewhere for one that is asked for above.
+  const swaps = [...Object.values(table(manifest, "patch")), table(manifest, "replace")];
+  for (const [name, value] of [...groups, ...swaps.filter(isRecord)].flatMap(Object.entries)) {
     if (!isRecord(value)) {
       uses.set(name, text(value) ?? "");
       continue;
@@ -123,7 +168,13 @@ const pythonName = (name: string) => name.toLowerCase().replaceAll(/[-_.]+/g, "-
 const pythonUses = (lines: ReadonlyArray<unknown>) => {
   const uses = new Map<string, string>();
   for (const line of lines) {
-    const found = /^\s*([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*([^;#]*)/.exec(text(line) ?? "");
+    const written = text(line) ?? "";
+    // An address on its own, or the option that says where to look for packages.
+    if (/^\s*(?:-|[\w+.-]+:\/\/)/.test(written)) {
+      addSources(uses, written);
+      continue;
+    }
+    const found = /^\s*([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*([^;#]*)/.exec(written);
     if (found !== null) uses.set(pythonName(found[1]!), found[2]!.trim());
   }
   return uses;
@@ -145,8 +196,21 @@ const pyprojectUses = (manifest: Record<string, unknown>) => {
     ...Object.values(table(poetry, "group")).map((group) => table(group, "dependencies")),
   ].flatMap(Object.entries)) {
     if (name === "python" || (isRecord(value) && value["path"] !== undefined)) continue;
-    uses.set(pythonName(name), text(value) ?? text(table(value)["version"]) ?? "");
+    const { git, url, version } = table(value);
+    uses.set(pythonName(name), text(value) ?? text(git) ?? text(url) ?? text(version) ?? "");
   }
+  // Where uv, Poetry and PDM fetch from, for one package or for all of them.
+  for (const [name, value] of Object.entries(table(manifest, "tool", "uv", "sources")))
+    for (const { git, url } of [value].flat().filter(isRecord)) {
+      const from = text(git) ?? text(url);
+      if (from !== null) uses.set(pythonName(name), from);
+    }
+  for (const list of [
+    table(manifest, "tool", "uv")["index"],
+    poetry["source"],
+    table(manifest, "tool", "pdm")["source"],
+  ])
+    for (const { url } of [list].flat().filter(isRecord)) addSources(uses, text(url) ?? "");
   return uses;
 };
 
@@ -196,15 +260,14 @@ export const readManifest = (path: string, content: string): PackageManifest | n
     }
     if (file === "composer.json") {
       const manifest = table(JSON.parse(content));
-      const uses = [table(manifest, "require-dev"), table(manifest, "require")]
+      const asked = [table(manifest, "require-dev"), table(manifest, "require")]
         .flatMap(Object.entries)
         // Without a vendor it is PHP itself or one of its extensions.
         .filter(([name]) => name.includes("/"));
-      return {
-        registry: "php",
-        own: text(manifest["name"]),
-        uses: new Map(uses.map(([name, spec]) => [name, text(spec) ?? ""])),
-      };
+      const uses = new Map(asked.map(([name, spec]) => [name, text(spec) ?? ""]));
+      for (const from of Object.values(manifest["repositories"] ?? {}).filter(isRecord))
+        addSources(uses, text(from["url"]) ?? "");
+      return { registry: "php", own: text(manifest["name"]), uses };
     }
     if (file === "Cargo.toml") {
       const manifest = table(parseToml(content));
@@ -223,20 +286,41 @@ export const readManifest = (path: string, content: string): PackageManifest | n
         uses: pyprojectUses(manifest),
       };
     }
-    if (file === "go.mod")
-      return {
-        registry: "go",
-        own: /^module\s+(\S+)/m.exec(content)?.[1] ?? null,
+    if (file === "go.mod") {
+      const lines = content.replaceAll(/["`]/g, "");
+      const uses = linesMatching(
+        lines,
         // An indirect one is what another package asked for.
-        uses: linesMatching(content, /^\s*(?:require\s+)?([\w.-]+\.\w+\/\S+)\s+(v\S+)\s*$/),
-      };
-    if (file === "Gemfile")
-      return {
-        registry: "ruby",
-        own: null,
-        uses: linesMatching(content, /^\s*gem\s+["']([^"']+)["'](?:\s*,\s*["']([^"']+)["'])?/),
-      };
-    return { registry: "python", own: null, uses: pythonUses(content.split("\n")) };
+        /^\s*(?:require\s+)?([\w.-]+\.\w+\/\S+)\s+(v\S+)\s*(?:\/\/(?!\s*indirect\b).*)?$/,
+      );
+      // `=> ./folder` is the project's own code.
+      const swaps = lines.matchAll(
+        /^\s*(?:replace\s+)?(\S+)(?:\s+v\S+)?\s*=>\s*([^\s./]\S*)(?:\s+(v\S+))?/gm,
+      );
+      for (const [, name, by, version] of swaps)
+        uses.set(`${by} in place of ${name}`, version ?? "");
+      return { registry: "go", own: /^module\s+(\S+)/m.exec(lines)?.[1] ?? null, uses };
+    }
+    if (file === "Gemfile") {
+      const uses = new Map<string, string>();
+      for (const line of content.split("\n")) {
+        const [, name, rest = ""] = /^\s*gem[\s(]+["']([^"']+)["'](.*)$/.exec(line) ?? [];
+        if (name === undefined) {
+          if (/^\s*(?:source|git|github|path)\b/.test(line)) addSources(uses, line);
+          continue;
+        }
+        const from =
+          /\b(?:git|github|gitlab|gist|bitbucket|source)["']?\s*(?::|=>)\s*["']([^"']+)/.exec(rest);
+        const version = /^\s*,\s*["']([^"']+)["']/.exec(rest)?.[1] ?? "";
+        uses.set(name, from === null ? version : `git ${from[1]}`);
+      }
+      return { registry: "ruby", own: null, uses };
+    }
+    return {
+      registry: "python",
+      own: null,
+      uses: pythonUses(content.replaceAll(/\\\r?\n/g, " ").split("\n")),
+    };
   } catch {
     return null;
   }
@@ -276,50 +360,29 @@ export const changesIn = (
   );
 };
 
-const REGISTRIES = new Set([
-  "registry.npmjs.org",
-  "registry.yarnpkg.com",
-  "github.com/rust-lang/crates.io-index",
-  "index.crates.io",
-  "pypi.org",
-  "files.pythonhosted.org",
-  "rubygems.org",
-]);
-
-/** The lines of a lockfile that say where a package is fetched from, not its home or funding page. */
-const FETCHED =
-  /^\s*(?:"?resolved"?[: ]|resolution:|tarball:|repo:|remote:|"[^"]+": \["|(?:source|sdist|url) = |\{ url = )/;
-const ADDRESS =
-  /(?:https?|ssh|git):\/\/(?:[^@/\s"']+@)?([\w.-]+)(?::\d+)?\/?([\w.-]*)\/?([\w.-]*)|\b(github|gitlab|bitbucket):([\w.-]+)\/([\w.-]+)/g;
-
-/** The hosts a lockfile fetches from. On a host with many people's code, the repository too. */
-const sourcesOf = (lockfile: string) => {
+/**
+ * What npm's own lockfile fetches, and what it fetches under another name than it installs it as.
+ * Read as npm reads it: how the file is laid out or escaped changes nothing.
+ */
+const npmSourcesOf = (lockfile: string) => {
   const sources = new Set<string>();
-  for (const line of lockfile.split("\n")) {
-    if (!FETCHED.test(line)) continue;
-    for (const [, host, owner, name, forge, forgeOwner, forgeName] of line.matchAll(ADDRESS)) {
-      const at =
-        host?.replace(/^codeload\./, "") ?? `${forge}.${forge === "bitbucket" ? "org" : "com"}`;
-      sources.add(
-        /^(?:github|gitlab|bitbucket)\./.test(at)
-          ? `${at}/${owner ?? forgeOwner}/${(name ?? forgeName)?.replace(/\.git$/, "")}`
-          : at,
-      );
+  const add = (entries: Record<string, unknown>) => {
+    for (const [at, value] of Object.entries(entries)) {
+      const entry = table(value);
+      const resolved = text(entry["resolved"]) ?? "";
+      for (const source of sourcesOf(`${resolved} ${text(entry["version"]) ?? ""}`))
+        sources.add(source);
+      const name = at.split("node_modules/").at(-1)!;
+      const from = /^https?:\/\/[^/]+\/(.+?)\/-\//.exec(resolved)?.[1];
+      if (from !== undefined && decodeURIComponent(from) !== name)
+        sources.add(`${from} as ${name}`);
+      add(table(entry, "dependencies"));
     }
-  }
+  };
+  const written: unknown = JSON.parse(lockfile);
+  add(table(written, "packages"));
+  add(table(written, "dependencies"));
   return sources;
-};
-
-/** Packages npm's own lockfile fetches under another name than the one they are installed as. */
-const renamedIn = (path: string, lockfile: string) => {
-  const renamed = new Set<string>();
-  if (!/(?:package-lock|npm-shrinkwrap)\.json$/.test(path)) return renamed;
-  for (const [at, entry] of Object.entries(table(JSON.parse(lockfile), "packages"))) {
-    const name = at.split("node_modules/").at(-1)!;
-    const from = /^https?:\/\/[^/]+\/(.+?)\/-\//.exec(text(table(entry)["resolved"]) ?? "")?.[1];
-    if (from !== undefined && decodeURIComponent(from) !== name) renamed.add(`${from} as ${name}`);
-  }
-  return renamed;
 };
 
 /**
@@ -331,11 +394,13 @@ export const newSourcesIn = (
   before: string | null,
   after: string,
 ): ReadonlyArray<string> | null => {
+  const npm = /(?:package-lock|npm-shrinkwrap)\.json$/.test(path);
+  // No tool writes an address in code, so one that is written that way is hidden.
+  if (!npm && /\\[xuU/\r\n]/.test(after)) return null;
+  const read = npm ? npmSourcesOf : sourcesOf;
   try {
-    const had = new Set([...sourcesOf(before ?? ""), ...renamedIn(path, before ?? "{}")]);
-    return [...sourcesOf(after), ...renamedIn(path, after)].filter(
-      (source) => !had.has(source) && !REGISTRIES.has(source),
-    );
+    const had = before === null ? new Set<string>() : read(before);
+    return [...read(after)].filter((source) => !had.has(source) && !REGISTRIES.has(source));
   } catch {
     return null;
   }
@@ -414,28 +479,23 @@ export const packagesHeld = Effect.fn("O8ReviewLoop.packagesHeld")(function* (
     for (const change of changesIn(yield* manifestAt(from, path), after))
       changes.set(`${change.registry}:${change.name}:${change.moved}`, change);
   }
-  /** Another manifest at this commit that mentions the package in a way `matches` accepts. */
-  const known = Effect.fnUntraced(function* (
-    commit: string,
-    { name, registry }: PackageChange,
-    matches: (manifest: PackageManifest) => boolean,
-  ) {
-    const grep = ["grep", "-l", "-z", "-i", "-F", "-e", name, commit, "--"];
+  /**
+   * Whether the project used or published the package before this change. What the change itself
+   * calls its own is no proof: any file in it can claim a name.
+   */
+  const known = Effect.fnUntraced(function* ({ name, registry }: PackageChange) {
+    const grep = ["grep", "-l", "-z", "-i", "-F", "-e", name, from, "--"];
     const found = yield* read(grep.concat(MANIFEST_PATHSPECS));
     for (const entry of (found ?? "").split("\0").filter(Boolean)) {
-      const manifest = yield* manifestAt(commit, entry.slice(commit.length + 1));
-      if (manifest?.registry === registry && matches(manifest)) return true;
+      const manifest = yield* manifestAt(from, entry.slice(from.length + 1));
+      if (manifest?.registry === registry && (manifest.uses.has(name) || manifest.own === name))
+        return true;
     }
     return false;
   });
   const outside: Array<PackageChange> = [];
   for (const change of changes.values()) {
-    if (
-      !change.moved &&
-      ((!change.elsewhere && (yield* known(from, change, ({ uses }) => uses.has(change.name)))) ||
-        (yield* known(headSha, change, ({ own }) => own === change.name)))
-    )
-      continue;
+    if (!change.moved && !change.elsewhere && (yield* known(change))) continue;
     outside.push(change);
   }
   const now = DateTime.toEpochMillis(yield* DateTime.now);

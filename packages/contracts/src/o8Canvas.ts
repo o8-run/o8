@@ -42,7 +42,11 @@ const Shown = Schema.Union([
     path: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
   }),
   Schema.TaggedStruct("web", { url: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)) }),
-  Schema.TaggedStruct("tool", { tool: Schema.Literals([...O8CanvasTool.literals, "reviews"]) }),
+  Schema.TaggedStruct("tool", {
+    tool: Schema.Literals([...O8CanvasTool.literals, "reviews"]),
+    /** With files, the map of the code. A window from before it shows the folders instead. */
+    map: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct("pane", { pane: TrimmedNonEmptyString }),
 ]);
 
@@ -101,6 +105,8 @@ export const O8CanvasPane = Schema.Struct({
     "symon",
     "reviews",
   ]),
+  /** Files as the map of the code. */
+  map: Schema.optionalKey(Schema.Boolean),
   /** The thread a pane shows, or whose files, page or terminal it shows. */
   threadId: Schema.optionalKey(Schema.String),
   path: Schema.optionalKey(Schema.String),

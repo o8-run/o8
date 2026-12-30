@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore, type CSSProperties } from "react";
 
 import {
+  CANVAS_EDGES,
   DEFAULT_O8_LOOK,
   O8_LOOK_RANGES,
   o8GlassAvailable,
@@ -10,6 +11,7 @@ import {
   setO8Look,
   subscribeO8Look,
 } from "../../o8Look";
+import { useEdgeNames } from "../o8Split/canvasEdge";
 import { MOVING, isMovingGround, setGround, useGround, useGrounds } from "../o8Split/canvasGround";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -88,6 +90,62 @@ function MovingBackgroundRow() {
   );
 }
 
+function EdgeRow() {
+  const gt = useGT();
+  const names = useEdgeNames();
+  const { edge } = useSyncExternalStore(subscribeO8Look, o8Look, o8Look);
+  return (
+    <SettingsRow
+      title={gt`Left edge of the canvas`}
+      description={gt`Cards fade out beside the chat list, slide under it, or have the whole width: the list is then put away until you go to the window's left edge.`}
+      control={
+        <div className="w-full sm:w-40">
+          <Select
+            value={edge}
+            onValueChange={(value) =>
+              setO8Look({ edge: CANVAS_EDGES.find((name) => name === value) ?? "fade" })
+            }
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full min-w-0"
+              aria-label={gt`Left edge of the canvas`}
+            >
+              <SelectValue>{names[edge]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {CANVAS_EDGES.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {names[name]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+      }
+    />
+  );
+}
+
+function MoodRow() {
+  const gt = useGT();
+  const moving = useGround((state) => isMovingGround(state.ground));
+  const { mood } = useSyncExternalStore(subscribeO8Look, o8Look, o8Look);
+  return moving ? (
+    <SettingsRow
+      title={gt`Background follows your agents`}
+      description={gt`Still when nothing runs, a rising tide while agents work, a passing light when one finishes, and a warm corner when one needs you.`}
+      control={
+        <Switch
+          aria-label={gt`Background follows your agents`}
+          checked={mood}
+          onCheckedChange={(checked) => setO8Look({ mood: Boolean(checked) })}
+        />
+      }
+    />
+  ) : null;
+}
+
 /** Adjusters for oper8's glass window and workspace card. Renders only in the oper8 build. */
 export function O8LookSettings() {
   const gt = useGT();
@@ -129,6 +187,8 @@ export function O8LookSettings() {
         }
       />
       <MovingBackgroundRow />
+      <MoodRow />
+      <EdgeRow />
       <SettingsRow
         title={gt`Light type`}
         description={gt`Thinner text throughout, with nothing heavier than medium.`}

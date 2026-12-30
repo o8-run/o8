@@ -12,6 +12,7 @@ import type {
 import {
   type PendingThreadRequests,
   questionAnswerModel,
+  splitSetAsideQuestions,
   seedUserInputDraftAnswers,
   userInputDraftKey,
 } from "@oper8/client-runtime/state/thread-requests";
@@ -345,10 +346,16 @@ export function usePendingThreadRequests(input: {
     pendingRequests.approvals.length === 0
       ? NO_PENDING_APPROVALS
       : derivePendingApprovals(pendingRequests.approvals);
-  const pendingUserInputs =
+  const [openedSetAsideId, setOpenedSetAsideId] = useState<RuntimeRequestId | null>(null);
+  const questions =
     pendingRequests.userInputs.length === 0
-      ? NO_PENDING_USER_INPUTS
-      : derivePendingUserInputs(pendingRequests.userInputs);
+      ? null
+      : splitSetAsideQuestions(
+          derivePendingUserInputs(pendingRequests.userInputs),
+          openedSetAsideId,
+        );
+  const pendingUserInputs = questions?.shown.length ? questions.shown : NO_PENDING_USER_INPUTS;
+  const setAsideInputs = questions?.aside.length ? questions.aside : NO_PENDING_USER_INPUTS;
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const activePendingRequestKey = userInputDraftKey(
     environmentId,
@@ -544,6 +551,8 @@ export function usePendingThreadRequests(input: {
     return result;
   };
   const onDismissUserInputStable = useStableCallback(onDismissUserInput);
+
+  const onPutBackSetAsideStable = useStableCallback(() => setOpenedSetAsideId(null));
 
   const setActivePendingUserInputQuestionIndex = (nextQuestionIndex: number) => {
     if (!activePendingUserInput) {
@@ -756,6 +765,9 @@ export function usePendingThreadRequests(input: {
   return {
     pendingApprovals,
     pendingUserInputs,
+    setAsideInputs,
+    onOpenSetAside: setOpenedSetAsideId,
+    onPutBackSetAside: onPutBackSetAsideStable,
     activePendingApproval,
     activePendingUserInput,
     activePendingIsResponding,

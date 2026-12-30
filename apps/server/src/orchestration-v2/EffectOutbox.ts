@@ -109,6 +109,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     decision: Schema.optional(ProviderApprovalDecision),
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
+    setAside: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-thread.rollback"),

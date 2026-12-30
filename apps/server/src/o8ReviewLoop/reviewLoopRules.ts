@@ -13,6 +13,7 @@ import {
   O8_REVIEW_LOOP_ALLOWED_DRIVERS,
   O8_REVIEW_LOOP_MAX_REPAIRS,
   O8ReviewAsked,
+  O8ReviewBreak,
   O8ReviewFindingSeverity,
   O8ReviewFix,
   type O8ReviewFinding,
@@ -30,6 +31,11 @@ import { scrubSecrets } from "@oper8/shared/telemetryScrub";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { isReportFixChat } from "../o8CustomerReports/reportRules.ts";
+import { splitOwnWords } from "../o8OwnWords/ownWords.ts";
+import { personSaid } from "../o8OwnWords/personSaid.ts";
+import { isTest } from "./heldAreas.ts";
 
 export const REVIEWER_THREAD_PREFIX = "o8review:";
 
@@ -107,26 +113,51 @@ const REVIEW_OUTPUT_SCHEMA = {
   },
 } as const;
 
+const ASKED_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["met", "note"],
+  properties: {
+    met: { type: "string", enum: ["yes", "partly", "no"] },
+    note: { type: "string" },
+  },
+} as const;
+
+const MAX_BREAKS = 2;
+
+const BREAKS_SCHEMA = {
+  type: "array",
+  maxItems: MAX_BREAKS,
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["what", "file", "find", "replace"],
+    properties: {
+      what: { type: "string" },
+      file: { type: "string" },
+      find: { type: "string" },
+      replace: { type: "string" },
+    },
+  },
+} as const;
+
 /** `asked` is owed only by a reviewer who was shown what the work was asked to do. */
-export const reviewOutputSchema = (knowsWhatWasAsked: boolean) =>
-  knowsWhatWasAsked
-    ? {
-        ...REVIEW_OUTPUT_SCHEMA,
-        required: [...REVIEW_OUTPUT_SCHEMA.required, "asked"],
-        properties: {
-          ...REVIEW_OUTPUT_SCHEMA.properties,
-          asked: {
-            type: "object",
-            additionalProperties: false,
-            required: ["met", "note"],
-            properties: {
-              met: { type: "string", enum: ["yes", "partly", "no"] },
-              note: { type: "string" },
-            },
-          },
-        },
-      }
-    : REVIEW_OUTPUT_SCHEMA;
+export const reviewOutputSchema = (owed: {
+  readonly asked: boolean;
+  readonly breaks: boolean;
+}) => ({
+  ...REVIEW_OUTPUT_SCHEMA,
+  required: [
+    ...REVIEW_OUTPUT_SCHEMA.required,
+    ...(owed.asked ? ["asked"] : []),
+    ...(owed.breaks ? ["breaks"] : []),
+  ],
+  properties: {
+    ...REVIEW_OUTPUT_SCHEMA.properties,
+    ...(owed.asked ? { asked: ASKED_SCHEMA } : {}),
+    ...(owed.breaks ? { breaks: BREAKS_SCHEMA } : {}),
+  },
+});
 
 export const FIX_OUTPUT_SCHEMA = {
   type: "object",
@@ -156,10 +187,17 @@ export const REPAIR_OUTPUT_SCHEMA = {
   properties: { how: { type: "string" } },
 } as const;
 
+const BREAK_TEXTS = {
+  what: Schema.String,
+  file: Schema.String,
+  find: Schema.String,
+  replace: Schema.String,
+};
 const ReviewOutput = Schema.Struct({
   verdict: Schema.Literals(["pass", "changes"]),
   summary: Schema.String,
   asked: Schema.optional(O8ReviewAsked),
+  breaks: Schema.optional(Schema.Array(Schema.Struct(BREAK_TEXTS))),
   findings: Schema.Array(
     Schema.Struct({
       severity: O8ReviewFindingSeverity,
@@ -177,15 +215,33 @@ const readReviewOutput = Schema.decodeUnknownOption(ReviewOutput);
 const readFixOutput = Schema.decodeUnknownOption(FixOutput);
 const readRepairOutput = Schema.decodeUnknownOption(RepairOutput);
 
+/** The break as it can be made, or nothing when it would change no file of the project's code. */
+const readBreak = (given: O8ReviewBreak): ReadonlyArray<O8ReviewBreak> => {
+  const what = given.what.trim().replace(/\.$/, "");
+  const file = given.file.trim().replace(/^\.?\//, "");
+  const isUsable =
+    what !== "" &&
+    file !== "" &&
+    !file.split(/[\\/]/).includes("..") &&
+    !isTest(file) &&
+    given.find.trim() !== "" &&
+    given.find !== given.replace;
+  return isUsable ? [{ ...given, what, file }] : [];
+};
+
 export const decodeReviewOutput = (
   value: unknown,
   round: number,
-): Option.Option<Pick<O8ReviewRound, "verdict" | "summary" | "asked" | "findings">> =>
+): Option.Option<Pick<O8ReviewRound, "verdict" | "summary" | "asked" | "breaks" | "findings">> =>
   readReviewOutput(value).pipe(
     Option.map((output) => ({
       verdict: output.verdict,
       summary: output.summary,
       ...(output.asked === undefined ? {} : { asked: output.asked }),
+      // Only a change that passed is tested, so only its breaks are ever made.
+      ...(output.breaks === undefined || output.verdict !== "pass"
+        ? {}
+        : { breaks: output.breaks.flatMap(readBreak).slice(0, MAX_BREAKS) }),
       findings: output.findings.map((finding, index): O8ReviewFinding => ({
         id: `r${round}-${index + 1}`,
         severity: finding.severity,
@@ -266,7 +322,7 @@ export const asksOf = (
   messages: ReadonlyArray<
     Pick<
       OrchestrationV2ConversationMessage,
-      "role" | "text" | "createdBy" | "creationSource" | "createdAt" | "attachments"
+      "id" | "role" | "text" | "createdBy" | "creationSource" | "createdAt" | "attachments"
     >
   >,
   since: string | null = null,
@@ -283,18 +339,35 @@ export const asksOf = (
     // Other agent and system messages are wakes, notices and this loop's own requests.
     const handedOut = message.createdBy === "agent" && message.creationSource === "mcp";
     if (message.createdBy !== "user" && !handedOut) continue;
-    const text = scrubSecrets(message.text).trim();
-    if (text === "") continue;
-    const kept =
-      text.length > ASK_MAX_CHARS ? `${text.slice(0, ASK_MAX_CHARS)} [cut short here]` : text;
-    if (kept.length > room) break;
-    room -= kept.length;
+    const typed = handedOut ? message.text : personSaid(message);
+    // The reviewer still compares with a customer's report, but no owner wrote it.
+    const reported = isReportFixChat(message.id);
+    if (typed === null && !reported) continue;
     const attached = message.attachments.length;
-    asks.push({
-      by: handedOut ? "agent" : "owner",
-      at,
-      text: attached === 0 ? kept : `${kept}\n[sent with ${attached} attachments you cannot see]`,
-    });
+    // A brief carries the owner's words with it. They come first, and a long brief can't cut them.
+    const { brief, words } = handedOut
+      ? splitOwnWords(message.text)
+      : { brief: typed ?? message.text, words: [] };
+    const said: ReadonlyArray<readonly [ReviewAsk["by"], string]> = [
+      ...words.map((text) => ["owner", text] as const).toReversed(),
+      [handedOut || reported ? "agent" : "owner", brief],
+    ];
+    for (const [by, whole] of said) {
+      const text = scrubSecrets(whole).trim();
+      if (text === "") continue;
+      const kept =
+        text.length > ASK_MAX_CHARS ? `${text.slice(0, ASK_MAX_CHARS)} [cut short here]` : text;
+      if (kept.length > room) return asks.toReversed();
+      room -= kept.length;
+      asks.push({
+        by,
+        at,
+        text:
+          attached === 0 || whole !== brief
+            ? kept
+            : `${kept}\n[sent with ${attached} attachments you cannot see]`,
+      });
+    }
   }
   return asks.toReversed();
 };
@@ -331,8 +404,12 @@ export const ownerNeededFor = (
   loop: Pick<O8ReviewLoop, "reviewOnly" | "reviewerModel">,
   author: ModelSelection | null,
   asked?: O8ReviewAsked,
+  /** The first chat of the family that wrote it. */
+  startedIn?: string,
 ): string | null => {
   if (loop.reviewOnly === true) return "Nobody here wrote it, so it waits for you.";
+  if (startedIn !== undefined && isReportFixChat(startedIn))
+    return "A customer's words started it, so it waits for you.";
   if (asked !== undefined && asked.met !== "yes")
     return "It does not do everything that was asked, so it waits for you.";
   if (author === null) return "Its author's chat is gone, so it waits for you.";
@@ -438,20 +515,38 @@ export const hasGreenTest = (checks: PullRequestDetail["checks"]) =>
       status === "success" && placeholder !== true && NAMES_A_TEST.test(name),
   );
 
-/** Whether the code comes from this repository or the owner's own fork, so it may run here. */
-export const mayRunItsCode = (
-  detail: Pick<
-    PullRequestDetail,
-    "repository" | "headRepositoryNameWithOwner" | "author" | "viewer"
-  >,
-): boolean => {
-  const from = detail.headRepositoryNameWithOwner;
-  return (
-    from === undefined ||
-    from?.toLowerCase() === detail.repository.toLowerCase() ||
-    (detail.viewer !== undefined && detail.author?.login === detail.viewer)
-  );
-};
+/**
+ * Whether the owner's own account opened it, so its code may run here and merge on its own. Where a
+ * host does not say who is who, a branch of this repository counts, since a stranger has none.
+ */
+export const mayRunItsCode = ({
+  repository,
+  headRepositoryNameWithOwner,
+  author,
+  viewer,
+}: Pick<
+  PullRequestDetail,
+  "repository" | "headRepositoryNameWithOwner" | "author" | "viewer"
+>): boolean =>
+  viewer !== undefined && author?.login !== undefined
+    ? author.login.toLowerCase() === viewer.toLowerCase()
+    : headRepositoryNameWithOwner?.toLowerCase() === repository.toLowerCase();
+
+/** Whether it now goes into another branch than the one its review compared it with. */
+export const wasRetargeted = (
+  loop: Pick<O8ReviewLoop, "baseBranch">,
+  detail: Pick<PullRequestDetail, "baseBranch">,
+) => loop.baseBranch !== undefined && loop.baseBranch !== detail.baseBranch;
+
+/**
+ * The mistakes this pull request is tried with. Named once, with the first pass, so that a later
+ * push has to deal with the same ones and not with new ones each time.
+ */
+export const breaksOf = (loop: Pick<O8ReviewLoop, "rounds">): ReadonlyArray<O8ReviewBreak> =>
+  loop.rounds.findLast(({ breaks }) => breaks !== undefined)?.breaks ?? [];
+
+const missedBreaks = (test: Pick<O8ReviewTest, "breaks">) =>
+  (test.breaks ?? []).filter(({ noticed }) => noticed === false);
 
 /** What the project's own test says about this exact pair of commits. */
 export const testSays = (
@@ -469,8 +564,15 @@ export const testSays = (
   switch (test.outcome) {
     case null:
       return "run";
-    case "passed":
-      return "passed";
+    case "passed": {
+      const missed = missedBreaks(test).map(({ what }) => `"${what}"`);
+      return missed.length === 0
+        ? "passed"
+        : {
+            held: `Its tests did not notice a mistake made on purpose: ${missed.join(", ")}. It waits for you.`,
+            repair,
+          };
+    }
     case "conflict":
       return {
         held: "It conflicts with the branch it goes into.",
@@ -626,6 +728,9 @@ const baseOf = (loop: O8ReviewLoop) =>
 
 const quoted = (text: string) => text.replace(/^/gm, "> ");
 
+const breakLine = ({ what, file, find, replace }: O8ReviewBreak) =>
+  `- ${what}. In \`${file}\`, this:\n${quoted(find)}\n  became this:\n${quoted(replace)}`;
+
 const askedLines = (asks: ReadonlyArray<ReviewAsk>, answeredBefore: boolean) => {
   if (asks.length === 0) {
     return answeredBefore
@@ -662,6 +767,13 @@ const repairBefore = (loop: O8ReviewLoop, previous: O8ReviewRound): O8ReviewRepa
 
 const repairedLines = (loop: O8ReviewLoop, repair: O8ReviewRepair) => {
   const said = repair.how === null ? "" : ` The author says: ${repair.how}`;
+  const missed = missedBehind(loop, repair);
+  if (missed.length > 0) {
+    return [
+      `Your last review passed, but the project's tests still passed after the change was broken on purpose:\n\n${missed.map(breakLine).join("\n")}\n\nThe new commits are the author's answer to that.${said}`,
+      "Look at whether the new tests check what a user or caller gets. oper8 makes the same breaks again, so don't try them yourself.",
+    ];
+  }
   return repair.kind === "checks"
     ? [
         `Your last review passed, but these checks then failed: ${repair.checks.join(", ")}. The new commits are the author's answer to that.${said}`,
@@ -674,10 +786,13 @@ const repairedLines = (loop: O8ReviewLoop, repair: O8ReviewRepair) => {
       ];
 };
 
+const BREAKS_LINE = `With the verdict "pass", also hand in \`breaks\`: one or two small mistakes that this change's tests should catch. oper8 makes each one in a copy that is thrown away, one at a time, and runs the project's tests on it, so don't try them yourself. Each is a swap in one file at this commit: \`find\` is copied exactly and stands only once in that file, \`replace\` goes in its place, and \`what\` says in a few plain words what then goes wrong for a user, such as "The discount is taken off twice". Break the behaviour this change adds or fixes, where it would hurt most. It stays code that runs: a wrong result, never a syntax or type error. Hand in none with the verdict "changes", or when the change has no behaviour to break, such as documents, wording, looks or tests.`;
+
 export const reviewPrompt = (
   loop: O8ReviewLoop,
   round: O8ReviewRound,
   asks: ReadonlyArray<ReviewAsk> = [],
+  wantsBreaks = false,
 ): string => {
   const previous = loop.rounds.filter((candidate) => candidate.round < round.round).at(-1);
   const read = [
@@ -700,6 +815,7 @@ export const reviewPrompt = (
         ]),
     'Verdict "pass" means nothing must change before merging. Otherwise "changes", with one finding per problem: blocker (must fix), major (should fix) or minor (worth knowing). Minor findings never block: with only minors, the verdict is "pass" and they stay as notes.',
     "Write for the owner, who reads results, not code. The summary says in plain words what the change does, how its parts fit together, what still breaks and for whom. Each title names the problem as a user or the business would see it. Each detail says what goes wrong, why, and what fixes it, in two or three short sentences. Leave function, variable and SQL names out; the file and line fields carry the location.",
+    ...(wantsBreaks ? [BREAKS_LINE] : []),
     "After you submit, reply in two or three plain sentences: the verdict and the reason.",
   ];
   if (previous === undefined) {
@@ -825,6 +941,26 @@ const testBehind = ({ test }: O8ReviewLoop, repair: O8ReviewRepair) =>
     ? test
     : null;
 
+/** The mistakes that this repair is to make the tests notice. */
+const missedBehind = (loop: O8ReviewLoop, repair: O8ReviewRepair) => {
+  const { test } = loop;
+  if (repair.kind !== "checks" || test === undefined || !isSameCommit(test.headSha, repair.headSha))
+    return [];
+  const missed = new Set(missedBreaks(test).map(({ what }) => what));
+  return breaksOf(loop).filter(({ what }) => missed.has(what));
+};
+
+const missedRepairLines = (
+  loop: O8ReviewLoop,
+  missed: ReadonlyArray<O8ReviewBreak>,
+  repair: O8ReviewRepair,
+) => [
+  `Your ${pullRequestLine(loop)} passed its review and the project's test at commit ${repair.headSha}. To see whether the tests would catch a mistake, the change was then broken on purpose in a copy that was thrown away. The test still passed:\n\n${missed.map(breakLine).join("\n")}`,
+  `The test command:\n\n${quoted(repair.checks.join("\n"))}`,
+  "Add or sharpen a test so that each of these fails it. Test what a user or caller gets, not how the code is written. Make the break yourself, watch the new test fail, take the break out again, watch it pass, and push the test alone.",
+  "If a break changes nothing anyone could notice, or the user told you to leave tests out, push nothing for it and say why.",
+];
+
 const testRepairLines = (loop: O8ReviewLoop, test: O8ReviewTest) => [
   `Your ${pullRequestLine(loop)} passed its review at commit ${test.headSha}. It was then mixed with the newest ${baseOf(loop)} (${test.baseSha}) in a fresh checkout, set up like a new worktree, and the project's test ${test.outcome === "failed" ? "failed" : "did not finish in time"} there:\n\n${quoted(test.command)}`,
   ...(test.output === undefined || test.output === ""
@@ -836,20 +972,23 @@ const testRepairLines = (loop: O8ReviewLoop, test: O8ReviewTest) => [
 
 export const repairPrompt = (loop: O8ReviewLoop, repair: O8ReviewRepair): string => {
   const test = testBehind(loop, repair);
+  const missed = missedBehind(loop, repair);
   return [
     ...(test !== null
       ? testRepairLines(loop, test)
-      : repair.kind === "checks"
-        ? [
-            `Your ${pullRequestLine(loop)} passed its review at commit ${repair.headSha}, but these checks failed: ${repair.checks.join(", ")}.`,
-            `Read why with the ci_logs tool or \`gh pr checks ${loop.number} --repo ${loop.repository}\`, fix the cause on the same branch, run what failed here, and push.`,
-            "Do not remove, skip or loosen a check or a test to get a green result. If the failure has nothing to do with your change, push nothing and say what is wrong; if it looks like a passing fault, such as a lost connection, run that check again once.",
-          ]
-        : [
-            `Your ${pullRequestLine(loop)} passed its review at commit ${repair.headSha}, but it now conflicts with ${baseOf(loop)}.`,
-            `Merge the newest ${baseOf(loop)} into your branch and settle each conflict so that both sides keep doing what they were for. Run the tests for the files that conflicted, then push. Do not rebase or force-push: the reviewer compares with the commit they read.`,
-            "If both sides cannot be kept, push nothing and say what the owner has to choose between.",
-          ]),
+      : missed.length > 0
+        ? missedRepairLines(loop, missed, repair)
+        : repair.kind === "checks"
+          ? [
+              `Your ${pullRequestLine(loop)} passed its review at commit ${repair.headSha}, but these checks failed: ${repair.checks.join(", ")}.`,
+              `Read why with the ci_logs tool or \`gh pr checks ${loop.number} --repo ${loop.repository}\`, fix the cause on the same branch, run what failed here, and push.`,
+              "Do not remove, skip or loosen a check or a test to get a green result. If the failure has nothing to do with your change, push nothing and say what is wrong; if it looks like a passing fault, such as a lost connection, run that check again once.",
+            ]
+          : [
+              `Your ${pullRequestLine(loop)} passed its review at commit ${repair.headSha}, but it now conflicts with ${baseOf(loop)}.`,
+              `Merge the newest ${baseOf(loop)} into your branch and settle each conflict so that both sides keep doing what they were for. Run the tests for the files that conflicted, then push. Do not rebase or force-push: the reviewer compares with the commit they read.`,
+              "If both sides cannot be kept, push nothing and say what the owner has to choose between.",
+            ]),
     "Change nothing else. Do not merge the pull request or open a new one.",
     "Report how in one or two plain sentences for the owner, who reads results, not code: what was wrong and what you changed, or why you pushed nothing. Leave function and variable names out.",
   ].join("\n\n");
