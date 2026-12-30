@@ -1,0 +1,104 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -55,30 +55,14 @@
+ 
+ [features]
+ apple-native = ["dep:security-framework"]
+-async-io = ["zbus?/async-io"]
+-async-secret-service = [
+-    "dep:secret-service",
+-    "dep:zbus",
+-]
+-crypto-openssl = [
+-    "dbus-secret-service?/crypto-openssl",
+-    "secret-service?/crypto-openssl",
+-]
+-crypto-rust = [
+-    "dbus-secret-service?/crypto-rust",
+-    "secret-service?/crypto-rust",
+-]
++crypto-openssl = ["dbus-secret-service?/crypto-openssl"]
++crypto-rust = ["dbus-secret-service?/crypto-rust"]
+ linux-native = ["dep:linux-keyutils"]
+-linux-native-async-persistent = [
+-    "linux-native",
+-    "async-secret-service",
+-]
+ linux-native-sync-persistent = [
+     "linux-native",
+     "sync-secret-service",
+ ]
+ sync-secret-service = ["dep:dbus-secret-service"]
+-tokio = ["zbus?/tokio"]
+ vendored = [
+     "dbus-secret-service?/vendored",
+     "openssl?/vendored",
+@@ -92,23 +76,6 @@
+ name = "keyring"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "iostest"
+-crate-type = ["staticlib"]
+-path = "examples/ios.rs"
+-
+-[[example]]
+-name = "keyring-cli"
+-path = "examples/cli.rs"
+-
+-[[test]]
+-name = "basic"
+-path = "tests/basic.rs"
+-
+-[[test]]
+-name = "threading"
+-path = "tests/threading.rs"
+-
+ [dependencies.log]
+ version = "0.4.22"
+ 
+@@ -148,14 +115,6 @@
+ version = "4.0.1"
+ optional = true
+ 
+-[target.'cfg(target_os = "freebsd")'.dependencies.secret-service]
+-version = "4"
+-optional = true
+-
+-[target.'cfg(target_os = "freebsd")'.dependencies.zbus]
+-version = "4"
+-optional = true
+-
+ [target.'cfg(target_os = "ios")'.dependencies.security-framework]
+ version = "2"
+ optional = true
+@@ -169,14 +128,6 @@
+ features = ["std"]
+ optional = true
+ 
+-[target.'cfg(target_os = "linux")'.dependencies.secret-service]
+-version = "4"
+-optional = true
+-
+-[target.'cfg(target_os = "linux")'.dependencies.zbus]
+-version = "4"
+-optional = true
+-
+ [target.'cfg(target_os = "macos")'.dependencies.security-framework]
+ version = "3"
+ optional = true
+@@ -185,14 +136,6 @@
+ version = "4.0.0-rc.1"
+ optional = true
+ 
+-[target.'cfg(target_os = "openbsd")'.dependencies.secret-service]
+-version = "4"
+-optional = true
+-
+-[target.'cfg(target_os = "openbsd")'.dependencies.zbus]
+-version = "4"
+-optional = true
+-
+ [target.'cfg(target_os = "windows")'.dependencies.byteorder]
+ version = "1.2"
+ optional = true
