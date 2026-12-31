@@ -65,7 +65,9 @@ async fn active_remote_tool_uses_ssh_at_the_process_spawn_seam() {
     assert_eq!(result["observedData"]["spawned"], true);
     let captured = seen.lock().unwrap();
     assert_eq!(captured[0].0, "/usr/bin/ssh");
-    assert!(captured[0].1.iter().any(|arg| arg == "coldgame@macbook"));
+    // The app ships only the host alias; the login belongs to the SSH config.
+    assert_eq!(captured[0].1[6], "macbook");
+    assert!(!captured[0].1.iter().any(|arg| arg.contains('@')));
     assert!(captured[0]
         .1
         .windows(2)

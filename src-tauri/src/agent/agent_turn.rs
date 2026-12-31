@@ -630,8 +630,8 @@ mod tests {
     #[test]
     fn slug_matches_claude_project_directory_rule() {
         assert_eq!(
-            project_slug(Path::new("/Users/marquisehurtt/o8-mobile/.worktree")),
-            "-Users-marquisehurtt-o8-mobile--worktree"
+            project_slug(Path::new("/Users/example/o8-mobile/.worktree")),
+            "-Users-example-o8-mobile--worktree"
         );
     }
 
