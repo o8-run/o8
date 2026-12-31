@@ -19,9 +19,9 @@ o8 is a free, open-source review and merge layer for coding agents. Write code w
 
 Featured in [Awesome Mac](https://github.com/jaywcjlove/awesome-mac) and [Awesome GPUI](https://github.com/zed-industries/awesome-gpui).
 
-[![The o8 launch film: a week of commits pours past, a second agent reads the real diff and gives each change a verdict, one change is sent back, and only the approved commit merges](./assets/launch-film.gif)](https://x.com/marquisehurtt/status/2121680773774262489)
+[![The o8 launch film: a week of commits pours past, a second agent reads the real diff and gives each change a verdict, one change is sent back, and only the approved commit merges](./assets/launch-film.gif)](https://x.com/marqrainwater/status/2121680773774262489)
 
-[Watch the film with sound](https://x.com/marquisehurtt/status/2121680773774262489)
+[Watch the film with sound](https://x.com/marqrainwater/status/2121680773774262489)
 
 <details>
 <summary>Play the video here</summary>
@@ -32,29 +32,29 @@ https://github.com/user-attachments/assets/4dba20b4-58d6-4f1a-b65d-911e7c4ebfa4
 
 - **Independent review.** The agent that wrote the code never approves it. A separate reviewer reads the real diff, and its approval is tied to the exact commit it reviewed.
 - **Findings go back to the author.** Rejected work returns to the agent that wrote it, with the saved findings. Each handoff has a receipt, corrections are capped at two rounds, and a stopped worker is never restarted.
-- **Merges you can audit.** The commit that was reviewed is the commit that merges, and every step leaves evidence. A single governed merge operation is being built.
+- **Merges you can audit.** The commit that was reviewed is the commit that merges, and every step leaves evidence.
 - **Works with your tools.** Reach o8 from the `o8` CLI or any MCP client. It runs the agent CLIs already on your machine, on your own subscriptions or keys, as reviewers and fixers.
 
-**Where this stands.** On `main`: findings go back to their author, submitted reviews show with the commit they reviewed, a fix is re-reviewed against the saved findings, and a pull request from another tool can be adopted into one review task. Being built, in order: one governed merge operation, autonomous merge within a policy the project sets once, and reviewers that learn from past outcomes. The [roadmap](./ROADMAP.md) tracks each one.
+**Where this stands.** o8 Classic and o8 Next still get bug and security fixes. New features go into [oper8](https://github.com/o8-run/oper8).
 
 | Platform | Status |
 |---|---|
 | macOS 14+ | Signed, auto-updating universal installer: [download](https://o8.run/download) |
-| Linux | Preview packages (AppImage, DEB, RPM) from 0.1.810 on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.810), or [run from source](#linux). Full Linux support, for running o8 on a server, is [in progress](https://github.com/o8-run/o8/issues/1672). |
-| Windows | An early x64 preview (0.1.664, August 2026) is on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.664). A Windows build of the current app is in progress. |
+| Linux | Preview packages (AppImage, DEB, RPM) from 0.1.810 on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.810), or [run from source](#linux). |
+| Windows | An early x64 preview (0.1.664, August 2026) is on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.664). |
 
 ## The review loop
 
-1. **Work arrives.** Today work enters as an o8 mission or packet. Pull requests from any tool or person are next ([#5816](https://github.com/o8-run/o8/issues/5816)).
+1. **Work arrives.** It enters as an o8 mission or packet, and a pull request from another tool can be adopted into a review task.
 2. **An independent reviewer reads the diff.** Its findings are saved together with the commit it reviewed.
 3. **Rejected work goes back to its author.** One action sends the saved findings to the agent that wrote the code, with a receipt. Corrections are capped at two rounds.
-4. **The fix is re-reviewed** against those findings, and approval moves to the new commit ([#5835](https://github.com/o8-run/o8/issues/5835), in progress).
-5. **The approved commit merges** through one governed operation. Rules the project sets once decide when o8 may merge without a person ([#5817](https://github.com/o8-run/o8/issues/5817), [#5822](https://github.com/o8-run/o8/issues/5822)).
-6. **Outcomes are recorded.** Reviewers retrieve verified past outcomes in the next relevant task ([#5823](https://github.com/o8-run/o8/issues/5823)).
+4. **The fix is re-reviewed** against those findings, and approval moves to the new commit.
+5. **The approved commit merges.** You approve it from the app, the `o8` CLI or any MCP client.
+6. **Outcomes are recorded.** Reviewers retrieve verified past outcomes in the next relevant task.
 
 Reviewers keep every tool they need. A reviewer can spawn workers to reproduce a bug, run the tests or try a fix, and each one runs in its own git worktree.
 
-A merge that fails climbs a five-step ladder that ends at a human card. The same verbs work from the app, the `o8` CLI and any MCP client. The long version is [How o8 works](./docs/user/how-o8-works.md).
+A merge that fails climbs a five-step ladder that ends at a human card. The long version is [How o8 works](./docs/user/how-o8-works.md).
 
 ## Runtimes
 
@@ -81,9 +81,9 @@ brew install --cask o8-run/tap/o8
 
 ### Linux
 
-The 0.1.810 [preview packages](https://github.com/o8-run/o8/releases/tag/v0.1.810) (AppImage, DEB, RPM, with checksums) are six releases behind macOS and use the older WebKit shell. The native app's packages are built on Ubuntu 24.04 in CI ([details](./docs/internals/linux-download-packages.md)) and are not published yet.
+The 0.1.810 [preview packages](https://github.com/o8-run/o8/releases/tag/v0.1.810) (AppImage, DEB, RPM, with checksums) are six releases behind macOS and use the older WebKit shell. The native app's packages are built on Ubuntu 24.04 in CI ([details](./docs/internals/linux-download-packages.md)) and are not published.
 
-From source, o8 has run agent turns on Ubuntu. Use the steps below without the Xcode tools; `npm run dev` serves the app at `http://localhost:47120`. A full install-to-merge run on a mainstream distro is not proven yet ([#1672](https://github.com/o8-run/o8/issues/1672)).
+From source, o8 has run agent turns on Ubuntu. Use the steps below without the Xcode tools; `npm run dev` serves the app at `http://localhost:47120`. A full install-to-merge run on a mainstream distro is not proven.
 
 ### From source
 
@@ -158,9 +158,7 @@ Symon is the voice layer. Ask "what needs me?" without turning around, approve t
 
 ## Where it is going
 
-o8 aims to be the best substrate for reviewing and merging agent work. Any agent writes the code. o8 reviews it, gets it corrected, merges what you intended, and learns from every outcome. It asks a person only when your rules say so.
-
-[ROADMAP.md](./ROADMAP.md) leads with three pillars: the review and merge loop, governance and security, and plugging into the tools you already use.
+New work happens in [oper8](https://github.com/o8-run/oper8). [ROADMAP.md](./ROADMAP.md) says what still happens here.
 
 ## Contributing
 
@@ -168,7 +166,7 @@ Start with [CONTRIBUTING.md](./CONTRIBUTING.md) and the issues labeled [`claimab
 
 [![Contributors to o8](https://contrib.rocks/image?repo=o8-run/o8&max=24)](https://github.com/o8-run/o8/graphs/contributors)
 
-Follow [@o8dotrun](https://x.com/o8dotrun) on X for updates: release notes and dev clips post there first. Community: [Discord](https://discord.gg/TFK2x9A5WS) · Built in public by [@marquisehurtt](https://x.com/marquisehurtt)
+Follow [@o8dotrun](https://x.com/o8dotrun) on X for updates: release notes and dev clips post there first. Community: [Discord](https://discord.gg/TFK2x9A5WS) · Built in public by [@marqrainwater](https://x.com/marqrainwater)
 
 ## License
 

@@ -296,13 +296,6 @@ async function collectWorkspaceLifecycle() {
     if (slug) repoSlugByName.set(entry.name, slug);
   }
 
-  const fallbackSlugMap: Record<string, string> = {
-    'cortex': 'hurttlocker/cortex',
-    'parasite-network': 'hurttlocker/parasite-network',
-    'spear-production': 'LavonTMCQ/spear-production',
-    'mybeautifulwife': 'LavonTMCQ/mybeautifulwife',
-  };
-
   const liveAgents = runtimeSnapshot.agents
     .filter((agent) => isVisibleWorkspaceAgent(agent));
 
@@ -374,7 +367,7 @@ async function collectWorkspaceLifecycle() {
 
   const prsByBranch = new Map<string, PRData & { ghRepo: string }>();
   for (const repoName of repoSet) {
-    const ghRepo = repoSlugByName.get(repoName) ?? fallbackSlugMap[repoName] ?? '';
+    const ghRepo = repoSlugByName.get(repoName) ?? '';
     if (!ghRepo) continue;
 
     try {
@@ -412,7 +405,7 @@ async function collectWorkspaceLifecycle() {
     const pr = prsByBranch.get(`${repoName}:${branchName}`) || null;
     const status = deriveWorkspaceStatus({ runtimeStatus: agent.status, pr });
     const localDiff = localDiffs[preparedIndex];
-    const ghRepo = repoSlugByName.get(repoName) ?? fallbackSlugMap[repoName] ?? '';
+    const ghRepo = repoSlugByName.get(repoName) ?? '';
     const workflowStage = deriveWorkflowStage({
       runtimeStatus: agent.status,
       workspaceStatus: status === 'in_review' ? 'in_review' : status === 'done' ? 'done' : null,

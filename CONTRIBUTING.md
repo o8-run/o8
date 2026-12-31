@@ -23,7 +23,7 @@ What that pace means if you want to help:
 - **Keep it small.** One concern per pull request. If it takes you a week to write, it will conflict with `main` a few times before it's ready.
 - **Update from `main` before you ask for review.** If review takes more than a day, you'll probably have to do it again.
 - **A red check means it isn't ready,** even when the failure looks like it has nothing to do with you. Check if it fails on `main` too. If it does, say so and link the run.
-- **Merged doesn't mean released.** A change is on `main` first, then in a beta build, then in a stable release. [`ROADMAP.md`](./ROADMAP.md) keeps those apart.
+- **Merged doesn't mean released.** A change is on `main` first, then in a beta build, then in a stable release.
 
 ## What I'll take
 
@@ -31,7 +31,7 @@ What that pace means if you want to help:
 - Reliability and performance work that comes with evidence.
 - A new runtime adapter that follows the six-file recipe in [`docs/internals/runtime-adapter-contract.md`](./docs/internals/runtime-adapter-contract.md).
 
-[`ROADMAP.md`](./ROADMAP.md) is the map of what's open and what each piece has to do to be finished. If it's on there, it has already been scoped and accepted.
+New features go into [oper8](https://github.com/o8-run/oper8). [`ROADMAP.md`](./ROADMAP.md) says what still happens here.
 
 ## What I won't take
 
@@ -54,9 +54,9 @@ Where help does the most right now:
 
 Security-sensitive areas (worker sandboxing, credentials, authentication, network binding) belong to the security maintainers. If you find a problem there, report it through [`SECURITY.md`](./SECURITY.md) and don't open a pull request for it.
 
-To pick something up, start from [`ROADMAP.md`](./ROADMAP.md). Each open arc links to one tracking issue, and that issue's checklist lists its children. Pick an unchecked child labeled `claimable`. Those have a brief that's complete enough to start from.
+To pick something up, start from the [open issues](https://github.com/o8-run/o8/issues).
 
-Comment "claiming" on the child issue. A maintainer flips the label to `claimed`. The claim expires seven days after your comment if no pull request links to the issue, so nothing sits reserved by someone who moved on. Reclaiming it later is fine.
+Comment "claiming" on the issue. A maintainer flips the label to `claimed`. The claim expires seven days after your comment if no pull request links to the issue, so nothing sits reserved by someone who moved on. Reclaiming it later is fine.
 
 Branch from `main` in your fork, one branch per issue. Your pull request needs an "Evidence" section with the commit you tested and the exact commands you ran, with their results. Someone other than the author verifies the change, and a maintainer merges it. Pull requests with the `needs-review` label are the ones waiting on that independent review.
 
