@@ -3,8 +3,7 @@
 These are the canonical operating rules for agents working in this repository. Read the sections
 that apply to the current task once. Load scoped references only when their trigger applies.
 
-Direction (2026-12-31): new features go into oper8 (https://github.com/o8-run/oper8). This repository
-takes bug fixes, security fixes and dependency updates. `ROADMAP.md` says what still happens here.
+Take only bug fixes, security fixes and dependency updates: `ROADMAP.md`.
 
 ## Outcome ownership and authority
 

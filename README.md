@@ -64,7 +64,7 @@ A merge that fails climbs a five-step ladder that ends at a human card. The long
 | | Aider · Goose · Kimi Code · OpenHands · Qwen Code · Qoder |
 | | 3code · Prime Agent · DeepSeek Harness |
 
-o8 finds the coding-agent CLIs you already have installed and runs them behind one adapter contract, as reviewers, fixers and workers. The table lists every runtime o8 can detect today, and a test keeps it equal to the registry. Readiness differs by CLI version and platform, so the first-run picker shows what is installed and working on your machine. Adding a runtime is a small documented patch: [runtime adapter contract](./docs/internals/runtime-adapter-contract.md). Claude Code can also keep its tools and session behavior while another model supplies inference: [model carriers](./docs/user/claude-code-model-carriers.md).
+o8 finds the coding-agent CLIs you already have installed and runs them behind one adapter contract, as reviewers, fixers and workers. The table lists every runtime o8 can detect today, and a test keeps it equal to the registry. Readiness differs by CLI version and platform, so the first-run picker shows what is installed and working on your machine. How o8 talks to each one is written down in the [runtime adapter contract](./docs/internals/runtime-adapter-contract.md). Claude Code can also keep its tools and session behavior while another model supplies inference: [model carriers](./docs/user/claude-code-model-carriers.md).
 
 ## Get it
 
@@ -81,7 +81,7 @@ brew install --cask o8-run/tap/o8
 
 ### Linux
 
-The 0.1.810 [preview packages](https://github.com/o8-run/o8/releases/tag/v0.1.810) (AppImage, DEB, RPM, with checksums) are six releases behind macOS and use the older WebKit shell. The native app's packages are built on Ubuntu 24.04 in CI ([details](./docs/internals/linux-download-packages.md)) and are not published.
+The 0.1.810 [preview packages](https://github.com/o8-run/o8/releases/tag/v0.1.810) (AppImage, DEB, RPM, with checksums) are older than the macOS release and use the older WebKit shell. The native app's packages are built on Ubuntu 24.04 in CI ([details](./docs/internals/linux-download-packages.md)) and are not published.
 
 From source, o8 has run agent turns on Ubuntu. Use the steps below without the Xcode tools; `npm run dev` serves the app at `http://localhost:47120`. A full install-to-merge run on a mainstream distro is not proven.
 
@@ -150,7 +150,7 @@ o8 is MIT licensed and free, and there is nothing to buy. The agents run on your
 
 ## Sponsor
 
-o8 is free and open source, and we aren't selling anything. If you want to help, sponsorships go straight to compute for o8's autonomous development, which runs 24/7. [Sponsor o8](https://github.com/sponsors/hurttlocker)
+o8 is free and open source, and we aren't selling anything. If you want to help, you can [sponsor o8](https://github.com/sponsors/hurttlocker).
 
 ## Voice
 
@@ -162,7 +162,7 @@ New work happens in [oper8](https://github.com/o8-run/oper8). [ROADMAP.md](./ROA
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](./CONTRIBUTING.md) and the issues labeled [`claimable`](https://github.com/o8-run/o8/issues?q=is%3Aissue+is%3Aopen+label%3Aclaimable) or [`help wanted`](https://github.com/o8-run/o8/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). UI changes read [`docs/design`](./docs/design/DESIGN.md) first. The full documentation index is [`docs/README.md`](./docs/README.md); the detailed agent and `o8` CLI reference is [`AGENT_REFERENCE.md`](./AGENT_REFERENCE.md).
+o8 takes bug fixes, security fixes and dependency updates. Start with [CONTRIBUTING.md](./CONTRIBUTING.md) and the [open issues](https://github.com/o8-run/o8/issues). UI changes read [`docs/design`](./docs/design/DESIGN.md) first. The full documentation index is [`docs/README.md`](./docs/README.md); the detailed agent and `o8` CLI reference is [`AGENT_REFERENCE.md`](./AGENT_REFERENCE.md).
 
 [![Contributors to o8](https://contrib.rocks/image?repo=o8-run/o8&max=24)](https://github.com/o8-run/o8/graphs/contributors)
 
