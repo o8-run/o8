@@ -2,6 +2,8 @@
 
 A bot is a named agent that stays: it has one chat of its own, remembers what matters between runs, and can work on a schedule. Use one for a job that comes back, such as reading the news every morning or writing the release notes on Fridays.
 
+![A bot's page with its latest answer, its schedule and what it remembers](../../assets/o8/bot.jpg)
+
 ## Make one
 
 1. In the chat list, choose **+** beside **Bots**. In any chat you can also just ask: "make a bot that checks our prices every Monday".

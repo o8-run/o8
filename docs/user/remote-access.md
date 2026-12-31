@@ -4,10 +4,12 @@ Your agents run on one computer, the host. Your phone and your other computers o
 
 ## On your iPhone
 
+![Three iPhone screens: an approval, a change with before and after pictures, and a bot](../../assets/o8/phones.jpg)
+
 1. On the host, open **Settings → Sharing & access** and choose **Set up** next to **Your phone**.
 2. Scan the first code with your camera. It opens [TestFlight](https://testflight.apple.com/join/kp4RQG5Q), Apple's app for test versions, where you install the app. It is called o8.
 3. Choose **I have the app**. The first time, oper8 asks to open the host to your network and restarts. The window comes back by itself.
-4. Put the phone on the same Wi-Fi as the host. In the app, choose **Add environment**, then **Scan QR code**, and point it at the second code.
+4. Put the phone on the same Wi-Fi as the host. In the app, choose **Connect to your computer** and scan the second code. If the app already knows another computer, start with **Add environment** in its settings.
 
 The window says when your phone is connected. Your chats and projects are on it, and you can start new work from there.
 

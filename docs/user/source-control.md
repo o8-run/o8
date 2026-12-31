@@ -66,6 +66,8 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 
 ## Create, review, and merge pull requests
 
+![A change that passed review, with a before and an after picture and a Hold to merge button](../../assets/o8/what-needs-you.jpg)
+
 - **Create**: Commit, push, and open PRs from a thread's [Git actions](#show-git-actions). Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).
 - **Review**: Open **Pull requests** to inspect diffs, comments, checks, commits, and request reviewers. Draft line comments stay local until submitted. If new commits are pushed while you review, click **Load new commits** before merging or submitting.
 - **Saved views**: Save and update filter/sort setups under **Views → Save current view** (stored per device).

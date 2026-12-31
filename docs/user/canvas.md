@@ -2,6 +2,8 @@
 
 The canvas is the open space around your chat. Put pages, files, terminals, notes, photos and other chats on it, and move them where you want them. It works on the desktop and in the browser.
 
+![A chat, a page the agent made and the list of reviews on the canvas](../../assets/o8/canvas.jpg)
+
 ## Start
 
 Press **Arrange the canvas** at the top right and choose **Free canvas**. The first time, a short tour shows you around. To see it again, choose **Take the canvas tour** in the same menu or in the command palette.

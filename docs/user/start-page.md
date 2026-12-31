@@ -9,4 +9,6 @@
 
 The message box at the bottom starts a new chat. Start typing anywhere on the page and your words land there. It uses the project you worked in last; pick another one under the box.
 
+![The start page: five things need you, with one approval open](../../assets/o8/start-page.jpg)
+
 On the phone, the same lists are behind the icon beside the name at the top. Its number counts what came since you last looked.
