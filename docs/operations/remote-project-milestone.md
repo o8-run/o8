@@ -1,6 +1,6 @@
 # Remote project operation
 
-Status: planned implementation and operational proof. Tracking issue: [#2282](https://github.com/o8-run/o8/issues/2282).
+Status: not planned. [#2282](https://github.com/o8-run/o8/issues/2282) was closed as not planned on 2026-11-11, and this page is kept as a record.
 
 The first milestone is one persistent coordinator host, one external worker, and one project. An operator dispatches a task, disconnects the laptop, and returns to the same task, healthy preview, diff, evidence, steering controls, and approval path. A later packet uses a second supported agent system while retaining project rules and reviewed result lineage.
 

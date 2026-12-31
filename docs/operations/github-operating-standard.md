@@ -4,7 +4,7 @@ How work moves through this repository. It applies to maintainers and to the age
 
 ## Findings become issues
 
-Anything that fails, surprises, or stalls becomes an issue when it is found, not at the end of the session. The title names the mechanic in one line. The body has three sections in order: **Mechanic** (what happens, and where in the code if known), **Expected**, and **Acceptance** (a checkbox list a reviewer can verify). Each issue carries one `pillar/*` label. `claimable` means anyone may take it; `claimed` means someone has, and it expires after seven days with no linked pull request.
+Anything that fails, surprises, or stalls becomes an issue when it is found, not at the end of the session. The title names the mechanic in one line. The body has three sections in order: **Mechanic** (what happens, and where in the code if known), **Expected**, and **Acceptance** (a checkbox list a reviewer can verify). `claimed` means someone has taken it, and it expires after seven days with no linked pull request. A request for a new feature belongs in [oper8](https://github.com/o8-run/oper8).
 
 Issue text describes mechanics, never sources. No names of people or other products, no logs pasted without a scan for paths, tokens, or machine names. Issue bodies are never edited to remove something after the fact, because the edit history is public.
 
@@ -12,7 +12,7 @@ One exception to the no-names rule: when an outside contributor's pull request s
 
 ## Tracking issues own progress
 
-Each open arc on [ROADMAP.md](../../ROADMAP.md) links one tracking issue. A tracking issue has a "Done means" line, a `## Checklist` of child issues, and a "How to help" line. A box is checked only when the child is closed and its fix is in a shipped release. `node scripts/roadmap-status.mjs --check` fails when a checked child is still open, and CI runs it on every push to main. When reality changes, a measurement or a state, the roadmap row changes the same day.
+[ROADMAP.md](../../ROADMAP.md) says what this repository still takes. It has no planned work, so it links no tracking issues. When several fixes belong together, one issue labeled `tracking` lists them, with a "Done means" line and a `## Checklist` of child issues. A box is checked only when the child is closed and its fix is in a shipped release. `node scripts/roadmap-status.mjs --check` fails when a checked child is still open or the roadmap's Now section links a closed issue, and CI runs it on every push to main.
 
 ## One pull request per issue
 
@@ -32,4 +32,4 @@ When we contribute elsewhere, we follow that project's contributing guide, pull 
 
 ## Closing the loop
 
-Every session that touches issues or pull requests ends with the roadmap and tracking issues matching reality. Every session starts by answering any issue or pull request whose last comment came from outside the maintainers.
+Every session that touches issues or pull requests ends with the open tracking issues matching reality. Every session starts by answering any issue or pull request whose last comment came from outside the maintainers.

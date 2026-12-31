@@ -12,6 +12,9 @@
 //
 // Usage: OPENROUTER_API_KEY=... node scripts/eval-o8-model.mjs [outfile.json]
 
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 if (!OPENROUTER_API_KEY) {
   console.error('OPENROUTER_API_KEY not set');
@@ -19,7 +22,7 @@ if (!OPENROUTER_API_KEY) {
 }
 
 const OUT_FILE = process.argv[2]
-  || '/private/tmp/claude-501/-Users-marquisehurtt-o8/79987a50-22fe-455b-b2db-cc6b2aa67ff8/scratchpad/o8-model-eval-round2-raw.json';
+  || join(tmpdir(), 'o8-model-eval-round2-raw.json');
 
 // ── Models under test ───────────────────────────────────────────────────────
 

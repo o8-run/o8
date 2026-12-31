@@ -1,5 +1,7 @@
 # Focus through October 27, 2026
 
+> This plan ended on October 27, 2026 and is kept as a record. Its issues are closed and its contributor queues take no new claims. [ROADMAP.md](../../ROADMAP.md) says what still happens here.
+
 This is the execution plan for the September 27 to October 27 window. Updated October 2. The [roadmap](../../ROADMAP.md) keeps the longer-term arcs; this page identifies what should get attention now. A maintainer confirms ownership on the issue before work starts. This page does not assign a contributor or authorize a release.
 
 The month serves successful first runs, retained users, outside contributions, and paid-tier behavior that works as described. Symon reliability remains a standing priority. Complete the current acceptance step or record its exact blocker before advancing the engineering queue.

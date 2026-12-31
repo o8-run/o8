@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ideas for new features
+    url: https://github.com/o8-run/oper8/issues
+    about: New features go into oper8. This repository takes bug fixes, security fixes and dependency updates.
   - name: Support and usage questions
     url: https://o8.run/discord
     about: Ask the o8 community for setup and usage help.

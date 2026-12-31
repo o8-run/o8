@@ -6,38 +6,28 @@ Small, focused changes get reviewed. A big patch nobody asked for usually sits, 
 
 ## How fast this moves
 
-`main` changes all day. Agents write most of the code, a different agent or a person reviews every change, and approved work lands through a merge queue.
+Slowly now. New work happens in [oper8](https://github.com/o8-run/oper8), and this repository gets bug fixes, security fixes and dependency updates. An agent or a person who didn't write the change reviews it, and approved work lands through a merge queue.
 
-These are the numbers from November 12, 2026. Run the command yourself before you repeat one, because they go stale fast.
+What that means if you want to help:
 
-| What | Number | Command |
-| --- | --- | --- |
-| Pull requests merged in the last 7 days | 299 | `gh pr list --repo o8-run/o8 --state merged --search "merged:>=2026-11-05" --limit 500 --json number --jq length` |
-| Pull requests merged on November 12 | 65 | same command with `merged:>=2026-11-12` |
-| Open issues you can claim | 23 | `gh issue list --repo o8-run/o8 --label claimable --limit 100 --json number --jq length` |
-| CI on one pull request | about 20 minutes | the Actions tab |
-
-What that pace means if you want to help:
-
-- **Claim it before you start.** An open issue can get picked up and fixed within hours here. See [Claiming work](#claiming-work).
-- **Keep it small.** One concern per pull request. If it takes you a week to write, it will conflict with `main` a few times before it's ready.
-- **Update from `main` before you ask for review.** If review takes more than a day, you'll probably have to do it again.
+- **Keep it small.** One concern per pull request.
+- **Update from `main` before you ask for review.**
 - **A red check means it isn't ready,** even when the failure looks like it has nothing to do with you. Check if it fails on `main` too. If it does, say so and link the run.
-- **Merged doesn't mean released.** A change is on `main` first, then in a beta build, then in a stable release. [`ROADMAP.md`](./ROADMAP.md) keeps those apart.
+- **Merged doesn't mean released.** A change is on `main` first and reaches the apps with the next release.
 
 ## What I'll take
 
 - Bug fixes with a clear way to reproduce the bug.
-- Reliability and performance work that comes with evidence.
-- A new runtime adapter that follows the six-file recipe in [`docs/internals/runtime-adapter-contract.md`](./docs/internals/runtime-adapter-contract.md).
+- Dependency updates.
+- Security fixes. Report the problem privately first, as [`SECURITY.md`](./SECURITY.md) describes.
 
-[`ROADMAP.md`](./ROADMAP.md) is the map of what's open and what each piece has to do to be finished. If it's on there, it has already been scoped and accepted.
+[`ROADMAP.md`](./ROADMAP.md) says the same for the whole repository.
 
 ## What I won't take
 
-- Large refactors we didn't agree on first.
-- Features nobody asked for or talked about.
-- Style-only churn, dependency shuffling, or rewrites that don't change behavior.
+- New features, and that includes adapters for coding tools o8 doesn't support yet. New features go into [oper8](https://github.com/o8-run/oper8).
+- Large refactors.
+- Style-only churn, or rewrites that don't change behavior.
 
 Open an issue before you start anything non-trivial. An issue isn't a promise that I'll merge the pull request, but it keeps both of us from spending time on something that doesn't fit.
 
@@ -45,18 +35,14 @@ How issues, pull requests and merges run here is written down in [docs/operation
 
 ## Claiming work
 
-Where help does the most right now:
+The [open issues](https://github.com/o8-run/o8/issues) are the whole list, and it is short. A new bug report helps too:
 
-- **Issues labeled [`claimable`](https://github.com/o8-run/o8/issues?q=is%3Aissue+is%3Aopen+label%3Aclaimable).** A lot of them are test failures and flaky tests with the failing test named right in the issue, so they're a good first change.
-- **Runtime adapters** for a coding tool o8 doesn't support yet. The six-file recipe is linked above.
-- **Platform reports.** macOS opens the native app in [`native/o8-next/`](./native/o8-next/). Linux and Windows still open the web window. A bug you can reproduce on a platform I don't run every day is worth a lot to me.
-- **Command-line and MCP gaps.** If a command's help doesn't tell you how to use it, or a tool hands an agent an error it can't act on, file it with the exact command and output.
+- **Platform bugs.** macOS opens the native app in [`native/o8-next/`](./native/o8-next/). Linux and Windows still open the web window. A bug you can reproduce on a platform I don't run every day is worth a lot to me.
+- **Command-line and MCP bugs.** If a command's help is wrong, or a tool hands an agent an error it can't act on, file it with the exact command and output.
 
 Security-sensitive areas (worker sandboxing, credentials, authentication, network binding) belong to the security maintainers. If you find a problem there, report it through [`SECURITY.md`](./SECURITY.md) and don't open a pull request for it.
 
-To pick something up, start from [`ROADMAP.md`](./ROADMAP.md). Each open arc links to one tracking issue, and that issue's checklist lists its children. Pick an unchecked child labeled `claimable`. Those have a brief that's complete enough to start from.
-
-Comment "claiming" on the child issue. A maintainer flips the label to `claimed`. The claim expires seven days after your comment if no pull request links to the issue, so nothing sits reserved by someone who moved on. Reclaiming it later is fine.
+To take an open issue, comment "claiming" on it. A maintainer adds the `claimed` label. The claim expires seven days after your comment if no pull request links to the issue, so nothing sits reserved by someone who moved on. Reclaiming it later is fine.
 
 Branch from `main` in your fork, one branch per issue. Your pull request needs an "Evidence" section with the commit you tested and the exact commands you ran, with their results. Someone other than the author verifies the change, and a maintainer merges it. Pull requests with the `needs-review` label are the ones waiting on that independent review.
 

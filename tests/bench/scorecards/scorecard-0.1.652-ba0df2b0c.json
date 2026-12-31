@@ -62,7 +62,7 @@
     "memory": {
       "automatable": true,
       "status": "ok",
-      "sourceResults": "/Users/marquisehurtt/o8/tests/qa-eval/three-way-results-2026-08-02T05-56-11-758Z.json",
+      "sourceResults": "/Users/example/o8/tests/qa-eval/three-way-results-2026-08-02T05-56-11-758Z.json",
       "metrics": {
         "overall_full_accuracy": {
           "value": 0.11973684210526316,

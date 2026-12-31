@@ -45,7 +45,8 @@ const MACHINES: [MachineConfig; 2] = [
     MachineConfig {
         id: "macbook",
         display_name: "MacBook",
-        ssh_target: Some("coldgame@macbook"),
+        // A host alias: the login and address come from the operator's SSH config.
+        ssh_target: Some("macbook"),
     },
 ];
 

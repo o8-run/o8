@@ -46,7 +46,7 @@ For contributors who are reading the code, extending o8, or maintaining a cross-
 | [API reference](internals/api.md) | The HTTP route families, request shapes, and authorization expectations. |
 | [Loopback API security](internals/loopback-api.md) | How socket identity, bearer tokens, origins, and public-route exceptions are enforced. |
 | [Connect contract](internals/connect-contract.md) | The desktop-to-relay wire protocol, ownership rules, and web-surface behavior. |
-| [Runtime adapter contract](internals/runtime-adapter-contract.md) | The supported runtime model and the recipe for adding another agent CLI. |
+| [Runtime adapter contract](internals/runtime-adapter-contract.md) | The supported runtime model and how each agent CLI plugs into it. |
 | [Execution carriers](internals/execution-carriers.md) | Typed argv and credential wrappers that preserve the underlying runtime identity. |
 | [Local-model coverage](internals/local-model-coverage.md) | Which orchestrators, workers, and support surfaces can use local inference today. |
 | [Task-pool control plane](internals/agent-task-pool-control-plane.md) | How tasks project onto packets, lanes, locks, CLI commands, and MCP tools. |
