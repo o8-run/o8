@@ -8,7 +8,7 @@
     "email": "hello@o8.run",
     "url": "https://o8.run"
   },
-  "homepage": "https://o8.run",
+  "homepage": "https://o8.run/classic",
   "repository": "https://github.com/o8-run/o8",
   "license": "MIT",
   "keywords": [
@@ -32,7 +32,7 @@
           "Prepare drafts and run consented bounded workers",
           "Start local repository work"
         ],
-        "websiteURL": "https://o8.run",
+        "websiteURL": "https://o8.run/classic",
         "supportURL": "https://github.com/o8-run/o8/issues",
         "privacyPolicyURL": "https://o8.run/privacy",
         "termsOfServiceURL": "https://o8.run/terms",
