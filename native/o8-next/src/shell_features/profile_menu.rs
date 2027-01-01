@@ -23,7 +23,7 @@ impl ShellFeature for ProfileMenu {
     // The dock places the profile itself, first on the left (Q 2026-11-09).
 }
 
-const DOCS_URL: &str = "https://o8.run";
+const DOCS_URL: &str = "https://o8.run/docs";
 const DISCORD_URL: &str = "https://o8.run/discord";
 
 #[derive(Default)]

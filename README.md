@@ -7,7 +7,7 @@
 
 # o8
 
-[![CI](https://github.com/o8-run/o8/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/o8-run/o8/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/o8-run/o8)](https://github.com/o8-run/o8/releases) [![License: MIT](https://img.shields.io/github/license/o8-run/o8)](./LICENSE) [![Stars](https://img.shields.io/github/stars/o8-run/o8?style=flat)](https://github.com/o8-run/o8/stargazers) [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/TFK2x9A5WS) [![Follow @o8dotrun on X](https://img.shields.io/badge/follow-%40o8dotrun-000000?logo=x&logoColor=white)](https://x.com/o8dotrun)
+[![CI](https://github.com/o8-run/o8/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/o8-run/o8/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/o8-run/o8)](https://github.com/o8-run/o8/releases) [![License: MIT](https://img.shields.io/github/license/o8-run/o8)](./LICENSE) [![Stars](https://img.shields.io/github/stars/o8-run/o8?style=flat)](https://github.com/o8-run/o8/stargazers) [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/TFK2x9A5WS) [![Follow @marqrainwater on X](https://img.shields.io/badge/follow-%40marqrainwater-000000?logo=x&logoColor=white)](https://x.com/marqrainwater)
 
 > New: [oper8](https://github.com/o8-run/oper8). A desktop app from the same people, where your coding agents review each other's pull requests and merge what passes. It has a Mac download. On Linux you run it from source, which we haven't tested ourselves yet. o8 Classic and o8 Next stay here.
 
@@ -15,7 +15,7 @@
 
 o8 is a free, open-source review and merge layer for coding agents. Write code wherever you like: T3 Code, Codex, Claude Code, Cursor, or your own editor. o8 takes the work in, and an independent agent, ideally a different model, reviews the actual diff. o8 sends the findings back to the author, re-reviews the fix, and merges the approved commit with a receipt. It runs on one machine, usually your biggest, and serves every tool and machine you connect.
 
-[**Download for macOS**](https://o8.run/download) · [Linux](#linux) · [Build from source](#from-source) · [Follow @o8dotrun for updates](https://x.com/o8dotrun)
+[**Download for macOS**](https://o8.run/classic) · [Linux](#linux) · [Build from source](#from-source) · [Follow @marqrainwater for updates](https://x.com/marqrainwater)
 
 Featured in [Awesome Mac](https://github.com/jaywcjlove/awesome-mac) and [Awesome GPUI](https://github.com/zed-industries/awesome-gpui).
 
@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/4dba20b4-58d6-4f1a-b65d-911e7c4ebfa4
 
 | Platform | Status |
 |---|---|
-| macOS 14+ | Signed, auto-updating universal installer: [download](https://o8.run/download) |
+| macOS 14+ | Signed, auto-updating universal installer: [download](https://o8.run/classic) |
 | Linux | Preview packages (AppImage, DEB, RPM) from 0.1.810 on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.810), or [run from source](#linux). |
 | Windows | An early x64 preview (0.1.664, August 2026) is on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.664). |
 
@@ -70,7 +70,7 @@ o8 finds the coding-agent CLIs you already have installed and runs them behind o
 
 ### macOS
 
-Download the signed universal DMG from [o8.run/download](https://o8.run/download) or [Releases](https://github.com/o8-run/o8/releases/latest). It runs natively on Apple Silicon and Intel, needs macOS 14 or later, and updates itself.
+Download the signed universal DMG from [o8.run/classic](https://o8.run/classic) or [Releases](https://github.com/o8-run/o8/releases/latest). It runs natively on Apple Silicon and Intel, needs macOS 14 or later, and updates itself.
 
 Or install it with Homebrew:
 
@@ -166,7 +166,7 @@ o8 takes bug fixes, security fixes and dependency updates. Start with [CONTRIBUT
 
 [![Contributors to o8](https://contrib.rocks/image?repo=o8-run/o8&max=24)](https://github.com/o8-run/o8/graphs/contributors)
 
-Follow [@o8dotrun](https://x.com/o8dotrun) on X for updates: release notes and dev clips post there first. Community: [Discord](https://discord.gg/TFK2x9A5WS) · Built in public by [@marqrainwater](https://x.com/marqrainwater)
+Built in public by [@marqrainwater](https://x.com/marqrainwater). Follow there for updates. Community: [Discord](https://discord.gg/TFK2x9A5WS)
 
 ## License
 

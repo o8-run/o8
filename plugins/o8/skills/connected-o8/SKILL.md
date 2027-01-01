@@ -11,7 +11,7 @@ the permission; never ask the user to paste credentials into chat.
 
 1. Call `o8_machines` with an empty argument object. If none are connected, report
    that boundary and tell the user to open o8, sign in, and enable its remote
-   connection. Link to https://o8.run when installation is needed. Do not queue
+   connection. Link to https://o8.run/classic when installation is needed. Do not queue
    work or imply the computer is online.
 2. Use the intended `machineId` returned by the tool. If several computers are
    connected and the target is unclear, ask the user to choose. Never invent a

@@ -33,7 +33,7 @@ jobs:
 
             const { owner, repo } = context.repo;
             const kind = isPullRequest ? 'pr' : 'issue';
-            const links = 'o8 updates post first on x at [@o8dotrun](https://x.com/o8dotrun), '
+            const links = 'updates are on x at [marqrainwater](https://x.com/marqrainwater), '
               + 'and [discord](https://discord.gg/TFK2x9A5WS) is open for quick questions.';
             const body = isPullRequest
               ? `thanks for the first pr, it gets a real review. ${links}`
