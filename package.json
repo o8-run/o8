@@ -187,7 +187,7 @@
   "overrides": {
     "@earendil-works/pi-coding-agent": {
       "cross-spawn": "7.1.2",
-      "minimatch": "11.0.23",
+      "minimatch": "11.0.25",
       "semver": "7.8.6",
       "undici": "8.12.2"
     },

@@ -389,7 +389,7 @@ or LGPL shared library is added by the software-driver bundle.
 
 Ubuntu 22.04 AppImage closure after applying private `$ORIGIN` RUNPATHs with
 patchelf 0.14.3. Packaging checks this table against `bundledVulkan`.
-These 50 regular files total 160,756,139 bytes. Runtime licences describe the
+These 50 regular files total 160,760,419 bytes. Runtime licences describe the
 shipped binaries; complete package notices also cover other source-package files.
 The generated `linux-downloads.json` records each build's exact sizes and versions.
 
@@ -399,7 +399,7 @@ The generated `linux-downloads.json` records each build's exact sizes and versio
 | `usr/lib/o8/vulkan/libvulkan.so.1` | 474,704 | Apache-2.0 |
 | `usr/lib/o8/vulkan/libLLVM-15.so.1` | 116,869,584 | Apache-2.0 WITH LLVM-exception |
 | `usr/lib/o8/vulkan/libdrm.so.2` | 92,736 | MIT/X11 |
-| `usr/lib/o8/vulkan/libexpat.so.1` | 203,904 | MIT/X11 |
+| `usr/lib/o8/vulkan/libexpat.so.1` | 208,040 | MIT/X11 |
 | `usr/lib/o8/vulkan/libxcb-randr.so.0` | 88,792 | MIT/X11 |
 | `usr/lib/o8/vulkan/libxcb-dri3.so.0` | 27,424 | MIT/X11 |
 | `usr/lib/o8/vulkan/libwayland-client.so.0` | 69,176 | MIT/X11 |
@@ -415,9 +415,9 @@ The generated `linux-downloads.json` records each build's exact sizes and versio
 | `usr/lib/o8/vulkan/libXau.so.6` | 22,480 | MIT/X11 |
 | `usr/lib/o8/vulkan/libXdmcp.so.6` | 30,616 | MIT/X11 |
 | `usr/lib/o8/vulkan/libbsd.so.0` | 94,336 | BSD |
-| `usr/lib/o8/vulkan/libicuuc.so.70` | 2,240,408 | Unicode-DFS-2016 |
+| `usr/lib/o8/vulkan/libicuuc.so.70` | 2,240,488 | Unicode-DFS-2016 |
 | `usr/lib/o8/vulkan/libmd.so.0` | 51,432 | BSD |
-| `usr/lib/o8/vulkan/libicudata.so.70` | 29,479,648 | Unicode-DFS-2016 |
+| `usr/lib/o8/vulkan/libicudata.so.70` | 29,479,712 | Unicode-DFS-2016 |
 | `usr/lib/o8/vulkan/lvp_icd.json` | 124 | Mesa ICD metadata (MIT) |
 | `usr/share/doc/o8/mesa-vulkan-drivers-copyright` | 14,847 | Package notice; runtime MIT |
 | `usr/share/doc/o8/libvulkan1-copyright` | 2,160 | Package notice; runtime Apache-2.0 |
