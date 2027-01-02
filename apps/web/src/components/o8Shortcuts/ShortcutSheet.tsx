@@ -15,8 +15,13 @@ import { isMacPlatform } from "../../lib/utils";
 import { defineO8WebFeature } from "../../o8/webFeature";
 import { registerCommands, registerMenuAction } from "../../shortcuts/dispatcher";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { drawTalkBridge, useDrawTalkSettings } from "../o8DrawTalk/drawTalkSettings";
+import {
+  DEFAULT_RECORD_SHORTCUT,
+  drawTalkBridge,
+  useDrawTalkSettings,
+} from "../o8DrawTalk/drawTalkSettings";
 import { useFreeCanvas } from "../o8Split/freeCanvasStore";
+import { useVoiceKeysBridge, useVoiceKeysSettings } from "../o8VoiceKeys/voiceKeysSettings";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -128,6 +133,8 @@ function Sheet() {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const canvas = useFreeCanvas((state) => state.free);
   const [drawTalk] = useDrawTalkSettings();
+  const hasVoiceKeys = useVoiceKeysBridge() !== undefined;
+  const [voiceKeys] = useVoiceKeysSettings();
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const shift = isMacPlatform(navigator.platform) ? "⇧" : "Shift";
   const drag = gt({ context: "mouse gesture on a key cap" })`Drag`;
@@ -170,12 +177,31 @@ function Sheet() {
               ]}
             />
           ) : null}
-          {drawTalkBridge() && drawTalk.enabled ? (
-            <Group
-              title={gt`In any app`}
-              rows={[{ label: gt`Draw and talk`, keys: formatShortcutKeyParts(drawTalk.shortcut) }]}
-            />
-          ) : null}
+          <Group
+            title={gt`In any app`}
+            rows={[
+              ...(hasVoiceKeys && voiceKeys.symon
+                ? [{ label: gt`Hold and talk to Symon`, keys: [gt`Right Option`] }]
+                : []),
+              ...(hasVoiceKeys && voiceKeys.read
+                ? [{ label: gt`Read the selected text`, keys: [gt`Right Command`] }]
+                : []),
+              ...(hasVoiceKeys && voiceKeys.dictate
+                ? [{ label: gt`Hold and write by talking`, keys: ["Fn"] }]
+                : []),
+              ...(drawTalkBridge() && drawTalk.enabled
+                ? [
+                    { label: gt`Draw and talk`, keys: formatShortcutKeyParts(drawTalk.shortcut) },
+                    {
+                      label: gt`Record the screen`,
+                      keys: formatShortcutKeyParts(
+                        drawTalk.recordShortcut ?? DEFAULT_RECORD_SHORTCUT,
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </div>
       </DialogPanel>
       <DialogFooter variant="bare">

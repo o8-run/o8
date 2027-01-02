@@ -102,6 +102,15 @@ export const unseenEndAt = (
   return shell.latestRun?.completedAt ?? shell.latestRun?.startedAt ?? null;
 };
 
+/** Since when a chat that works has been at it. */
+export const workingSince = (
+  shell: Pick<EnvironmentThreadShell, "runtime" | "latestRun">,
+): string | null =>
+  shell.runtime?.activityStartedAt ??
+  shell.latestRun?.startedAt ??
+  shell.latestRun?.requestedAt ??
+  null;
+
 const finishedOf = (shell: EnvironmentThreadShell, chat: InChat): O8Finished | null => {
   const at = unseenEndAt(shell);
   if (at === null) return null;
@@ -154,12 +163,7 @@ export function createO8StartPageAtom(input: {
       const chat = { environmentId, projectId, thread, key, title };
       const status = resolveThreadListStatus(shell);
       if (status === "working" || status === "preparing" || status === "waiting") {
-        const since =
-          shell.runtime?.activityStartedAt ??
-          shell.latestRun?.startedAt ??
-          shell.latestRun?.requestedAt ??
-          null;
-        working.push({ ...chat, since });
+        working.push({ ...chat, since: workingSince(shell) });
         continue;
       }
       // Settled by hand or by its agent: that work is put away.

@@ -230,8 +230,13 @@ async function loadNativeSpeechModelOnce(
     supportsLongForm: loaded.supportsLongForm === true,
     supportsTranslation: loaded.supportsTranslation === true,
     supportsVocabulary: loaded.supportsVocabulary === true,
-    begin: async (options: NativeSpeechOptions, filterSilence: boolean, vadPath?: string) => {
-      await send({ kind: "begin", options, filterSilence, vadPath });
+    begin: async (
+      options: NativeSpeechOptions,
+      filterSilence: boolean,
+      vadPath?: string,
+      cleanupFollows = false,
+    ) => {
+      await send({ kind: "begin", options, filterSilence, vadPath, cleanupFollows });
     },
     feed: async (pcm: Float32Array) => {
       const reply = await send({ kind: "feed", pcm });

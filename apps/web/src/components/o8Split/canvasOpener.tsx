@@ -43,9 +43,9 @@ import { MAIN_PANE, listPanes } from "./splitLayout";
 import { useSplitLayoutStore } from "./splitLayoutStore";
 
 const ICON = "size-4 text-muted-foreground";
-const MOST_CHATS = 4;
-/** Under the tools, so the whole list shows without scrolling. */
-const RECENT_CHATS = 3;
+const MOST_CHATS = 20;
+/** Above the tools, which fill the list on their own. */
+const RECENT_CHATS = 4;
 const MOST_FILES = 3;
 /** A name with a dot is as often a file, so a bare one needs an ending that is only a site's. */
 const WEB_ADDRESS =
@@ -303,7 +303,7 @@ function OpenerList(
       : [];
   const rows =
     text === ""
-      ? [...toolRows, ...chats]
+      ? [...chats, ...toolRows]
       : [
           ...page,
           ...toolRows.filter(isNamed),

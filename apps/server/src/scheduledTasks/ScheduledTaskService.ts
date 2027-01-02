@@ -350,6 +350,11 @@ export class ScheduledTaskService extends Context.Service<
       readonly threadIds: ReadonlyArray<ThreadId>;
       readonly projectId: ProjectId;
     }) => Effect.Effect<void, ScheduledTaskError>;
+    /** Points one chat's tasks at the chat that carries its work on. */
+    readonly handOverThreadTasks: (input: {
+      readonly from: ThreadId;
+      readonly to: ThreadId;
+    }) => Effect.Effect<void, ScheduledTaskError>;
     /** The dispatched thread, or null if dispatch failed; leaves the task's binding unchanged. */
     readonly runNow: (
       input: ScheduledTaskRunNowInput,
@@ -2845,6 +2850,20 @@ export const layer = Layer.effect(
       if (moved.length > 0) yield* notifyChanged;
     });
 
+    const handOverThreadTasks: ScheduledTaskService["Service"]["handOverThreadTasks"] = Effect.fn(
+      "ScheduledTaskService.handOverThreadTasks",
+    )(function* ({ from, to }) {
+      const moved = yield* sql<{ task_id: ScheduledTaskId }>`
+        UPDATE scheduled_tasks SET thread_id = ${to} WHERE thread_id = ${from}
+        RETURNING task_id
+      `.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not hand over the thread's schedule tasks.", { cause }),
+        ),
+      );
+      if (moved.length > 0) yield* notifyChanged;
+    });
+
     const runNow: ScheduledTaskService["Service"]["runNow"] = Effect.fn(
       "ScheduledTaskService.runNow",
     )(function* (input: ScheduledTaskRunNowInput) {
@@ -3829,6 +3848,7 @@ export const layer = Layer.effect(
       delete: deleteTask,
       deleteForThread,
       moveThreadTasks,
+      handOverThreadTasks,
       runNow,
       rotateWebhookToken,
       listWebhookDeliveries,

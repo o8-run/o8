@@ -62,7 +62,11 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useOper8ConnectTurnOn } from "~/cloud/useOper8ConnectTurnOn";
 import { accessSettingTarget, tunnelOffQuestion } from "@oper8/client-runtime/access-settings";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useAccessSettingsEnvironment } from "./AccessSettingsSection";
+import {
+  ConnectOfferRow,
+  SignInButton,
+  useAccessSettingsEnvironment,
+} from "./AccessSettingsSection";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { oper8ConnectMcpUrl } from "@oper8/client-runtime/oper8-connect-state";
@@ -84,7 +88,6 @@ import {
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
-import { useOper8ConnectAuthPrompt } from "../clerk/useOper8ConnectAuthPrompt";
 
 type SavedBackendListRowProps = {
   environment: EnvironmentPresentation;
@@ -702,7 +705,6 @@ function ConfiguredCloudLinkRow({
     needsRelayConfiguration,
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
-  const { openAuthPrompt } = useOper8ConnectAuthPrompt();
   // The server unlinks and refuses relay changes under such a policy; unlinking stays possible.
   const messages = useMessages();
   const connectDenial = managedCapabilityDenial(
@@ -744,11 +746,6 @@ function ConfiguredCloudLinkRow({
   // sign-in button instead of its switch; the onboarding dialog that opens after
   // a fresh sign-in offers both linking and publishing.
   const signedOut = isSignedIn === false;
-  const signInButton = (
-    <Button size="sm" variant="outline" onClick={openAuthPrompt}>
-      <T>Sign in</T>
-    </Button>
-  );
   const refreshLinkState = useEffectEvent(cloudLinkState.refresh);
   // The onboarding dialog keeps this atom mounted from app start, so its revalidate-on-mount never
   // fires for this row. Refresh on open, but leave a read that is still running to answer.
@@ -879,7 +876,7 @@ function ConfiguredCloudLinkRow({
           managed={managedTunnelActive ? undefined : connectDenial}
           control={
             signedOut ? (
-              signInButton
+              <SignInButton />
             ) : (
               <CloudLinkSwitch
                 checked={managedTunnelActive}
@@ -927,7 +924,7 @@ function ConfiguredCloudLinkRow({
           managed={connectDenial}
           control={
             signedOut ? (
-              signInButton
+              <SignInButton />
             ) : (
               <CloudLinkSwitch
                 ariaLabel={gt`Publish agent activity to mobile clients`}
@@ -1000,7 +997,7 @@ export function CloudLinkRow({
   readonly connectDeviceApproval: ConnectDeviceApprovalControl | null;
 }) {
   const gt = useGT();
-  if (!hasCloudPublicConfig()) return null;
+  if (!hasCloudPublicConfig()) return <ConnectOfferRow />;
   if (!canReadRelay) {
     return (
       <SettingsRow

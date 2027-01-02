@@ -1,6 +1,6 @@
 import { READ_ALOUD_SKIP_SECONDS } from "@oper8/client-runtime/read-aloud";
 import { READ_ALOUD_SPEEDS } from "@oper8/contracts/readAloud";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import {
   ArrowDownIcon,
@@ -15,32 +15,25 @@ import {
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
-import { readAloudController } from "../../speech/readAloud";
+import { readAloudChats, readAloudController } from "../../speech/readAloud";
 import {
   readAloudAway,
   returnToReadAloud,
   subscribeReadAloudAway,
 } from "../../speech/readAloudHighlight";
+import { ReadAloudThreadLink } from "../o8ReadAloud/ReadAloudThreadLink"; // oper8
+import { SELECTION_READING_ID } from "../o8VoiceKeys/readKey"; // oper8
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { HiddenThreadContext } from "./backgroundThread"; // oper8
 import { ComposerBanner } from "./ComposerBanner";
 import { VoiceWaveform } from "./VoiceInputPill";
 
-/** Tucked above the composer while a reply is read: what it is doing, how loud, how fast. */
-export function ReadAloudBar() {
+/** What every player does while it shows: follows the loudness and makes way for other media. */
+export function useReadAloudPlayer(shown: boolean) {
   const view = useOwnerWindow();
-  const gt = useGT();
-  const speedFormat = new Intl.NumberFormat(useFormattingLocale());
-  const state = useSyncExternalStore(
-    readAloudController.subscribe,
-    readAloudController.getSnapshot,
-  );
-  const away = useSyncExternalStore(subscribeReadAloudAway, readAloudAway);
-  const settings = useClientSettings((value) => value.readAloud);
-  const shown =
-    state.status === "loading" || state.status === "playing" || state.status === "paused";
   const [level, setLevel] = useState(0);
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- Follows the playing audio's loudness, which only the player reports.
   useEffect(() => (shown ? readAloudController.subscribeLevel(setLevel) : undefined), [shown]);
@@ -53,6 +46,28 @@ export function ReadAloudBar() {
     view.document.addEventListener("play", pauseForMedia, true);
     return () => view.document.removeEventListener("play", pauseForMedia, true);
   }, [shown, view]);
+  return level;
+}
+
+/** Tucked above the composer while a reply is read: what it is doing, how loud, how fast. */
+export function ReadAloudBar() {
+  const gt = useGT();
+  const speedFormat = new Intl.NumberFormat(useFormattingLocale());
+  const state = useSyncExternalStore(
+    readAloudController.subscribe,
+    readAloudController.getSnapshot,
+  );
+  const away = useSyncExternalStore(subscribeReadAloudAway, readAloudAway);
+  const settings = useClientSettings((value) => value.readAloud);
+  // The reply can be one of a thread that is off screen by now.
+  const elsewhere = useSyncExternalStore(readAloudChats.subscribe, readAloudChats.getAway);
+  const hiddenThread = use(HiddenThreadContext);
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- Tells the pill for pages without a player that this one is on screen.
+  useEffect(() => (hiddenThread ? undefined : readAloudChats.showPlayer()), [hiddenThread]);
+  const shown =
+    state.id !== SELECTION_READING_ID && // oper8
+    (state.status === "loading" || state.status === "playing" || state.status === "paused");
+  const level = useReadAloudPlayer(shown);
   if (!shown) return null;
   const paused = state.status === "paused";
   const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
@@ -95,7 +110,9 @@ export function ReadAloudBar() {
             </span>
           </ComposerBanner.Content>
           <ComposerBanner.Actions className="flex-nowrap">
-            {away ? (
+            {elsewhere ? (
+              <ReadAloudThreadLink thread={elsewhere} />
+            ) : away ? (
               <Badge
                 variant="info"
                 size="control"

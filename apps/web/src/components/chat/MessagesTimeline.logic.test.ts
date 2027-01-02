@@ -40,6 +40,18 @@ import {
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
 
+it("keeps the small first letter of the app's own name in a step", () => {
+  const step = (label: string) =>
+    workEntryDisplayLabel(
+      { id: "step", createdAt: "2026-12-30T08:00:00Z", label, tone: "info" },
+      undefined,
+    );
+  expect(step("oper8 restarted and resumed this turn")).toBe(
+    "oper8 restarted and resumed this turn",
+  );
+  expect(step("read the notes")).toBe("Read the notes");
+});
+
 describe("deriveMessagesTimelineRows", () => {
   it.each(["waiting"] as const)(
     "groups approval and user-input requests with commands without expanding them when %s",

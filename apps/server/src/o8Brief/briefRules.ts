@@ -1,9 +1,10 @@
-import { type RunId, ThreadId } from "@oper8/contracts/baseSchemas";
+import { IsoDateTime, type RunId, ThreadId } from "@oper8/contracts/baseSchemas";
 import { O8Brief, type O8BriefPage, type O8BriefStep } from "@oper8/contracts/o8Brief";
 import type { O8NextSteps } from "@oper8/contracts/o8StartPage";
 import * as Schema from "effect/Schema";
 
 import { plain } from "../o8StartPage/firstWords.ts";
+import { FreshAnswer } from "./freshRules.ts";
 
 /** Where the briefs are kept, in the state folder. */
 export const BRIEFS_FILE = "o8-briefs.json";
@@ -13,6 +14,13 @@ export const CARRY_ON_MESSAGE = "Carry on from the brief.";
 export const WRITE_MESSAGE = "Write this chat's brief.";
 export const UPDATE_MESSAGE = "Bring this chat's brief up to date.";
 
+/** What was said last in the chat before, word for word: a page alone can miss a request. */
+const LastWords = Schema.Struct({
+  asked: Schema.Array(Schema.String),
+  reply: Schema.NullOr(Schema.String),
+});
+export type LastWords = typeof LastWords.Type;
+
 /**
  * What the chat's agent has not been told yet: the whole page, in a chat that carries on from
  * another, or that the person changed the rules. It rides on the next message, and on a retry of it.
@@ -20,15 +28,24 @@ export const UPDATE_MESSAGE = "Bring this chat's brief up to date.";
 const Untold = Schema.Struct({
   what: Schema.Literals(["page", "rules"]),
   runId: Schema.NullOr(Schema.String),
+  lastWords: Schema.optionalKey(LastWords),
 });
 
 export const SavedBrief = Schema.Struct({
   ...O8Brief.fields,
   untold: Schema.NullOr(Untold),
+  /** The run its agent wrote it in, so a hand-over never rests on an older page. */
+  writtenIn: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** When the work went on in `carriedTo`. */
+  carriedAt: Schema.optionalKey(IsoDateTime),
 });
 export type SavedBrief = typeof SavedBrief.Type;
 
-export const BriefState = Schema.Struct({ briefs: Schema.Array(SavedBrief) });
+export const BriefState = Schema.Struct({
+  briefs: Schema.Array(SavedBrief),
+  /** What the person answered when a full chat offered them a fresh one. */
+  fresh: Schema.optionalKey(Schema.Array(FreshAnswer)),
+});
 export type BriefState = typeof BriefState.Type;
 
 const KEPT = 400;
@@ -44,7 +61,30 @@ const sameWords = (text: string) =>
 export const briefOf = (state: BriefState, threadId: ThreadId): SavedBrief | null =>
   state.briefs.find((brief) => brief.threadId === threadId) ?? null;
 
-export const toClient = ({ untold: _untold, ...brief }: SavedBrief): O8Brief => brief;
+export const toClient = ({
+  untold: _untold,
+  writtenIn: _writtenIn,
+  carriedAt: _carriedAt,
+  ...brief
+}: SavedBrief): O8Brief => brief;
+
+/** The chats that carried this one's work on, the next one first. */
+export const laterChats = (
+  state: BriefState,
+  threadId: ThreadId,
+): ReadonlyArray<{ readonly threadId: ThreadId; readonly since: string }> => {
+  const later: Array<{ readonly threadId: ThreadId; readonly since: string }> = [];
+  const seen = new Set([threadId]);
+  for (let brief = briefOf(state, threadId); brief !== null;) {
+    const { carriedTo, carriedAt } = brief;
+    // A page carried on before this was kept says nothing about where its messages belong.
+    if (carriedTo === null || carriedAt === undefined || seen.has(carriedTo)) break;
+    later.push({ threadId: carriedTo, since: carriedAt });
+    seen.add(carriedTo);
+    brief = briefOf(state, carriedTo);
+  }
+  return later;
+};
 
 const STEPS_SHOWN = 50;
 
@@ -65,6 +105,7 @@ export const nextStepsOf = (state: BriefState): O8NextSteps => ({
 
 /** Puts one brief in, newest last, and lets go of the oldest past the cap. */
 export const withBrief = (state: BriefState, brief: SavedBrief): BriefState => ({
+  ...state,
   briefs: [...state.briefs.filter(({ threadId }) => threadId !== brief.threadId), brief].slice(
     -KEPT,
   ),
@@ -73,7 +114,7 @@ export const withBrief = (state: BriefState, brief: SavedBrief): BriefState => (
 export const withoutBrief = (state: BriefState, threadId: ThreadId): BriefState =>
   briefOf(state, threadId) === null
     ? state
-    : { briefs: state.briefs.filter((brief) => brief.threadId !== threadId) };
+    : { ...state, briefs: state.briefs.filter((brief) => brief.threadId !== threadId) };
 
 /**
  * The page as the agent wrote it, with what the person did to it kept: a struck rule stays struck
@@ -84,6 +125,7 @@ export const writePage = (input: {
   readonly threadId: ThreadId;
   readonly page: O8BriefPage;
   readonly at: string;
+  readonly runId: RunId | null;
 }): SavedBrief => {
   const { before, page, at } = input;
   const known = new Map((before?.rules ?? []).map((rule) => [sameWords(rule.text), rule]));
@@ -108,6 +150,8 @@ export const writePage = (input: {
     carriedFrom: before?.carriedFrom ?? null,
     carriedTo: before?.carriedTo ?? null,
     untold: before?.untold ?? null,
+    writtenIn: input.runId,
+    ...(before?.carriedAt === undefined ? {} : { carriedAt: before.carriedAt }),
   };
 };
 
@@ -132,13 +176,18 @@ export const strikeRule = (
 };
 
 /** The page a fresh chat starts with. What the person struck stays behind. */
-export const carriedPage = (brief: SavedBrief, threadId: ThreadId): SavedBrief => ({
+export const carriedPage = (
+  { carriedAt: _carriedAt, ...brief }: SavedBrief,
+  threadId: ThreadId,
+  lastWords: LastWords,
+): SavedBrief => ({
   ...brief,
   threadId,
   rules: brief.rules.filter(({ struckAt }) => struckAt === null),
   carriedFrom: brief.threadId,
   carriedTo: null,
-  untold: { what: "page", runId: null },
+  writtenIn: null,
+  untold: { what: "page", runId: null, lastWords },
 });
 
 const STEP: Record<O8BriefStep["state"], string> = {
@@ -147,9 +196,27 @@ const STEP: Record<O8BriefStep["state"], string> = {
   next: "[next]",
 };
 
-/** One line that cannot end the block it rides in, whatever the agent read before it wrote this. */
-const inPage = (text: string) =>
-  text.replaceAll(/\s*[\r\n]+\s*/gu, " ").replaceAll(/<(?=\/?o8_)/giu, "‹");
+/** Text that cannot end the block it rides in, whatever the agent read before it wrote this. */
+const inBlock = (text: string) => text.replaceAll(/<(?=\/?o8_)/giu, "‹");
+const inPage = (text: string) => inBlock(text.replaceAll(/\s*[\r\n]+\s*/gu, " "));
+
+const ASKED_SHOWN = 1_500;
+const REPLY_SHOWN = 3_000;
+const cut = (text: string, max: number) =>
+  inBlock(text.length <= max ? text : `${text.slice(0, max)}… (cut)`);
+
+const lastWordsText = ({ asked, reply }: LastWords): ReadonlyArray<string> => [
+  ...(asked.length === 0
+    ? []
+    : [
+        `The user's last messages in the earlier chat, oldest first, word for word. The page says what became of them:\n\n${asked.map((text) => `"""\n${cut(text, ASKED_SHOWN)}\n"""`).join("\n\n")}`,
+      ]),
+  ...(reply === null
+    ? []
+    : [
+        `The last answer the user got there, which their next message may be about:\n\n"""\n${cut(reply, REPLY_SHOWN)}\n"""`,
+      ]),
+];
 
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [`${title}\n${lines.map((text) => `- ${inPage(text)}`).join("\n")}`];
@@ -190,8 +257,8 @@ ${[
   return `<o8_brief>
 This chat carries on from an earlier one. This page is the whole hand-over: don't read the earlier chat to get started.
 
-${pageText(brief)}
+${[pageText(brief), ...(untold.lastWords === undefined ? [] : lastWordsText(untold.lastWords))].join("\n\n")}
 
-Check a fact that may have changed before you lean on it. If a detail is missing, look for it in the earlier chat (${brief.carriedFrom}) with \`oper8_thread_search\` or \`oper8_thread_read\` before you ask the user. Keep the page current with \`o8_brief\`.
+Go on with what is left. If all of it waits for the user, say in one line what you need from them and stop. Check a fact that may have changed before you lean on it. If a detail is missing, look for it in the earlier chat (${brief.carriedFrom}) with \`oper8_thread_search\` or \`oper8_thread_read\` before you ask the user. Keep the page current with \`o8_brief\`.
 </o8_brief>`;
 };

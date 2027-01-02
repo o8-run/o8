@@ -59,6 +59,8 @@ let tinted: HTMLElement[] = [];
 const awayListeners = new Set<() => void>();
 // One per mounted timeline; each reveals only replies in its own thread.
 const revealers = new Set<(id: string) => boolean>();
+// The way back was taken from another thread, so the reply is revealed once its thread opens.
+let returningTo: string | null = null;
 
 function setAway(next: typeof away) {
   if (next === away) return;
@@ -88,9 +90,16 @@ export function subscribeReadAloudAway(listener: () => void) {
 /** The timeline lends this a way to scroll a reply back in after virtualization dropped it. */
 export function setReadAloudRevealer(next: (id: string) => boolean) {
   revealers.add(next);
+  if (returningTo !== null && next(returningTo)) returningTo = null; // oper8
   return () => {
     revealers.delete(next);
   };
+}
+
+/** As `returnToReadAloud`, from a page that does not show the thread being read. */
+export function returnToReadAloudOnceOpen() {
+  userScrolledAt = null;
+  returningTo = readAloudController.getSnapshot().id;
 }
 
 /** Brings the word being read back into view and lets the thread follow it again. */

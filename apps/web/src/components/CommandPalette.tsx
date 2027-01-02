@@ -1,4 +1,5 @@
 import { WRAPPED_SHOWN } from "@oper8/shared/o8/hidden-features";
+import { o8BotFace } from "@oper8/client-runtime/o8-bot-face";
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -102,6 +103,7 @@ import {
 } from "lucide-react";
 import { tidyCanvas } from "./o8Split/canvasCardActions";
 import { useCardFinder } from "./o8Split/cardFinder";
+import { BotFace } from "./o8Bots/BotFace";
 import { openBotDialog } from "./o8Bots/botDialogStore";
 import { useBots, useOpenBotPage } from "./o8Bots/useBots";
 import { phoneSetupIsOffered, showPhoneSetup } from "./o8Phone/phoneSetupStore";
@@ -1992,7 +1994,7 @@ function OpenCommandPaletteDialog(props: {
         value: `action:bot:${bot.id}`,
         searchTerms: [bot.name, bot.handle, "bot"],
         title: gt`Open ${{ name: bot.name }}`,
-        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        icon: <BotFace face={o8BotFace(bot)} className="size-4" />,
         run: async () => openBotPage(primaryEnvironmentId, bot.id),
       });
     }

@@ -10,6 +10,7 @@ Press **Arrange the canvas** at the top right and choose **Free canvas**. The fi
 
 - **Move:** drag the empty space or scroll. Hold ⌘ (Ctrl on Windows and Linux) while you scroll to zoom.
 - **Add:** press the plus, or double-click the empty space. You can also drop photos and videos on it.
+- **Switch:** a chat you pick in the chat list always opens in the same card. Chats you added yourself stay where you put them.
 - **Size:** pull a card by its edges. Right-click its top for more.
 - **Smaller window:** the cards in view shrink with the window, and get their size back when it grows.
 - **Tidy:** **Tidy up** lines every card up. **Saved layouts** keeps an arrangement under a name.

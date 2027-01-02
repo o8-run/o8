@@ -1,4 +1,5 @@
 import * as Electron from "electron";
+import type { O8DrawTalkMode } from "@oper8/contracts/o8DrawTalk";
 import { msg } from "gt-i18n";
 
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
@@ -20,17 +21,19 @@ type PageMessage =
  * in front, so an open menu or a hover state is still there to draw on.
  */
 export function openDrawTalkSurface({
+  mode,
   preload,
   screen,
   onInput,
   onLost,
 }: {
+  readonly mode: O8DrawTalkMode;
   readonly preload: string;
   readonly screen: Promise<MacScreen>;
   readonly onInput: (input: SurfaceInput) => void;
   /** The page died or hung: the screen must not stay covered. */
   readonly onLost: () => void;
-}): DrawTalkSurface {
+}): DrawTalkSurface & { readonly displayId: number } {
   const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
   const { bounds, workArea } = display;
   const window = new Electron.BrowserWindow({
@@ -93,7 +96,12 @@ export function openDrawTalkSurface({
   const words = (text: string) => escapeHtml(m(text));
   const html = renderHtml(template, {
     barBottom: String(bounds.y + bounds.height - workArea.y - workArea.height + FROM_BOTTOM),
-    capturing: words(msg("Capturing this screen")),
+    mode,
+    capturing: words(
+      mode === "record" ? msg("Recording this screen") : msg("Capturing this screen"),
+    ),
+    paused: words(msg("Paused while a password app is open")),
+    hold: words(msg("Hold ⇧ and drag to draw")).replace("⇧", "<kbd>⇧</kbd>"),
     starting: words(msg("One moment…")),
     listening: words(msg("Listening")),
     notListening: words(msg("Not listening")),
@@ -111,6 +119,7 @@ export function openDrawTalkSurface({
 
   return {
     windowId: Number(window.getMediaSourceId().split(":")[1]),
+    displayId: display.id,
     bounds,
     tell: send,
     letThrough: (through) => {

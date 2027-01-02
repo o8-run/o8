@@ -18,9 +18,18 @@ The version and price lists are plain requests for public files. They carry no a
 
 Agents run commands on your computer, so they can contact whatever you let them.
 
-## No account
+## o8 Connect, only if you turn it on
 
-oper8 has no account and no sign-in of its own. You can still [use it from your phone or another computer](docs/user/remote-access.md): they connect straight to your computer, not through us.
+oper8 works without an account. You can [use it from your phone or another computer](docs/user/remote-access.md) directly: they connect straight to your computer, not through us.
+
+o8 Connect is an optional sign-in. It reaches your computer from anywhere, and lets your phone alert you while the app is closed. Until you turn it on in Settings, oper8 contacts nothing of ours for it. When it is on:
+
+- **Clerk** handles the sign-in. It gets your name, email and picture from Google or GitHub, whichever you pick.
+- **We keep** the names and addresses of the computers you link, your phone's name and app version, and the token Apple gives it for alerts. While a chat is working or waiting for you, we also keep its name, its project, the model and what happened last, for a day at most. All of this is on a server we rent from Railway.
+- **An alert** names the chat and says what happened in it. It passes through that server and Apple.
+- **Chats, code and files** you open this way travel through Cloudflare to your computer, encrypted on both legs. They don't pass through our server, and we don't keep them.
+
+To delete your account, open it in the app, choose Security, then Delete account. Your computers, your phone and everything above are removed. We keep the account's random number and the date.
 
 ## The phone app
 

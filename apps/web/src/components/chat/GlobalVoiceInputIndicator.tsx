@@ -41,7 +41,10 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
       : (resolveSpeechPresentation(state, null, m).status ?? "");
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4">
+    <div
+      data-voice-indicator
+      className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4"
+    >
       <div
         className={cn(
           VOICE_LEVEL_PILL_SURFACE,

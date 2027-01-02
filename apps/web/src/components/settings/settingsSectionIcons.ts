@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 
+import { SymonMark } from "../o8/O8Wordmark";
 import type { SettingsPath } from "./settingsSearch";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -68,6 +69,7 @@ export const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/labs": FlaskConicalIcon,
   "/settings/review-loop": SearchCheckIcon,
   "/settings/inbox": InboxIcon,
+  "/settings/symon": SymonMark,
   "/settings/about": InfoIcon,
   "/settings/archived": ArchiveIcon,
 };

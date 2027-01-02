@@ -15,5 +15,6 @@ export const o8ReviewLoopRpcHandlers = (service: ReviewLoopService["Service"]) =
   [O8_REVIEW_LOOP_WS_METHODS.approve]: service.approve,
   [O8_REVIEW_LOOP_WS_METHODS.sendBack]: service.sendBack,
   [O8_REVIEW_LOOP_WS_METHODS.putAway]: service.putAway,
+  [O8_REVIEW_LOOP_WS_METHODS.leaveQueue]: service.leaveQueue,
   [O8_REVIEW_LOOP_WS_METHODS.answerRule]: service.answerRule,
 });

@@ -1,8 +1,14 @@
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 import { prewarmEnvironmentSpeech } from "@oper8/client-runtime/voice-input";
-import type { O8DrawTalkBridge, O8DrawTalkEvent } from "@oper8/contracts/o8DrawTalk";
+import type {
+  O8DrawTalkBridge,
+  O8DrawTalkEvent,
+  O8DrawTalkHearing,
+  O8DrawTalkShortcuts,
+} from "@oper8/contracts/o8DrawTalk";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
+import type { SnapShotKeyChord } from "@oper8/contracts/settings";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { create } from "zustand";
@@ -28,18 +34,26 @@ import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { DrawTalkAnswer, useAwaitedAnswer } from "./DrawTalkAnswer";
 import { type DrawTalkEars, openDrawTalkEars } from "./drawTalkEars";
-import { putInMessageBox, sendMessageBox } from "./drawTalkMessageBox";
-import { drawTalkBridge, useDrawTalkSettings } from "./drawTalkSettings";
-import { drawTalkMessage } from "./matchWords";
+import { putInMessageBox, putMovieInMessageBox, sendMessageBox } from "./drawTalkMessageBox";
+import { DEFAULT_RECORD_SHORTCUT, drawTalkBridge, useDrawTalkSettings } from "./drawTalkSettings";
+import { drawTalkMessage, movieMessage } from "./matchWords";
+import { openScreenMovie, type ScreenMovie } from "./screenMovie";
 
-/** Whether another app holds the shortcut, as macOS last said. */
-const useShortcutTaken = create<{ readonly taken: boolean }>(() => ({ taken: false }));
+/** Which shortcuts are ours, as macOS last said. */
+const useShortcutsFree = create<O8DrawTalkShortcuts>(() => ({ draw: true, record: true }));
 
 interface Session {
   readonly target: CaptureTarget | null;
   readonly ears: DrawTalkEars | null;
+  readonly movie: ScreenMovie | null;
   readonly drawn: PromiseWithResolvers<Extract<O8DrawTalkEvent, { type: "finished" }> | null>;
 }
+
+const drop = (session: Session | null) => {
+  session?.ears?.cancel();
+  session?.movie?.cancel();
+  session?.drawn.resolve(null);
+};
 
 function DrawTalkHost() {
   const bridge = drawTalkBridge();
@@ -69,14 +83,17 @@ const sameTarget = (a: CaptureTarget | null, b: CaptureTarget | null) =>
     a.threadId === b.threadId);
 
 function ShortcutRegistration({ bridge }: { readonly bridge: O8DrawTalkBridge }) {
-  const [{ enabled, shortcut }] = useDrawTalkSettings();
+  const [{ enabled, shortcut, recordShortcut = DEFAULT_RECORD_SHORTCUT }] = useDrawTalkSettings();
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- Registers the shortcut with macOS, which outlives this page.
   useEffect(() => {
     void bridge
-      .configure({ shortcut: enabled ? shortcut : null })
-      .then((free) => useShortcutTaken.setState({ taken: !free }))
+      .configure({
+        shortcut: enabled ? shortcut : null,
+        recordShortcut: enabled ? recordShortcut : null,
+      })
+      .then((free) => useShortcutsFree.setState(free))
       .catch(() => undefined);
-  }, [bridge, enabled, shortcut]);
+  }, [bridge, enabled, shortcut, recordShortcut]);
   return null;
 }
 
@@ -104,18 +121,32 @@ function Coordinator({
   } = useHandleNewThread();
   const session = useRef<Session | null>(null);
 
-  const start = () => {
-    session.current?.ears?.cancel();
+  const start = (movieOf: string | null) => {
+    drop(session.current);
     readAloudController.stop();
     // Loads the recogniser while the person talks, so the words are there soon after they finish.
     const { localDefaultEnvironmentId, cloudProvider } = destination;
     if (host?.environmentId && host.environmentId === localDefaultEnvironmentId && !cloudProvider)
       prewarmEnvironmentSpeech(host, runEnvironmentSpeech, () => true);
-    const hear = (hearing: Parameters<O8DrawTalkBridge["hearing"]>[0]) =>
-      void bridge.hearing(hearing).catch(() => undefined);
+    let recording = false;
+    let heard: O8DrawTalkHearing = { state: "starting", level: 0 };
+    const hear = (hearing: O8DrawTalkHearing) => {
+      heard = hearing;
+      void bridge.hearing({ ...hearing, recording }).catch(() => undefined);
+    };
     const onCall = isOnSymonCall();
     if (host === null || onCall) hear({ state: "off", level: 0 });
     const next: Session = {
+      movie: movieOf
+        ? openScreenMovie(movieOf, {
+            withVoice: !onCall,
+            onRecording: () => {
+              recording = true;
+              hear(heard);
+            },
+            onEnded: () => void bridge.start("record").catch(() => undefined),
+          })
+        : null,
       target: lastTarget,
       ears:
         host === null || onCall
@@ -146,16 +177,56 @@ function Coordinator({
       await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(target) });
   };
 
-  const deliver = async ({ target: first, ears, drawn }: Session) => {
+  const chatFor = async (first: CaptureTarget | null) => {
+    const existing = first ? resolveExistingSnapShotTarget(first, routeThreadRef) : null;
+    const target = existing ?? (await newChat());
+    if (!target) throw new Error(gt`Add a project first, then try again.`);
+    return target;
+  };
+
+  const awaitAnswer = (target: CaptureTarget, pictureName: string) => {
+    if (speakAnswer) {
+      useAwaitedAnswer.setState({ awaited: { target, pictureName } });
+      // Loads the voice while the agent works, so the answer is spoken soon after it is written.
+      warmReadAloud(voice);
+    }
+    if (sendAtOnce) sendMessageBox();
+  };
+
+  const deliverMovie = async (
+    screenMovie: ScreenMovie,
+    { target: first, ears, drawn }: Session,
+  ) => {
+    const marks = drawn.promise.then((drawing) => drawing?.marks ?? []);
+    const [{ movie, inMovie }, said] = await Promise.all([
+      screenMovie.finish(),
+      ears?.finishMovie(marks).catch(() => null) ?? null,
+    ]);
+    const moments = said?.moments ?? (await marks);
+    const text = movieMessage(moments, said?.words ?? [], inMovie, {
+      intro:
+        (await marks).length > 0
+          ? gt`I recorded my screen. Each number is a mark I drew in the movie.`
+          : gt`I recorded my screen.`,
+      mark: (number) => gt`(mark ${{ number: String(number) }})`,
+    });
+    const target = await chatFor(first);
+    const name = `screen-${randomUUID().slice(0, 6)}`;
+    await showChat(target);
+    await putMovieInMessageBox(target, movie, name, text);
+    awaitAnswer(target, name);
+  };
+
+  const deliver = async (ended: Session) => {
+    if (ended.movie) return deliverMovie(ended.movie, ended);
+    const { target: first, ears, drawn } = ended;
     const words =
       (await ears
         ?.finish(drawn.promise.then((drawing) => drawing?.marks ?? []))
         .catch(() => null)) ?? null;
     const drawing = await drawn.promise;
     if (!drawing) return;
-    const existing = first ? resolveExistingSnapShotTarget(first, routeThreadRef) : null;
-    const target = existing ?? (await newChat());
-    if (!target) throw new Error(gt`Add a project first, then try again.`);
+    const target = await chatFor(first);
     const text = drawTalkMessage(drawing.marks, words ?? [], {
       intro:
         drawing.pictures.length > 1
@@ -167,12 +238,7 @@ function Coordinator({
     const pictureName = `drawn-${randomUUID().slice(0, 6)}`;
     await showChat(target);
     await putInMessageBox(target, drawing.pictures, pictureName, text);
-    if (speakAnswer) {
-      useAwaitedAnswer.setState({ awaited: { target, pictureName } });
-      // Loads the voice while the agent works, so the answer is spoken soon after it is written.
-      warmReadAloud(voice);
-    }
-    if (sendAtOnce) sendMessageBox();
+    awaitAnswer(target, pictureName);
   };
 
   const finish = (ended: Session) => {
@@ -185,7 +251,9 @@ function Coordinator({
       .catch((error: unknown) => {
         toastManager.add({
           type: "error",
-          title: gt`The drawing did not reach your message`,
+          title: ended.movie
+            ? gt`The recording did not reach your message`
+            : gt`The drawing did not reach your message`,
           description: thrownErrorMessage(error, m),
         });
       })
@@ -196,7 +264,9 @@ function Coordinator({
     const now = session.current;
     switch (event.type) {
       case "started":
-        return start();
+        return start(event.movieOf);
+      case "paused":
+        return now?.movie?.pause(event.paused);
       case "finishing":
         if (now) finish(now);
         return;
@@ -206,13 +276,14 @@ function Coordinator({
         return;
       case "cancelled":
       case "failed":
-        now?.ears?.cancel();
-        now?.drawn.resolve(null);
+        drop(now);
         session.current = null;
         if (event.type === "failed")
           toastManager.add({
             type: "error",
-            title: gt`Could not take a picture of the screen`,
+            title: now?.movie
+              ? gt`Could not record the screen`
+              : gt`Could not take a picture of the screen`,
             description: gt`Nothing was kept. Try again.`,
           });
         return;
@@ -229,30 +300,53 @@ function Coordinator({
     const stop = bridge.onEvent((event) => onEvent(event));
     return () => {
       stop();
-      session.current?.ears?.cancel();
-      session.current?.drawn.resolve(null);
+      drop(session.current);
       session.current = null;
     };
   }, [bridge]);
   return null;
 }
 
-function DrawTalkSettingsSection() {
+function ShortcutRow(props: {
+  readonly title: string;
+  readonly description: string;
+  readonly shortcut: SnapShotKeyChord;
+  readonly free: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (shortcut: SnapShotKeyChord) => void;
+}) {
   const gt = useGT();
-  const [settings, setSettings] = useDrawTalkSettings();
-  const hasVoice = useClientSettings(({ readAloud }) => readAloud.provider !== "off");
-  const taken = useShortcutTaken((state) => state.taken);
   const [error, setError] = useState<string | null>(null);
   const recorder = useSnapShotShortcutRecorder({
-    shortcut: settings.shortcut,
-    disabled: !settings.enabled,
+    shortcut: props.shortcut,
+    disabled: props.disabled,
     allowModifierPairs: false,
     onStart: () => setError(null),
     onError: setError,
     onRecord: (shortcut) => {
-      if (!("kind" in shortcut)) setSettings((now) => ({ ...now, shortcut }));
+      if (!("kind" in shortcut)) props.onChange(shortcut);
     },
   });
+  return (
+    <SettingsRow
+      title={props.title}
+      description={
+        recorder.hint ??
+        error ??
+        (props.free || props.disabled
+          ? props.description
+          : gt`Another app uses this shortcut. Choose a different one.`)
+      }
+      control={recorder.input}
+    />
+  );
+}
+
+function DrawTalkSettingsSection() {
+  const gt = useGT();
+  const [settings, setSettings] = useDrawTalkSettings();
+  const hasVoice = useClientSettings(({ readAloud }) => readAloud.provider !== "off");
+  const free = useShortcutsFree();
   if (!drawTalkBridge()) return null;
   return (
     <SettingsSection id="draw-and-talk" title={gt`Draw and talk`}>
@@ -269,16 +363,21 @@ function DrawTalkSettingsSection() {
           />
         }
       />
-      <SettingsRow
+      <ShortcutRow
         title={gt`Shortcut`}
-        description={
-          recorder.hint ??
-          error ??
-          (taken && settings.enabled
-            ? gt`Another app uses this shortcut. Choose a different one.`
-            : gt`Starts drawing, and finishes it.`)
-        }
-        control={recorder.input}
+        description={gt`Starts drawing, and finishes it.`}
+        shortcut={settings.shortcut}
+        free={free.draw}
+        disabled={!settings.enabled}
+        onChange={(shortcut) => setSettings((now) => ({ ...now, shortcut }))}
+      />
+      <ShortcutRow
+        title={gt`Record the screen`}
+        description={gt`Makes a movie instead, while you click around and talk. Hold Shift and drag to draw. Press the shortcut again and the movie is in your message.`}
+        shortcut={settings.recordShortcut ?? DEFAULT_RECORD_SHORTCUT}
+        free={free.record}
+        disabled={!settings.enabled}
+        onChange={(recordShortcut) => setSettings((now) => ({ ...now, recordShortcut }))}
       />
       <SettingsRow
         title={gt`Send straight away`}

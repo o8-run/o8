@@ -76,7 +76,6 @@ import { type Point, toScreen } from "./freeCanvas";
 import {
   addCard,
   undoTidy,
-  followMain,
   pointOnCanvas,
   putChatAway,
   showOpenedChat,
@@ -84,6 +83,7 @@ import {
 } from "./freeCanvasActions";
 import { rememberOpenChat, useMeetSymon } from "./firstScreen";
 import { useFreeCanvas } from "./freeCanvasStore";
+import { dropMainChat, listOpensInMain, openInMain } from "./listPane";
 import "./o8Split.css";
 import { catchQuarter, fitFraction, snapFraction } from "./paneFit";
 import {
@@ -96,7 +96,6 @@ import {
   containsPoint,
   dropPane,
   listPanes,
-  mapPanes,
   measureLayout,
   nearestSide,
   pickZone,
@@ -254,29 +253,15 @@ export function O8SplitWorkspace(props: {
   useEffect(() => rememberOpenChat(mainKey), [mainKey]);
 
   // Threads stay where they are on screen: only which pane is the main one moves.
-  const lastMainRef = useRef(mainKey);
   const openedRef = useRef(mainKey);
-  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- moves the main pane in the saved layout when the route moves onto a thread that already has a pane, before that thread paints twice
-  useLayoutEffect(() => {
-    const last = lastMainRef.current;
-    lastMainRef.current = mainKey;
-    const { root } = useSplitLayoutStore.getState();
-    if (mainKey === null || !listPanes(root).includes(mainKey)) return;
-    const left = last === null || last === mainKey ? null : last;
-    followMain(mainKey, left);
-    const rest = left === null ? removePane(root, MAIN_PANE) : root;
-    setSplitLayout(
-      mapPanes(rest ?? MAIN_ONLY, (id) =>
-        id === mainKey ? MAIN_PANE : id === MAIN_PANE ? (left ?? id) : id,
-      ),
-    );
-  }, [mainKey]);
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- moves the main pane in the saved layout when the route moves onto another thread, before that thread paints twice
+  useLayoutEffect(() => openInMain(mainKey), [mainKey]);
 
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- when the route opens another thread, brings it out from behind a card that fills the canvas, and into view on the open one
   useLayoutEffect(() => {
     if (openedRef.current !== mainKey) {
       expandPane(null);
-      showOpenedChat();
+      showOpenedChat(mainKey === null);
     }
     openedRef.current = mainKey;
   }, [mainKey]);
@@ -317,7 +302,10 @@ export function O8SplitWorkspace(props: {
       });
       return;
     }
-    if (zone === "center" && target === MAIN_PANE && !savedPanes.has(id)) return open(id);
+    if (zone === "center" && target === MAIN_PANE && !savedPanes.has(id)) {
+      listOpensInMain();
+      return open(id);
+    }
     let next = dropPane(saved, id, target, zone);
     let after = id;
     const side = zone === "top" || zone === "bottom" ? "bottom" : "right";
@@ -448,7 +436,7 @@ export function O8SplitWorkspace(props: {
     const next = sideThread;
     if (next === undefined) return;
     // With no last thread to keep, the pane is dropped when the route moves to the next one.
-    lastMainRef.current = null;
+    dropMainChat();
     open(next);
   };
   const openPaneMenu = usePaneContextMenu();

@@ -56,8 +56,10 @@ import { toastManager } from "../../ui/toast";
 import {
   DismissReview,
   ReviewAnswer,
+  ReviewHeadline,
   ReviewRounds,
   threadReviewLinks,
+  useMergeStageText,
   useReviewActions,
 } from "../O8ReviewCard";
 import { BranchDrawing, ConflictFiles, type BranchDrawingState } from "./BranchDrawing";
@@ -76,6 +78,7 @@ const TONE: Partial<Record<Kind, string>> = {
   conflicts: "text-warning-foreground",
   "changes-needed": "text-warning-foreground",
   "rounds-ran-out": "text-warning-foreground",
+  "changed-since": "text-warning-foreground",
   "author-pushed-nothing": "text-warning-foreground",
   "waits-for-you": "text-warning-foreground",
   "checks-passed": "text-success-foreground",
@@ -109,18 +112,22 @@ const DRAWING: Partial<Record<Kind, BranchDrawingState>> = {
 
 function StateText(props: {
   readonly state: PullRequestDrawerState;
+  readonly loop: O8ReviewLoop | null;
   readonly baseBranch: string | null;
   readonly conflictCount: number | null;
 }) {
   const gt = useGT();
-  const { state, baseBranch, conflictCount } = props;
-  const text = (): string => {
+  const { state, loop, baseBranch, conflictCount } = props;
+  const merge = useMergeStageText(
+    state.kind === "merging" ? state : { stage: "going-in", position: null },
+  );
+  const text = (): ReactNode => {
     switch (state.kind) {
       case "merged":
         if (state.onItsOwn) return gt`Merged on its own`;
         return baseBranch === null ? gt`Merged` : gt`Merged into ${{ base: baseBranch }}`;
       case "merging":
-        return state.waits ? gt`Waiting to merge` : gt`Merging`;
+        return merge;
       case "stopped":
         return gt`Stopped`;
       case "repairing-checks":
@@ -136,9 +143,12 @@ function StateText(props: {
       case "resolving-conflicts":
         return gt`Resolving conflicts`;
       case "reviewing":
-        return gt`Reviewing, round ${{ round: state.round }}`;
       case "author-fixing":
-        return gt`Author fixing round ${{ round: state.round }}`;
+      case "changed-since":
+      case "changes-needed":
+      case "rounds-ran-out":
+      case "author-pushed-nothing":
+        return loop === null ? null : <ReviewHeadline loop={loop} />;
       case "testing":
         return gt`Testing before it merges`;
       case "conflicts":
@@ -172,18 +182,12 @@ function StateText(props: {
         return gt`Checks ${{ done: state.done }}/${{ total: state.total }}`;
       case "waits-for-checks":
         return gt`Merges when its checks pass`;
-      case "changes-needed":
-        return gt`Changes needed`;
-      case "rounds-ran-out":
-        return gt`Rounds ran out`;
-      case "author-pushed-nothing":
-        return gt`Author pushed nothing`;
       case "checks-passed":
         return gt`All checks passed`;
       case "waits-for-you":
         return gt`Waits for you`;
       case "ready":
-        return gt`Ready to merge`;
+        return loop === null ? gt`Ready to merge` : <ReviewHeadline loop={loop} />;
       case "draft":
         return gt({ context: "pull request state" })`Draft`;
       case "open":
@@ -482,6 +486,7 @@ function Drawer(props: {
             </SharedTooltipTrigger>
             <StateText
               state={state}
+              loop={loop}
               baseBranch={detail?.baseBranch ?? null}
               conflictCount={conflictCount}
             />

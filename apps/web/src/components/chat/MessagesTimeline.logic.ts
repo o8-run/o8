@@ -237,6 +237,8 @@ export function workEntryDisplayLabel(
     return resolve(msg("Read file"));
   }
   const heading = normalizeCompactToolLabel(entry.toolTitle || entry.label);
+  // The app's own name keeps its small first letter.
+  if (/^(?:o8|oper8)\b/.test(heading)) return heading;
   return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`;
 }
 

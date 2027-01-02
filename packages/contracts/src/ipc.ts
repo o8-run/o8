@@ -3,6 +3,7 @@ import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import type { O8DrawTalkBridge } from "./o8DrawTalk.ts";
+import type { O8VoiceKeysBridge } from "./o8VoiceKeys.ts";
 import { SnapShotSource } from "./chatAttachment.ts";
 import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
@@ -1159,6 +1160,8 @@ export interface DesktopBridge {
   sizeCallPill?: (size: { readonly width: number; readonly height: number }) => Promise<void>;
   /** Draw on the screen while talking. Only the macOS app answers it. */
   o8DrawTalk?: O8DrawTalkBridge;
+  /** Keys that listen from any app. Only the macOS app has them. */
+  o8VoiceKeys?: O8VoiceKeysBridge;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so

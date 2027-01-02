@@ -90,6 +90,12 @@ const TAIL_MS = 320;
 const LINES_MOST = 300;
 const LINES_KEPT = 200;
 const NEARLY_DONE_CHARS = 25;
+/** The gate of a key: whatever is heard while it is down is them talking. */
+const KEY_HELD: ReturnType<typeof createSpeechGate> = {
+  reset: () => {},
+  begin: () => {},
+  feed: () => "speaking",
+};
 const CUT_OFF = "(Not said by them; they cut you off there and did not hear the rest.)";
 
 /**
@@ -107,9 +113,14 @@ export function createSymonLocalCall(options: {
   readonly onPhase: (phase: SymonLocalCallPhase) => void;
   readonly onFail: (message: string, reason: "no-words" | "no-answer") => void;
   readonly handsFree?: SymonHandsFree | undefined;
+  /**
+   * They hold a key while they talk: `setMicEnabled(false)` is letting it go. The key says when a
+   * sentence starts and ends, so no pause ends it and no quiet voice is missed.
+   */
+  readonly pushToTalk?: boolean | undefined;
 }) {
-  const { ears, mouth, onEvent, handsFree } = options;
-  const gate = createSpeechGate();
+  const { ears, mouth, onEvent, handsFree, pushToTalk = false } = options;
+  const gate = pushToTalk ? KEY_HELD : createSpeechGate();
   const overGate = createTalkOverGate();
   let lines: Array<EnvironmentSymonTalkLine> = [];
   // Tool answers go right after the calls that asked for them; words said meanwhile follow.
@@ -141,6 +152,8 @@ export function createSymonLocalCall(options: {
   let over = "";
   let cutOff = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  /** They let go of the key, and what they said was not read yet. */
+  let owesWords = false;
 
   const stopListening = () => {
     if (listening) ears.cancel();
@@ -229,6 +242,13 @@ export function createSymonLocalCall(options: {
   const settle = () => {
     if (closed || busy || transcribing) return;
     if (handsFree && farewell) return void hangUp(handsFree, handsFree.goodbye);
+    if (pushToTalk && (!muted || owesWords)) {
+      // Whatever he owes them waits, and answers this too.
+      if (!listening) listen();
+      if (!muted) return;
+      owesWords = false;
+      return readWords();
+    }
     if (owesReply && pending.size === 0) {
       // Mid-sentence, the reply waits for the rest of it.
       if (!hearing) void respond();
@@ -281,7 +301,9 @@ export function createSymonLocalCall(options: {
           name: call.name,
           arguments: call.arguments,
         });
-      const heardOf = answer.text ? await say(answer.text) : null;
+      // They hold the key again before he answered, so his words are only written.
+      const isTheirTurn = pushToTalk && (!muted || owesWords);
+      const heardOf = answer.text && !isTheirTurn ? await say(answer.text) : null;
       if (closed) return;
       if (heardOf !== null) keepOnlySaid(heardOf);
       onEvent({ type: "response.done" });
@@ -419,7 +441,8 @@ export function createSymonLocalCall(options: {
     const wasLong = hearingMs >= HEARING_LONG_MS;
     hearingMs += TICK_MS;
     if (heard === "ended") readWords();
-    else if (!wasLong && hearingMs >= HEARING_LONG_MS) options.onPhase("hearing-long");
+    else if (!pushToTalk && !wasLong && hearingMs >= HEARING_LONG_MS)
+      options.onPhase("hearing-long");
   }, TICK_MS);
 
   settle();
@@ -457,7 +480,12 @@ export function createSymonLocalCall(options: {
       symon: speech && !held ? mouth.level() : 0,
     }),
     setMicEnabled: (enabled: boolean) => {
+      const wasMuted = muted;
       muted = !enabled;
+      if (pushToTalk) {
+        if (muted && !wasMuted) owesWords = true;
+        return settle();
+      }
       // In a loud room, muting is how they say they are done, so what was said still counts.
       if (muted && hearing && !transcribing) return readWords();
       if (muted && !transcribing) stopListening();

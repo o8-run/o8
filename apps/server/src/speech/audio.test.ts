@@ -56,3 +56,24 @@ it("plans at pauses while recording and preserves ordered audio and final tails"
   expect(chunks.every((chunk) => chunk.length <= 40 * 16000)).toBe(true);
   expect(chunks.at(-1)!.length).toBeGreaterThanOrEqual(5 * 16000);
 });
+
+it("hands over each phrase at its pause, so only the last one waits for Stop", () => {
+  const audio = make({ filterSilence: false, longForm: true, atPauses: true });
+  const pcm = frames(seconds(14));
+  const isQuiet = (t: number) => (t >= 3 && t < 3.6) || (t >= 8 && t < 8.3) || (t >= 9 && t < 9.3);
+  const chunks: Float32Array[] = [];
+  for (let i = 0; i * frame < pcm.length; i++) {
+    audio.append(pcm.subarray(i * frame, (i + 1) * frame));
+    audio.score(i, [isQuiet((i * frame) / 16000) ? 0 : 1]);
+    chunks.push(...audio.take());
+  }
+  // The short pause at 9 s comes too soon after the one at 8 s.
+  expect(chunks.map((chunk) => Math.round(chunk.length / 1600) / 10)).toEqual([3.2, 4.9]);
+  chunks.push(...audio.take(true));
+  expect(Float32Array.from(chunks.flatMap((chunk) => [...chunk]))).toEqual(pcm);
+
+  // Quiet after the last phrase is never read on its own: it turns into words nobody said.
+  audio.append(pcm.subarray(0, 40 * frame));
+  audio.score(pcm.length / frame, new Array(40).fill(0));
+  expect(audio.take(true)).toEqual([]);
+});

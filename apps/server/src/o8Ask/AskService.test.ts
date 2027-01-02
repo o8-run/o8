@@ -32,7 +32,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { ALLOW, NOT_NOW } from "./askRules.ts";
+import { ALLOW, askText, NOT_NOW } from "./askRules.ts";
 import * as AskService from "./AskService.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -68,6 +68,8 @@ const action = (title: string): O8AskAction => ({
   undo: { possible: true, how: "Revert the merge." },
   notChecked: null,
 });
+
+const replyTo = { who: "@someone", text: "![a](https://a.test/b.png)", link: "https://a.test/1" };
 
 /** A chat whose turn is running, as it is whenever its agent calls a tool. */
 const runningChat = Effect.gen(function* () {
@@ -181,15 +183,27 @@ it.effect("gives each action a card of its own and follows every kind of answer"
       Effect.gen(function* () {
         const [merge, post, other, invite] = yield* asks.ask({
           threadId,
-          actions: [action("Merge"), action("Post"), action("Other"), action("Invite")],
+          actions: [
+            { ...action("Merge"), replyTo },
+            action("Post"),
+            action("Other"),
+            action("Invite"),
+          ],
         });
         const cards = [merge!, post!, other!, invite!].map((one) => one.requestId);
         expect(yield* openCards).toEqual(cards);
+        expect(askText(merge!.action)).toContain("> \\!\\[a\\]\\(https\\:");
+        const shownReplyTo = Effect.map(
+          Stream.runHead(asks.subscribe({})),
+          (state) => Option.getOrThrow(state).asks[0]?.action.replyTo,
+        );
+        expect(yield* shownReplyTo).toEqual(replyTo);
         const [again] = yield* asks.ask({ threadId, actions: [action("Merge")] });
         expect(again!.id).toBe(merge!.id);
 
         yield* answer(merge!, ALLOW);
         expect(yield* until(asks, merge!, "allowed")).toMatchObject({ answeredIn: "card" });
+        expect(yield* shownReplyTo).toBeUndefined();
         expect(yield* openCards).toEqual(cards.slice(1));
         yield* answer(post!, NOT_NOW);
         yield* until(asks, post!, "refused");

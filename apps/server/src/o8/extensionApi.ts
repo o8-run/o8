@@ -81,4 +81,19 @@ export const resolveO8TurnContext = Effect.fn("O8Extension.resolveTurnContext")(
   return parts.join("\n\n");
 });
 
+type O8ThreadInCharge = (threadId: ThreadId) => Effect.Effect<ThreadId>;
+let threadInCharge: O8ThreadInCharge | null = null;
+
+/** Registers who knows which chat carries on the work of another. */
+export function registerO8ThreadInCharge(resolver: O8ThreadInCharge): () => void {
+  threadInCharge = resolver;
+  return () => {
+    if (threadInCharge === resolver) threadInCharge = null;
+  };
+}
+
+/** The chat a message for this one belongs in: the newest that carries its work on, or itself. */
+export const o8ThreadInCharge = (threadId: ThreadId): Effect.Effect<ThreadId> =>
+  threadInCharge === null ? Effect.succeed(threadId) : threadInCharge(threadId);
+
 export { runO8FeatureMigrations } from "./featureMigrations.ts";

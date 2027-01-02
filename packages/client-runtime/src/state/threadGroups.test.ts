@@ -1,7 +1,55 @@
 import { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createThreadGroupDestinationsCache, threadGroupDestinations } from "./threadGroups.ts";
+import { resolveSidebarRowLayout } from "../threadRowLayout.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import {
+  createThreadGroupDestinationsCache,
+  threadGroupDestinations,
+  threadGroupRowLayout,
+  threadGroupRows,
+} from "./threadGroups.ts";
+
+describe("threadGroupRowLayout", () => {
+  // The members share every trait, so without the time nothing says which was used last.
+  it("ends a grouped row with its time, unless the row settings hide it", () => {
+    const thread = {
+      environmentId: EnvironmentId.make("local"),
+      projectId: ProjectId.make("web"),
+      group: { id: "A", name: "A" },
+      modelSelection: { instanceId: "claude", model: "opus" },
+    } as unknown as EnvironmentThreadShell;
+    const { differences } = threadGroupRows([thread], new Map()).get(thread)!;
+    const top = (hidden: string[]) =>
+      threadGroupRowLayout(differences, resolveSidebarRowLayout({ hidden })).top.map(
+        (token) => token.id,
+      );
+    expect(top([]).at(-1)).toBe("time");
+    expect(top(["time"])).not.toContain("time");
+  });
+
+  it("shows no provider on a row whose layout hides it, though the models in the group differ", () => {
+    const [opus, haiku] = ["opus", "haiku"].map(
+      (model) =>
+        ({
+          environmentId: EnvironmentId.make("local"),
+          projectId: ProjectId.make("web"),
+          group: { id: "A", name: "A" },
+          modelSelection: { instanceId: "claude", model },
+        }) as unknown as EnvironmentThreadShell,
+    );
+    const { differences } = threadGroupRows([opus!, haiku!], new Map()).get(opus!)!;
+    const ids = (hidden: string[]) => {
+      const { top, bottom } = threadGroupRowLayout(
+        differences,
+        resolveSidebarRowLayout({ hidden }),
+      );
+      return [...top, ...bottom].map((token) => token.id);
+    };
+    expect(ids([])).toContain("agents");
+    expect(ids(["agents"])).not.toContain("agents");
+  });
+});
 
 describe("threadGroupDestinations", () => {
   it("offers a new thread only where one can start, and names machines when they differ", () => {

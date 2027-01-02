@@ -32,9 +32,32 @@ export const O8BotRunStatus = Schema.Literals([
 ]);
 export type O8BotRunStatus = typeof O8BotRunStatus.Type;
 
+/** The shapes a bot's face can have. */
+export const O8BotFace = Schema.Literals([
+  "lens",
+  "bubble",
+  "mail",
+  "shield",
+  "cube",
+  "tag",
+  "moon",
+  "sun",
+  "heart",
+  "book",
+  "star",
+  "cloud",
+]);
+export type O8BotFace = typeof O8BotFace.Type;
+export const O8_BOT_FACES = O8BotFace.literals;
+
 export const O8BotAvatar = Schema.Struct({
   color: TrimmedNonEmptyString,
   glyph: TrimmedNonEmptyString,
+  /**
+   * An `O8BotFace`, or null for the one that goes with its job. Any string, so a face added
+   * later doesn't break an older client's list. An older server sends none and can't keep one.
+   */
+  face: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type O8BotAvatar = typeof O8BotAvatar.Type;
 
@@ -94,7 +117,7 @@ export const O8BotRun = Schema.Struct({
 });
 export type O8BotRun = typeof O8BotRun.Type;
 
-/** What a bot's newest finished run said, in full. Its summary in `runs` is cut. */
+/** What a bot's newest report said in full, and its newest answer. The summary in `runs` is cut. */
 export const O8BotReport = Schema.Struct({
   botId: O8BotId,
   runId: TrimmedNonEmptyString,
@@ -114,6 +137,9 @@ export class O8BotError extends Schema.TaggedError<O8BotError>()("O8BotError", {
   message: Schema.String,
 }) {}
 
+/** Null goes back to the face that goes with its job. */
+const O8BotFacePick = Schema.NullOr(O8BotFace);
+
 const O8BotAbout = Schema.String.check(Schema.isMaxLength(200));
 
 export const O8BotCreateInput = Schema.Struct({
@@ -128,6 +154,7 @@ export const O8BotCreateInput = Schema.Struct({
   runtimeMode: Schema.optional(RuntimeMode),
   memoryMode: Schema.optional(O8BotMemoryMode),
   avatar: Schema.optional(O8BotAvatar),
+  face: Schema.optional(O8BotFacePick),
 });
 export type O8BotCreateInput = typeof O8BotCreateInput.Type;
 
@@ -141,6 +168,7 @@ export const O8BotUpdateInput = Schema.Struct({
   runtimeMode: Schema.optional(RuntimeMode),
   memoryMode: Schema.optional(O8BotMemoryMode),
   avatar: Schema.optional(O8BotAvatar),
+  face: Schema.optional(O8BotFacePick),
   archived: Schema.optional(Schema.Boolean),
 });
 export type O8BotUpdateInput = typeof O8BotUpdateInput.Type;

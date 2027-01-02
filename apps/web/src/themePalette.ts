@@ -24,6 +24,7 @@ import {
   THEME_BLACK_FOREGROUND,
   THEME_WHITE_FOREGROUND,
   type ThemeRgbColor,
+  themeColorToHex,
 } from "@oper8/shared/themeColors";
 import {
   getThemeColorsForMode,
@@ -58,6 +59,7 @@ import {
   type ThemeSyntax,
   type ThemeVariants,
 } from "@oper8/shared/themePalettes";
+import { popColors } from "@oper8/shared/o8/pop-color";
 import {
   CONTEXT_CHIP_ACCENTS,
   contextChipColorVariable,
@@ -541,6 +543,18 @@ function applyContextChipVariables(root: HTMLElement, colors: ThemeColors): void
   for (const [variable, value] of Object.entries(variables)) {
     root.style.setProperty(variable, value);
   }
+  applyPopColors(root, colors);
+}
+
+function applyPopColors(root: HTMLElement, colors: ThemeColors): void {
+  const hex = (color: string) => themeColorToHex(color) ?? color;
+  const { pop, glow } = popColors({
+    surfaces: [hex(colors.canvas), hex(colors.surface)],
+    usual: [colors.text, colors.mutedForeground, colors.messageAction, colors.accent].map(hex),
+    danger: hex(colors.errorForeground),
+  });
+  root.style.setProperty("--o8-pop", pop);
+  root.style.setProperty("--o8-pop-glow", glow);
 }
 
 const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;

@@ -23,6 +23,7 @@ function setUp() {
       { id: 3, app: "1Password", layer: 0, bounds: BOUNDS },
       { id: 2, app: "Browser", layer: 0, bounds: { x: 100, y: 0, width: 800, height: 600 } },
     ],
+    hand: () => ({ shift: false, pressed: false, clicks: 0 }),
     scroll: () => {},
     neverActivate: () => {},
     capture: async (_area, ids) => {

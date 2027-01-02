@@ -22,6 +22,7 @@ import { holdWithKey } from "../ui/hold-button";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { MergeQueues } from "./MergeQueue";
 import { NeedBody } from "./NeedBody";
 import { useNeedText } from "./needText";
 import { StartBox } from "./StartBox";
@@ -317,6 +318,7 @@ export function NeedsYouPage() {
             <p role="status" className="px-4 text-xs text-muted-foreground">
               {did ?? (count > 1 ? <T>Most urgent first. Arrows move, Enter does it.</T> : null)}
             </p>
+            <MergeQueues {...opens} />
             <StartLists page={start} onOpen={opens.onOpenThread} />
             <AskReceipts onOpenThread={opens.onOpenThread} />
             {alone === 0 ? null : (

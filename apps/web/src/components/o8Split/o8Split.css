@@ -17,6 +17,10 @@ html[data-o8-look][data-o8-float] [data-slot="sidebar-inset"] [data-o8-split-mai
     padding-inline: 0.75rem;
   }
 }
+/* The rest of a card, its answers and the message box take 17rem. Past the top nothing can be reached. */
+[data-o8-pane] [data-slot="composer-banner"] {
+  --composer-banner-room: min(24rem, 40cqh, max(4rem, 100cqh - 17rem));
+}
 /* A new chat's greeting stands over its message box, and in a low card it ran into the header. */
 @container o8-chat ((max-height: 25rem) or ((max-width: 17.5rem) and (max-height: 30rem))) {
   [data-o8-free] [data-chat-composer-stack] > :has(h1) {
@@ -30,6 +34,16 @@ html[data-o8-look][data-o8-float] [data-slot="sidebar-inset"] [data-o8-split-mai
   }
 }
 
+/* A model's name and its effort need this much. With less, the name keeps the room. */
+@container composer-surface (max-width: 18.25rem) {
+  [data-o8-pane] [data-chat-provider-model-picker] [data-composer-control-label],
+  /* Around nothing but such words, it would still take its gap. */
+  [data-o8-pane]
+    [data-chat-provider-model-picker]
+    :has(> [data-composer-control-label]):not(:has(> :not([data-composer-control-label]))) {
+    display: none;
+  }
+}
 /* A chat this narrow has room to write and send. Its model comes back with a little more width. */
 @container composer-surface (max-width: 14rem) {
   [data-o8-pane] [data-chat-composer-footer-controls] {
@@ -637,9 +651,10 @@ html:is([data-o8-edge="glass"], [data-o8-edge="away"]) [data-slot="sidebar-conta
 }
 
 /* A page keeps the pointer to itself. It lets it through while something is dragged across it, and
-   while the list is out, which goes once the pointer has left it. */
+   while the list or the bar at the edge is out, which goes once the pointer has left it. */
 [data-electron-browser-host][data-o8-held] webview,
-html[data-o8-list-out] :is([data-electron-browser-host] webview, [data-o8-canvas] iframe) {
+html:is([data-o8-list-out], [data-o8-bar-out])
+  :is([data-electron-browser-host] webview, [data-o8-canvas] iframe) {
   pointer-events: none;
 }
 

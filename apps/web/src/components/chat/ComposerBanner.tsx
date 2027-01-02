@@ -258,7 +258,7 @@ function Children({ className, render, ...props }: useRender.ComponentProps<"div
   });
 }
 
-const scrollMaxHeight = "max-h-[min(24rem,40dvh)]";
+const scrollMaxHeight = "max-h-[var(--composer-banner-room,min(24rem,40dvh))]";
 
 function Scroll({ className, children, ...props }: ComponentProps<typeof ScrollArea>) {
   return (

@@ -105,6 +105,8 @@ export interface Oper8McpToolDefinition {
   readonly labels: readonly [action: string, running: string, completed: string, detail: string];
   readonly icon: "oper8-app" | "browser" | "device" | "pull-request";
   readonly summaryAction: Oper8McpToolSummaryAction;
+  /** A line for several steps says these labels too; `summaryAction` only ranks the step in it. */
+  readonly ownWords?: true;
 }
 
 function tool(
@@ -114,6 +116,14 @@ function tool(
   displayName = `${labels[0]} ${labels[3]}`,
 ): Oper8McpToolDefinition {
   return { displayName, labels, icon, summaryAction };
+}
+
+/** An oper8 tool: it does nothing oper8's summary actions have words for. */
+function o8Tool(
+  labels: Oper8McpToolDefinition["labels"],
+  summaryAction: Oper8McpToolSummaryAction,
+): Oper8McpToolDefinition {
+  return { ...tool(labels, summaryAction), ownWords: true };
 }
 
 // Codex registers "oper8-app-direct" for oper8 tools kept out of Code Mode.
@@ -469,45 +479,67 @@ const OPER8_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
-  o8_ask: tool(["Check", "Checking", "Checked", "what needs your yes"], "question-respond"),
-  o8_ask_fable: tool(["Ask", "Asking", "Asked", "Fable"], "question-respond"),
-  o8_ask_report: tool(["Report", "Reporting", "Reported", "on an ask"], "question-respond"),
-  o8_brief: tool(["Write", "Writing", "Wrote", "the brief"], "environment-update"),
-  o8_brief_carry_on: tool(
+  o8_ask: o8Tool(["Check", "Checking", "Checked", "what needs your yes"], "question-respond"),
+  o8_ask_fable: o8Tool(["Ask", "Asking", "Asked", "Fable"], "question-respond"),
+  o8_ask_report: o8Tool(["Report", "Reporting", "Reported", "on an ask"], "question-respond"),
+  o8_brief: o8Tool(["Write", "Writing", "Wrote", "the brief"], "environment-update"),
+  o8_brief_carry_on: o8Tool(
     ["Carry on", "Carrying on", "Carried on", "in a fresh chat"],
     "thread-update",
   ),
-  o8_choices: tool(["List", "Listing", "Listed", "the choices made for you"], "question-respond"),
+  o8_choices: o8Tool(["List", "Listing", "Listed", "the choices made for you"], "question-respond"),
+  o8_movie_pictures: o8Tool(["Look", "Looking", "Looked", "at the movie"], "html-preview"),
   o8_canvas: tool(["Arrange", "Arranging", "Arranged", "the canvas"], "canvas"),
-  o8_customer_reports: tool(["Read", "Reading", "Read", "customer reports"], "theme-read"),
-  o8_hold_job: tool(
+  o8_bot_create: o8Tool(["Make", "Making", "Made", "a bot"], "environment-update"),
+  o8_bot_update: o8Tool(["Change", "Changing", "Changed", "a bot"], "environment-update"),
+  o8_bot_assign: o8Tool(["Give", "Giving", "Gave", "a bot a job"], "environment-update"),
+  o8_bot_memory: o8Tool(["Read", "Reading", "Read", "its memory"], "theme-read"),
+  o8_bot_remember: o8Tool(
+    ["Save", "Saving", "Saved", "something to its memory"],
+    "environment-update",
+  ),
+  o8_bot_forget: o8Tool(
+    ["Delete", "Deleting", "Deleted", "something from its memory"],
+    "environment-update",
+  ),
+  o8_bot_history_search: o8Tool(
+    ["Search", "Searching", "Searched", "its earlier messages"],
+    "theme-read",
+  ),
+  o8_computer_status: o8Tool(["Check", "Checking", "Checked", "computer use"], "theme-read"),
+  o8_computer_list_apps: o8Tool(["List", "Listing", "Listed", "the open apps"], "theme-read"),
+  o8_computer_get_app_state: o8Tool(["Look", "Looking", "Looked", "at an app"], "theme-read"),
+  o8_computer_click: o8Tool(["Click", "Clicking", "Clicked", "in an app"], "environment-update"),
+  o8_computer_type: o8Tool(["Type", "Typing", "Typed", "in an app"], "environment-update"),
+  o8_customer_reports: o8Tool(["Read", "Reading", "Read", "customer reports"], "theme-read"),
+  o8_hold_job: o8Tool(
     ["Hold", "Holding", "Held", "a job until the plan has room"],
     "schedule-create",
   ),
-  o8_line_read: tool(["Read", "Reading", "Read", "the line of jobs"], "theme-read"),
-  o8_line_add: tool(["Add", "Adding", "Added", "jobs to the line"], "environment-update"),
-  o8_line_change: tool(
+  o8_line_read: o8Tool(["Read", "Reading", "Read", "the line of jobs"], "theme-read"),
+  o8_line_add: o8Tool(["Add", "Adding", "Added", "jobs to the line"], "environment-update"),
+  o8_line_change: o8Tool(
     ["Change", "Changing", "Changed", "a job in the line"],
     "environment-update",
   ),
-  o8_line_remove: tool(
+  o8_line_remove: o8Tool(
     ["Remove", "Removing", "Removed", "a job from the line"],
     "environment-update",
   ),
-  o8_status: tool(["Read", "Reading", "Read", "oper8 status"], "theme-read"),
-  o8_thread_move: tool(["Move", "Moving", "Moved", "a thread to a project"], "thread-update"),
-  o8_feature_list: tool(["Read", "Reading", "Read", "the feature checklist"], "theme-read"),
-  o8_feature_add: tool(["Add", "Adding", "Added", "a feature"], "environment-update"),
-  o8_feature_verify: tool(["Verify", "Verifying", "Verified", "a feature"], "environment-update"),
-  o8_problem_list: tool(["Read", "Reading", "Read", "recurring problems"], "theme-read"),
-  o8_problem_record: tool(["Record", "Recording", "Recorded", "a problem"], "environment-update"),
-  o8_problem_update: tool(["Update", "Updating", "Updated", "a problem"], "environment-update"),
-  o8_harness_status: tool(["Read", "Reading", "Read", "harness lift"], "theme-read"),
-  o8_harness_measure: tool(
+  o8_status: o8Tool(["Read", "Reading", "Read", "oper8 status"], "theme-read"),
+  o8_thread_move: o8Tool(["Move", "Moving", "Moved", "a thread to a project"], "thread-update"),
+  o8_feature_list: o8Tool(["Read", "Reading", "Read", "the feature checklist"], "theme-read"),
+  o8_feature_add: o8Tool(["Add", "Adding", "Added", "a feature"], "environment-update"),
+  o8_feature_verify: o8Tool(["Verify", "Verifying", "Verified", "a feature"], "environment-update"),
+  o8_problem_list: o8Tool(["Read", "Reading", "Read", "recurring problems"], "theme-read"),
+  o8_problem_record: o8Tool(["Record", "Recording", "Recorded", "a problem"], "environment-update"),
+  o8_problem_update: o8Tool(["Update", "Updating", "Updated", "a problem"], "environment-update"),
+  o8_harness_status: o8Tool(["Read", "Reading", "Read", "harness lift"], "theme-read"),
+  o8_harness_measure: o8Tool(
     ["Record", "Recording", "Recorded", "a benchmark"],
     "environment-update",
   ),
-  o8_harness_transition: tool(
+  o8_harness_transition: o8Tool(
     ["Move", "Moving", "Moved", "a harness component"],
     "environment-update",
   ),

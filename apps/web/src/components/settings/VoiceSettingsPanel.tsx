@@ -1,4 +1,5 @@
 import { speechLanguageLabel } from "@oper8/client-runtime/speech-model-search";
+import { O8SettingsSections } from "../../o8/webExtensions";
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 
@@ -101,7 +102,6 @@ import {
   APPLE_SPEECH_LABEL,
   useVoiceTranscriptionDestination,
 } from "../../speech/useEnvironmentSpeechInput";
-import { O8SettingsSections } from "../../o8/webExtensions"; // oper8
 import { ComposerSpeechControls } from "../chat/ComposerSpeechButton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { SpeechProviderIcon as CloudSpeechLogo } from "./SpeechProviderIcon";
@@ -2126,7 +2126,7 @@ export function VoiceSettingsPanel() {
           ) : null}
         </AdvancedSettings>
       </SettingsSection>
-      <O8SettingsSections page="/settings/voice" /> {/* oper8 */}
+      <O8SettingsSections page="/settings/voice" />
       <ReadAloudSettingsSection />
     </SettingsPageContainer>
   );

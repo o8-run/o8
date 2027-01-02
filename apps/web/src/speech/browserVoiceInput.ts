@@ -138,6 +138,8 @@ export function createBrowserVoiceInputPlatform(input: {
     const batch = { locale: batchLocale, transcribe: transcribeRecording };
     if (
       !canStream() ||
+      // It reads one recording at a time and would refuse this one while it is still recorded.
+      status.state === "transcribing" ||
       (status.supportsStreaming ? !nativeStreaming : !status.supportsBufferedStreaming)
     ) {
       return batch;

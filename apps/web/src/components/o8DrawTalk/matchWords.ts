@@ -105,6 +105,60 @@ export function soundPerMark(
   });
 }
 
+/** A stop this long is where one thing said ends and the next begins. */
+const NEW_THOUGHT_MS = 700;
+/** Shorter pieces are harder to write down right. */
+const SHORTEST_PIECE_MS = 3_000;
+
+export interface Moment extends Pick<O8DrawTalkMark, "startedAt" | "endedAt"> {
+  /** The mark drawn then, or null when something was only said. */
+  readonly number: number | null;
+}
+
+/** The marks, and the times between them at which the person starts saying something new. */
+export function momentsOf(
+  samples: Float32Array,
+  startedAt: number,
+  marks: ReadonlyArray<O8DrawTalkMark>,
+): ReadonlyArray<Moment> {
+  const runs = speechRuns(loudness(samples));
+  const moments: Array<Moment> = marks.map(({ number, startedAt: from, endedAt }) => ({
+    number,
+    startedAt: from,
+    endedAt,
+  }));
+  runs.forEach(({ from }, index) => {
+    const before = runs[index - 1];
+    if (before && from - before.to < NEW_THOUGHT_MS) return;
+    const at = startedAt + from;
+    if (moments.some((moment) => Math.abs(moment.startedAt - at) < SHORTEST_PIECE_MS)) return;
+    moments.push({ number: null, startedAt: at, endedAt: at });
+  });
+  return moments.toSorted((a, b) => a.startedAt - b.startedAt);
+}
+
+const clockTime = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1_000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/** What was said and drawn at which second of the movie, so the agent knows where to look. */
+export function movieMessage(
+  moments: ReadonlyArray<Moment>,
+  words: ReadonlyArray<string>,
+  /** Milliseconds into the movie, for a time on the clock of the marks. */
+  inMovie: (time: number) => number,
+  copy: { readonly intro: string; readonly mark: (number: number) => string },
+): string {
+  const lines = moments.flatMap(({ number, startedAt }, index) => {
+    const said = words[index]?.trim() ?? "";
+    if (number === null && !said) return [];
+    const what = [number === null ? "" : copy.mark(number), said].filter(Boolean).join(" ");
+    return [`${clockTime(inMovie(startedAt))} ${what}`];
+  });
+  return lines.length > 0 ? `${copy.intro}\n\n${lines.join("\n")}` : copy.intro;
+}
+
 /** The message as the agent reads it: the numbers are the ones drawn in the pictures. */
 export function drawTalkMessage(
   marks: ReadonlyArray<Pick<O8DrawTalkMark, "number" | "picture">>,

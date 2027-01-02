@@ -219,6 +219,7 @@ import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as McpGateway from "../../mcp/McpGateway.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
+import { shortSummaryHook } from "../../o8ShortSummary/shortSummary.ts"; // Short summary
 import {
   claudeProgramReader,
   claudeProgramWasReplaced,
@@ -3149,6 +3150,8 @@ export function makeClaudeQueryOptions(input: {
   readonly onShellCommand?: HookCallback;
   /** Gives a helper that Claude starts itself the person's own words. */
   readonly onSubagentStart?: HookCallback;
+  /** Says what a summary has to keep, and how long it may be. */
+  readonly onPreCompact?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3333,9 +3336,13 @@ export function makeClaudeQueryOptions(input: {
     browserInstructions ||
     input.onStop !== undefined ||
     input.onShellCommand !== undefined ||
-    input.onSubagentStart !== undefined
+    input.onSubagentStart !== undefined ||
+    input.onPreCompact !== undefined
       ? {
           hooks: {
+            ...(input.onPreCompact === undefined
+              ? {}
+              : { PreCompact: [{ hooks: [input.onPreCompact] }] }),
             ...(deviceInstructions || browserInstructions || input.onSubagentStart !== undefined
               ? {
                   SubagentStart: [
@@ -3442,6 +3449,7 @@ export const CLAUDE_READ_ONLY_OPER8_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__oper8-app__oper8_mcp_servers_read",
   "mcp__oper8-app__oper8_theme_read",
   "mcp__oper8-app__o8_status",
+  "mcp__oper8-app__o8_movie_pictures",
   "mcp__oper8-app__o8_feature_list",
   "mcp__oper8-app__o8_problem_list",
   "mcp__oper8-app__o8_harness_status",
@@ -17614,6 +17622,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onStop,
             onShellCommand,
             onSubagentStart,
+            onPreCompact: shortSummaryHook, // Short summary
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
@@ -19254,7 +19263,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog: _onUserDialog,
             supportedDialogKinds: _supportedDialogKinds,
             onElicitation: _onElicitation,
-            hooks: _hooks,
+            hooks,
             effort: _effort,
             ...shared
           } = live.options;
@@ -19275,6 +19284,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   : { effort: live.selection.effort as NonNullable<ClaudeQueryOptions["effort"]> }),
                 promptSuggestions: false,
                 resume: copyNativeThreadId,
+                ...(hooks?.PreCompact === undefined
+                  ? {}
+                  : { hooks: { PreCompact: hooks.PreCompact } }),
               },
             }),
             (opened) => opened.close.pipe(Effect.ignore),

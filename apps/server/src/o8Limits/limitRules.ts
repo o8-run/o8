@@ -88,18 +88,20 @@ export const readPlanLimits = (windows: ReadonlyArray<Window>, now: number): Pla
 };
 
 export type LimitLevel =
-  /** Work would stop before the reset at this pace, or nearly nothing is left. */
+  /** Work would stop well before the reset at this pace. */
   | { readonly type: "low"; readonly until: number }
   | { readonly type: "normal" }
-  /** The reset is near, and more is left than the usual pace could use. */
+  /** The reset is near, and the usual pace would leave some of the week unused. */
   | { readonly type: "spare"; readonly leftOver: number };
 
 const SESSION_LOW = 15;
-const WEEK_NEARLY_OUT = 3;
-/** Below this part of what an even pace would have left, the week runs out early. */
+/**
+ * Below this part of what an even pace would have left, the week runs out early. Pace alone
+ * decides: 3% left is plenty two hours before the reset, and the aim is 100% right at it.
+ */
 const BEHIND = 0.5;
 const SPARE_WITHIN_MS = 24 * HOUR_MS;
-const SPARE_AT_LEAST = 10;
+const SPARE_AT_LEAST = 3;
 
 export const limitLevel = (limits: PlanLimits, now: number): LimitLevel => {
   const { session, week } = limits;
@@ -107,7 +109,7 @@ export const limitLevel = (limits: PlanLimits, now: number): LimitLevel => {
     const length = week.resetsAt - week.startedAt;
     const evenPaceLeft = (100 * (week.resetsAt - now)) / length;
     const soon = week.resetsAt - now < 15 * MINUTE_MS;
-    if (!soon && (week.left <= WEEK_NEARLY_OUT || week.left < BEHIND * evenPaceLeft)) {
+    if (!soon && week.left < BEHIND * evenPaceLeft) {
       return { type: "low", until: week.resetsAt };
     }
   }
@@ -117,7 +119,7 @@ export const limitLevel = (limits: PlanLimits, now: number): LimitLevel => {
   if (week !== null && week.resetsAt - now <= SPARE_WITHIN_MS) {
     const usualUse = (week.used / (now - week.startedAt)) * (week.resetsAt - now);
     const leftOver = week.left - usualUse;
-    if (leftOver >= SPARE_AT_LEAST && leftOver >= usualUse) {
+    if (leftOver >= SPARE_AT_LEAST) {
       return { type: "spare", leftOver: Math.floor(leftOver) };
     }
   }
@@ -182,6 +184,10 @@ export const limitsText = (input: LimitsTextInput): string | null => {
   } else if (level.type === "spare") {
     lines.push(
       `About ${level.leftOver}% would go unused at the reset. Do heavy work now and in full. If you know of a heavy job worth doing before the reset, name it in one line.`,
+    );
+  } else if (week !== null && week.resetsAt - now <= SPARE_WITHIN_MS) {
+    lines.push(
+      "The week is on course to be used up right at its reset, which is the aim. Don't hold or trim work because the share is high.",
     );
   }
   return `<o8_limits>\n${lines.join("\n")}\n</o8_limits>`;

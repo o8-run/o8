@@ -44,5 +44,13 @@ export function createO8BriefAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentRe
       label: "environment-command:o8-brief:carry-on",
       tag: O8_BRIEF_WS_METHODS.carryOn,
     }),
+    fresh: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:o8-brief:fresh",
+      tag: O8_BRIEF_WS_METHODS.fresh,
+    }),
+    notNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:o8-brief:not-now",
+      tag: O8_BRIEF_WS_METHODS.notNow,
+    }),
   };
 }

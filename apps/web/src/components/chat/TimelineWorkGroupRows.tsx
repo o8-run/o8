@@ -440,7 +440,11 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
             className="relative shrink-0 overflow-hidden whitespace-nowrap"
           >
             {label}
-            {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+            {shimmer ? (
+              <ActivityShimmerOverlay>
+                {compacting ? <CompactingLabel createdAt={row.createdAt} glow /> : label}
+              </ActivityShimmerOverlay>
+            ) : null}
           </span>
         )}
         {backgroundWorktreeSetup ? (
@@ -489,9 +493,14 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
   );
 }
 
-function CompactingLabel({ createdAt }: { createdAt: string | null }) {
+function CompactingLabel({ createdAt, glow }: { createdAt: string | null; glow?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 font-medium",
+        glow ? "text-pop-glow" : "text-pop",
+      )}
+    >
       <Minimize2Icon aria-hidden="true" className="size-3" />
       {createdAt ? (
         <span>

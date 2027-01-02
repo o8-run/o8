@@ -134,64 +134,73 @@ export interface GroupDifferences {
   readonly project: boolean;
   /** Two or more traits differ, so they take a line under the title. */
   readonly multiline: boolean;
-  readonly layout: SidebarRowLayout;
 }
-
-const DIFFERENCES_WITH_SUBAGENTS = new WeakMap<GroupDifferences, SidebarRowLayout>();
 
 // One shared object for each combination, so a row re-renders only when its traits change.
 const DIFFERENCES: readonly GroupDifferences[] = Array.from({ length: 16 }, (_, mask) => {
   const [environment, model, pullRequest, project] = [1, 2, 4, 8].map((bit) => (mask & bit) !== 0);
-  const multiline = Number(environment) + Number(model) + Number(pullRequest) > 1;
-  const top = [
-    ...(project ? ["projectIcon"] : []),
-    "title",
-    ...(pullRequest ? ["pullRequest"] : []),
-  ];
-  const layoutFor = (subagents: boolean) => {
-    const detail = [
-      ...(environment ? ["environment:wide"] : []),
-      ...(subagents ? ["subagents"] : []),
-      ...(model ? ["agents"] : []),
-    ];
-    // An item takes its first place, so a trait placed above is not hidden.
-    return resolveSidebarRowLayout({
-      top: multiline ? top : [...top, ...detail],
-      bottom: multiline ? detail : [],
-      keep: multiline ? ["bottom"] : [],
-      hidden: [
-        "projectIcon",
-        "projectName",
-        "environment",
-        "branch",
-        "terminals",
-        "subagents",
-        "pullRequest",
-        "issues",
-        "agents",
-        "time",
-      ],
-    });
-  };
-  const differences: GroupDifferences = {
+  return {
     environment: environment!,
     model: model!,
     pullRequest: pullRequest!,
     project: project!,
-    multiline,
-    layout: layoutFor(false),
+    multiline: Number(environment) + Number(model) + Number(pullRequest) > 1,
   };
-  DIFFERENCES_WITH_SUBAGENTS.set(differences, layoutFor(true));
-  return differences;
 });
+
+/** Items a group's rows leave out when the row settings, or the thread's usual setup, hide them. */
+const HIDEABLE_IN_GROUP = ["environment", "subagents", "agents", "time"] as const;
+
+const GROUP_LAYOUTS = new WeakMap<GroupDifferences, Map<string, SidebarRowLayout>>();
 
 export function threadGroupRowLayout(
   differences: GroupDifferences,
   rowLayout: SidebarRowLayout,
 ): SidebarRowLayout {
-  return rowLayout.hidden.some((token) => token.id === "subagents")
-    ? differences.layout
-    : (DIFFERENCES_WITH_SUBAGENTS.get(differences) ?? differences.layout);
+  const hidden = HIDEABLE_IN_GROUP.filter((id) =>
+    rowLayout.hidden.some((token) => token.id === id),
+  );
+  const shows = (id: (typeof HIDEABLE_IN_GROUP)[number]) => !hidden.includes(id);
+  // Shared between rows, which render again only when they get another layout.
+  const known = GROUP_LAYOUTS.get(differences) ?? new Map<string, SidebarRowLayout>();
+  GROUP_LAYOUTS.set(differences, known);
+  const key = hidden.join();
+  const cached = known.get(key);
+  if (cached) return cached;
+  const { multiline } = differences;
+  const environment = differences.environment && shows("environment");
+  const agents = differences.model && shows("agents");
+  const detail = [
+    ...(environment ? ["environment:wide"] : []),
+    ...(shows("subagents") ? ["subagents"] : []),
+    ...(agents ? ["agents"] : []),
+  ];
+  // An item takes its first place, so a trait placed above is not hidden.
+  const layout = resolveSidebarRowLayout({
+    top: [
+      ...(differences.project ? ["projectIcon"] : []),
+      "title",
+      ...(differences.pullRequest ? ["pullRequest"] : []),
+      ...(multiline ? [] : detail),
+      ...(shows("time") ? ["time"] : []),
+    ],
+    bottom: multiline ? detail : [],
+    keep: multiline && (environment || agents) ? ["bottom"] : [],
+    hidden: [
+      "projectIcon",
+      "projectName",
+      "environment",
+      "branch",
+      "terminals",
+      "subagents",
+      "pullRequest",
+      "issues",
+      "agents",
+      "time",
+    ],
+  });
+  known.set(key, layout);
+  return layout;
 }
 
 function groupDifferences<T extends GroupMember>(

@@ -1,6 +1,9 @@
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { Oper8McpToolSummaryAction } from "@oper8/shared/oper8McpToolPresentation";
+import type {
+  Oper8McpToolDefinition,
+  Oper8McpToolSummaryAction,
+} from "@oper8/shared/oper8McpToolPresentation";
 
 export interface Oper8ToolSummaryCall {
   readonly input: unknown;
@@ -139,6 +142,21 @@ function pullRequestCount(
     else return null;
   }
   return count;
+}
+
+/** The calls of one tool in the words of its own row. */
+export function summarizeOwnToolCalls(
+  { labels: [action, , completed, detail] }: Oper8McpToolDefinition,
+  calls: ReadonlyArray<Oper8ToolSummaryCall>,
+): { label: string; failedCount: number } {
+  const outcomes = calls.map((call) => (readResult(call.output).failed ? "failed" : call.outcome));
+  const done = outcomes.filter((outcome) => outcome === "completed").length;
+  const count = done || calls.length;
+  const words = done > 0 ? completed : `Tried to ${action.toLowerCase()}`;
+  return {
+    label: `${words} ${detail}${count > 1 ? ` ${count} times` : ""}`,
+    failedCount: outcomes.filter((outcome) => outcome === "failed").length,
+  };
 }
 
 export function summarizeOper8ToolCalls(

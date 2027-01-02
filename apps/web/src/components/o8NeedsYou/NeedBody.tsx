@@ -1,8 +1,4 @@
-import {
-  describeO8Review,
-  o8ReviewFactKey,
-  type O8ReviewFact,
-} from "@oper8/client-runtime/o8-reviews";
+import { describeO8Review } from "@oper8/client-runtime/o8-reviews";
 import { O8_ASK_ALLOW, o8AskIsHeld } from "@oper8/client-runtime/state/o8-ask-question";
 import { o8ReportWords } from "@oper8/client-runtime/state/o8-customer-reports";
 import {
@@ -26,8 +22,7 @@ import {
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@oper8/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type { O8MailVerdict } from "@oper8/contracts/o8Mail";
-import { part, plural, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, CircleAlertIcon, ClockIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -45,8 +40,14 @@ import { PushHooksApprovalDetails } from "../chat/PushHooksApprovalDetails";
 import { AskFacts } from "../o8Ask/AskFacts";
 import { useAskWords } from "../o8Ask/askText";
 import { useStillHere } from "../o8SetAside/useStillHere";
-import { DismissReview, useReviewActions, useReviewerName } from "../o8/O8ReviewCard";
+import {
+  DismissReview,
+  useAnswerWords,
+  useReviewActions,
+  useReviewerName,
+} from "../o8/O8ReviewCard";
 import type { ReviewOpens } from "../o8/O8ReviewsList";
+import { Fact, ReviewFacts } from "../o8/ReviewFacts";
 import { ReviewPictures } from "../o8/ReviewPictures";
 import { useJobDetail, useStoppedText } from "../o8JobLine/jobText";
 import { useLineCommands } from "../o8JobLine/useLineCommands";
@@ -76,111 +77,16 @@ function Leads(props: { readonly onClick: () => void; readonly children: ReactNo
   );
 }
 
-const FACT: Record<
-  O8ReviewFact["tone"],
-  { readonly Icon: typeof CheckIcon; readonly look: string }
-> = {
-  good: { Icon: CheckIcon, look: "text-success-foreground" },
-  waits: { Icon: ClockIcon, look: "text-warning-foreground" },
-  bad: { Icon: CircleAlertIcon, look: "text-destructive-foreground" },
-  small: { Icon: CircleAlertIcon, look: "text-muted-foreground" },
-};
-
-function Fact(props: { readonly is: keyof typeof FACT; readonly children: ReactNode }) {
-  const { Icon, look } = FACT[props.is];
-  return (
-    <li className="flex gap-2 text-sm leading-5">
-      <Icon aria-hidden className={cn("mt-0.75 size-3.5 shrink-0", look)} />
-      <span className="min-w-0 break-words" dir="auto">
-        {props.children}
-      </span>
-    </li>
-  );
-}
-
-/** A fact about a review in words. */
-function useFactWords(reviewer: string) {
-  const gt = useGT();
-  return (fact: O8ReviewFact): string => {
-    switch (fact.says) {
-      case "test":
-        switch (fact.outcome) {
-          case null:
-            return gt`Its test is still running`;
-          case "passed":
-            return gt`Its test passed on the newest version`;
-          case "conflict":
-            return gt`It conflicts with the newest version of the project`;
-          case "timed-out":
-            return gt`Its test did not finish in time`;
-          case "could-not-run":
-            return gt`Its test could not run here`;
-          default:
-            return gt`It did not pass its test`;
-        }
-      case "breaks-noticed":
-        return gt`${plural(
-          { count: fact.count },
-          {
-            one: part`Its tests caught a mistake made on purpose`,
-            other: part`Its tests caught ${{ count: fact.count }} mistakes made on purpose`,
-          },
-        )}`;
-      case "break-missed":
-        return gt`Its tests missed a mistake made on purpose: ${{ what: fact.what }}`;
-      case "found": {
-        const { found, fixed } = fact;
-        return found === 0
-          ? gt`${{ reviewer }} found nothing to fix`
-          : fixed === found
-            ? gt`${plural(
-                { count: found },
-                {
-                  one: part`${{ reviewer }} found ${{ count: found }} problem, and it is fixed`,
-                  other: part`${{ reviewer }} found ${{ count: found }} problems, all fixed`,
-                },
-              )}`
-            : gt`${plural(
-                { count: found },
-                {
-                  one: part`${{ reviewer }} found ${{ count: found }} problem, ${{ fixed }} fixed`,
-                  other: part`${{ reviewer }} found ${{ count: found }} problems, ${{ fixed }} fixed`,
-                },
-              )}`;
-      }
-      case "open":
-        return fact.title;
-      case "more-open":
-        return gt`and ${{ count: fact.count }} more`;
-      case "asked": {
-        const met =
-          fact.met === "partly" ? gt`Does part of what you asked` : gt`Does not do what you asked`;
-        return fact.note === "" ? met : `${met}: ${fact.note}`;
-      }
-      case "repair": {
-        const failed =
-          fact.kind === "conflict"
-            ? gt`Its author could not settle a conflict`
-            : gt`Its author could not fix a failed check`;
-        return fact.how === null ? failed : `${failed}: ${fact.how}`;
-      }
-      case "reason":
-        return fact.text;
-    }
-  };
-}
-
 function ReviewNeed(props: NeedBodyProps<"review">) {
   const { need, onDone } = props;
   const { environmentId, loop } = need;
   const gt = useGT();
   const actions = useReviewActions(environmentId, loop);
-  const reviewer = useReviewerName(environmentId, loop) ?? gt`The reviewer`;
+  const reviewer = useReviewerName(environmentId, loop);
+  const words = useAnswerWords(loop);
   const { note, setNote } = actions;
-
-  const factWords = useFactWords(reviewer);
-  const { waiting, risk, summary, facts, chat } = describeO8Review(loop);
-  const clean = risk === null;
+  const { waiting, changed, risk, summary, facts, chat } = describeO8Review(loop);
+  const clean = risk === null && !changed;
 
   const merged = async (options?: { readonly confirmed: boolean }) => {
     const status = await actions.approve(options);
@@ -200,6 +106,9 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
   const sendBack = async () => {
     if (await actions.sendBack()) onDone(gt`Sent back`);
   };
+  const checkNew = async () => {
+    if (await actions.checkNew()) onDone(gt`The new changes are being checked`);
+  };
 
   return (
     <>
@@ -208,18 +117,7 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
           {summary}
         </p>
       )}
-      <ul className="flex flex-col gap-1.5">
-        {facts.map((fact) => (
-          <Fact key={o8ReviewFactKey(fact)} is={fact.tone}>
-            {factWords(fact)}
-            {fact.says !== "reason" || fact.details === "" ? null : (
-              <span className="mt-0.5 line-clamp-3 text-xs leading-4 text-muted-foreground">
-                {fact.details}
-              </span>
-            )}
-          </Fact>
-        ))}
-      </ul>
+      <ReviewFacts facts={facts} reviewer={reviewer} />
       <ReviewPictures environmentId={environmentId} loop={loop} />
       {note === null ? null : (
         <Textarea
@@ -227,7 +125,7 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
           aria-label={
             loop.reviewOnly === true ? gt`Note for the reviewer` : gt`Note for the author`
           }
-          placeholder={gt`What should change? You can leave this empty.`}
+          placeholder={words.ask}
           rows={2}
           value={note}
           onChange={(event) => setNote(event.currentTarget.value)}
@@ -245,16 +143,28 @@ function ReviewNeed(props: NeedBodyProps<"review">) {
             onHeld={() => void merged({ confirmed: true })}
           />
         ) : null}
-        <Button
-          size="sm"
-          variant={clean ? "outline" : "default"}
-          disabled={!actions.canSendBack}
-          {...(clean ? {} : MAIN)}
-          onClick={() => (note === null ? setNote("") : void sendBack())}
-        >
-          {note !== null ? gt`Send` : loop.reviewOnly === true ? gt`Review again` : gt`Send back`}
-        </Button>
-        {waiting && !clean ? (
+        {changed ? (
+          <Button
+            size="sm"
+            disabled={!actions.canSendBack}
+            {...MAIN}
+            onClick={() => void checkNew()}
+          >
+            {words.checkNew}
+          </Button>
+        ) : null}
+        {changed && loop.reviewOnly === true ? null : (
+          <Button
+            size="sm"
+            variant={clean || changed ? "outline" : "default"}
+            disabled={!actions.canSendBack}
+            {...(clean || changed ? {} : MAIN)}
+            onClick={() => (note === null ? setNote("") : void sendBack())}
+          >
+            {note === null ? words.again : gt`Send`}
+          </Button>
+        )}
+        {waiting && !clean && !changed ? (
           <Button
             size="sm"
             variant="outline"

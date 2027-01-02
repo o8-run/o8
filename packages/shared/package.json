@@ -10,6 +10,7 @@
     "./o8/prompt-line": "./src/o8/promptLine.ts",
     "./o8/hidden-features": "./src/o8/hiddenFeatures.ts",
     "./o8/work-outcome": "./src/o8/workOutcome.ts",
+    "./o8/pop-color": "./src/o8/popColor.ts",
     "./formatBytes": "./src/formatBytes.ts",
     "./messageTimestamp": "./src/messageTimestamp.ts",
     "./markdownFileIcon": "./src/markdownFileIcon.ts",

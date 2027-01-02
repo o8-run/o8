@@ -35,7 +35,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import { registerO8TurnContextResolver } from "../o8/extensionApi.ts";
+import { o8ThreadInCharge, registerO8TurnContextResolver } from "../o8/extensionApi.ts";
 import { makeJsonStore } from "../o8/jsonStore.ts";
 import * as MergeLock from "../o8MergeLock/MergeLock.ts";
 import { describe } from "../o8ReviewLoop/reviewLoopRules.ts";
@@ -370,7 +370,7 @@ const make = Effect.gen(function* () {
     const key = `o8-ask:${yield* randomUuidV4}`;
     yield* threads.sendToThread({
       projectId: one.projectId,
-      threadId: one.threadId,
+      threadId: yield* o8ThreadInCharge(one.threadId),
       commandId: CommandId.make(`command:${key}`),
       messageId: MessageId.make(`message:${key}`),
       text,

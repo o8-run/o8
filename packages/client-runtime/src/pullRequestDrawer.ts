@@ -5,6 +5,8 @@ import {
 } from "@oper8/contracts/o8ReviewLoop";
 import type { PullRequestCheck, PullRequestDetail } from "@oper8/contracts/pullRequest";
 
+import { type O8MergeStage, o8MergeStageOf } from "./state/o8MergeQueue.ts";
+
 /** Rows that stand for work: a placeholder is not a check, and a skipped one has nothing to wait for. */
 export function countedPullRequestChecks(
   checks: ReadonlyArray<PullRequestCheck>,
@@ -19,13 +21,14 @@ const isWaiting = (check: PullRequestCheck) =>
 
 export type PullRequestDrawerState =
   | { readonly kind: "merged"; readonly onItsOwn: boolean }
-  /** `waits`: its host has the merge and does it once its queue or its checks let it. */
-  | { readonly kind: "merging"; readonly waits: boolean }
+  | { readonly kind: "merging"; readonly stage: O8MergeStage; readonly position: number | null }
   | { readonly kind: "stopped" }
   | { readonly kind: "repairing-checks"; readonly checks: ReadonlyArray<string> }
   | { readonly kind: "resolving-conflicts" }
-  | { readonly kind: "reviewing"; readonly round: number }
-  | { readonly kind: "author-fixing"; readonly round: number }
+  | { readonly kind: "reviewing" }
+  | { readonly kind: "author-fixing" }
+  /** Newer commits wait for a review. */
+  | { readonly kind: "changed-since" }
   /** The project's own test of a passed change runs. */
   | { readonly kind: "testing" }
   | { readonly kind: "conflicts" }
@@ -44,7 +47,7 @@ export type PullRequestDrawerState =
 
 type DrawerDetail = Pick<
   PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "checks" | "reviewDecision" | "headSha"
+  "state" | "isDraft" | "mergeability" | "checks" | "reviewDecision" | "headSha" | "mergeQueue"
 >;
 
 function checksState(checks: ReadonlyArray<PullRequestCheck>): PullRequestDrawerState | null {
@@ -83,8 +86,18 @@ export function resolvePullRequestDrawerState(input: {
   if (loop?.status === "merged" || detail?.state === "merged") {
     return { kind: "merged", onItsOwn: loop?.status === "merged" && loop.mergesItself === true };
   }
-  if (loop?.status === "merging" || input.mergePending) {
-    return { kind: "merging", waits: loop?.waitsForHost === true };
+  // The host's queue may hold one that nobody merged from here.
+  const mergeQueue = loop?.mergeQueue ?? detail?.mergeQueue;
+  if (loop?.status === "merging" || mergeQueue !== undefined || input.mergePending) {
+    return {
+      kind: "merging",
+      stage: o8MergeStageOf({
+        status: "merging",
+        waitsForHost: loop?.waitsForHost === true || mergeQueue !== undefined,
+        mergeQueue,
+      }),
+      position: mergeQueue?.position ?? null,
+    };
   }
   if (loop?.status === "failed") return { kind: "stopped" };
   if (loop !== null) {
@@ -94,8 +107,9 @@ export function resolvePullRequestDrawerState(input: {
         ? { kind: "resolving-conflicts" }
         : { kind: "repairing-checks", checks: repair.checks };
     }
-    if (loop.status === "reviewing") return { kind: "reviewing", round: loop.rounds.length };
-    if (loop.status === "fixing") return { kind: "author-fixing", round: loop.rounds.length };
+    if (loop.status === "reviewing") return { kind: "reviewing" };
+    if (loop.status === "fixing") return { kind: "author-fixing" };
+    if (loop.newerSha !== undefined) return { kind: "changed-since" };
   }
   if (detail?.mergeability === "conflicting") return { kind: "conflicts" };
   if (loop !== null && o8ReviewTestRuns(loop)) return { kind: "testing" };

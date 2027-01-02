@@ -587,7 +587,9 @@ export function ThreadDetailsPrRow({
     </SharedTooltipTrigger>
   );
 
-  const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
+  // Once it is merged or closed, its checks ask nothing of anyone.
+  const showChecks =
+    detail?.state === "open" && checksRollup !== null && !conflicting && !detail.isDraft;
 
   return (
     <>

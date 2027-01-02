@@ -16,6 +16,7 @@ import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
+import { ReadAloudPill } from "./o8ReadAloud/ReadAloudPill"; // oper8
 import { Button } from "./ui/button";
 import { DialogBackdrop } from "./ui/dialog";
 import { closeOpenPopups } from "./ui/open-popups";
@@ -169,6 +170,7 @@ export function AppRouteModal({
             />
             {children}
             <GlobalVoiceInputIndicator />
+            <ReadAloudPill />
           </DialogPrimitive.Popup>
         </DialogPrimitive.Viewport>
       </DialogPrimitive.Portal>

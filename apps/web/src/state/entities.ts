@@ -535,6 +535,11 @@ export function readThreadTurnItems(ref: ScopedThreadRef) {
   );
 }
 
+/** The words of one message, for a handler that reads them once instead of subscribing. */ // oper8
+export function readAssistantMessageText(ref: ScopedThreadRef, itemId: string) {
+  return appAtomRegistry.get(environmentThreadDetails.assistantMessageTextAtom(ref, itemId));
+}
+
 /** An environment's thread shells with `threadId`'s family, which the shell can leave out. */
 export function readEnvironmentThreadsWithFamily(environmentId: EnvironmentId, threadId: ThreadId) {
   return threadFamilies.readWithFamily(appAtomRegistry, environmentId, threadId, () =>

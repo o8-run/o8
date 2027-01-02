@@ -37,7 +37,7 @@ import {
   type ReviewLinks,
   reviewDot,
   useReviewActions,
-  useReviewStatusLabel,
+  ReviewHeadline,
 } from "./O8ReviewCard";
 import { Group, Row } from "./ReviewRows";
 import { useAnswerRule } from "./RuleOfferCard";
@@ -64,7 +64,6 @@ export interface ReviewOpens {
 function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
   const { environmentId, loop } = props;
   const gt = useGT();
-  const status = useReviewStatusLabel(loop);
   const actions = useReviewActions(environmentId, loop);
   const [open, setOpen] = useState(false);
   const waits = loop.status === "awaiting-approval" || loop.status === "failed";
@@ -106,7 +105,11 @@ function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
           else props.onOpenThread(environmentId, thread);
         }}
         end={
-          loop.readyReason === "passed" && loop.mergesItself !== true && waits && !open ? (
+          loop.readyReason === "passed" &&
+          loop.newerSha === undefined &&
+          loop.mergesItself !== true &&
+          waits &&
+          !open ? (
             actions.mergeIsClean ? (
               <HoldButton
                 key={loop.headSha}
@@ -129,7 +132,9 @@ function ReviewRow(props: EnvironmentO8Review & ReviewOpens) {
             )
           ) : (
             <>
-              <span className="shrink-0 text-xs text-muted-foreground">{status}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                <ReviewHeadline loop={loop} />
+              </span>
               {loop.status === "failed" ? (
                 <DismissReview environmentId={environmentId} loop={loop} />
               ) : null}

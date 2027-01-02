@@ -1072,20 +1072,27 @@ const threadTimeLabelSources = new WeakMap<
   {
     readonly variant: ThreadListVariant;
     readonly snoozed: boolean;
+    readonly grouped: boolean;
     readonly timestamp: number | null;
   }
 >();
 
-/** The epoch ms a row's time label counts from, or null when its status replaces the label. */
+/**
+ * The epoch ms a row's time label counts from, or null when its status replaces the label. In a
+ * group the status stands beside it, so the group always says which thread was used last.
+ */
 function threadTimeLabelTimestamp(
   thread: EnvironmentThreadShell,
   variant: ThreadListVariant,
   snoozed: boolean,
+  grouped: boolean,
 ): number | null {
   const cached = threadTimeLabelSources.get(thread);
-  if (cached?.variant === variant && cached.snoozed === snoozed) return cached.timestamp;
+  if (cached?.variant === variant && cached.snoozed === snoozed && cached.grouped === grouped)
+    return cached.timestamp;
   const timestamp =
     variant !== "slim" &&
+    !grouped &&
     (resolveThreadListRowStatus(thread) !== "ready" || hasUnseenCompletion(thread))
       ? null
       : Date.parse(
@@ -1093,7 +1100,7 @@ function threadTimeLabelTimestamp(
             resolveThreadActivityTimestamp(thread) ??
             thread.createdAt,
         );
-  threadTimeLabelSources.set(thread, { variant, snoozed, timestamp });
+  threadTimeLabelSources.set(thread, { variant, snoozed, grouped, timestamp });
   return timestamp;
 }
 
@@ -1104,8 +1111,10 @@ function threadTimeLabelTimestamp(
 function createThreadListTimeLabelResolver(resolve: M) {
   const elapsedLabels = new Map<number, string>();
   return (item: ThreadListItem, showSnoozeWakeLabel: boolean): string => {
-    if (showSnoozeWakeLabel || (item.variant !== "slim" && item.wokeAt !== null)) return "";
-    const timestamp = threadTimeLabelTimestamp(item.thread, item.variant, item.snoozed);
+    const grouped = item.outline !== undefined;
+    if (showSnoozeWakeLabel || (item.variant !== "slim" && !grouped && item.wokeAt !== null))
+      return "";
+    const timestamp = threadTimeLabelTimestamp(item.thread, item.variant, item.snoozed, grouped);
     if (timestamp === null) return "";
     const elapsedMs = relativeTimeElapsedMs(timestamp);
     if (elapsedMs === null) return "";

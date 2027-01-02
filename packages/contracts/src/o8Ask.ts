@@ -26,6 +26,14 @@ export type O8AskReach = typeof O8AskReach.Type;
 
 const line = (max: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(max));
 
+/** What someone else wrote and the action answers or passes on. Their words: shown as plain text. */
+export const O8AskReplyTo = Schema.Struct({
+  who: line(120),
+  text: line(8000),
+  link: Schema.optionalKey(line(1000).check(Schema.isPattern(/^https?:\/\/\S+$/i))),
+});
+export type O8AskReplyTo = typeof O8AskReplyTo.Type;
+
 export const O8AskAction = Schema.Struct({
   title: line(80),
   does: line(400),
@@ -34,6 +42,8 @@ export const O8AskAction = Schema.Struct({
   undo: Schema.Struct({ possible: Schema.Boolean, how: line(300) }),
   /** What the agent did not check, so a yes is given knowing it. */
   notChecked: Schema.NullOr(line(300)),
+  /** Only while the card waits: a client gets it for no other ask. */
+  replyTo: Schema.optionalKey(O8AskReplyTo),
 });
 export type O8AskAction = typeof O8AskAction.Type;
 

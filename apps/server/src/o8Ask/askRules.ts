@@ -37,6 +37,14 @@ const CLOSED_FOR_GOOD: ReadonlySet<O8Ask["status"]> = new Set([
   "closed",
 ]);
 
+/** Someone else's words in Markdown, with every character that could mean something taken literally. */
+const quoted = (text: string): string =>
+  text
+    .replace(/[!-/:-@[-`{-~]/g, "\\$&")
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+
 /** The card in words, for a client that shows an ask as an ordinary question. */
 export const askText = (action: O8AskAction): string =>
   [
@@ -47,6 +55,12 @@ export const askText = (action: O8AskAction): string =>
       `- **Undo:** ${action.undo.possible ? "Yes." : "No."} ${action.undo.how}`,
       ...(action.notChecked === null ? [] : [`- **Not checked:** ${action.notChecked}`]),
     ].join("\n"),
+    ...(action.replyTo === undefined
+      ? []
+      : [
+          quoted(`${action.replyTo.who}:\n${action.replyTo.text}`),
+          ...(action.replyTo.link === undefined ? [] : [`<${action.replyTo.link}>`]),
+        ]),
   ].join("\n\n");
 
 /** What an answer's message repeats of its question: of an ask only the title, since its card is kept. */
@@ -99,16 +113,24 @@ export const updateAsk = (state: O8AskState, id: string, change: Partial<O8Ask>)
   asks: state.asks.map((ask) => (ask.id === id ? { ...ask, ...change } : ask)),
 });
 
+/** Only a card that waits shows what it answers, and every change sends the whole list again. */
+const withoutReplyTo = (ask: O8Ask): O8Ask => {
+  if (ask.status === "waiting" || ask.action.replyTo === undefined) return ask;
+  const { replyTo: _, ...action } = ask.action;
+  return { ...ask, action };
+};
+
 /** The state as a client gets it. The switch is always there, so a client knows this server has it. */
 export const shownAsks = (state: O8AskState, recent: boolean, nowMs: number): O8AskState => ({
   onlyFinal: state.onlyFinal === true,
-  asks: recent
+  asks: (recent
     ? state.asks.filter(
         (ask) =>
           ask.withoutCard === true &&
           nowMs - Date.parse(ask.endedAt ?? ask.askedAt) < O8_ASK_RECENT_MS,
       )
-    : state.asks,
+    : state.asks
+  ).map(withoutReplyTo),
 });
 
 /** Drops the oldest finished asks. One that still waits for something is never dropped. */

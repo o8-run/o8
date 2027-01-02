@@ -1,3 +1,4 @@
+import { createUsualThreadSetupAtom } from "@oper8/client-runtime/thread-row-layout";
 import { createChildThreadApprovalsAtom } from "@oper8/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -95,6 +96,10 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
+/** What the thread lists may leave off their rows, as most threads share it. */
+export const usualThreadSetupAtom = createUsualThreadSetupAtom(
+  environmentThreadShells.quietThreadShellsAtom,
+);
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

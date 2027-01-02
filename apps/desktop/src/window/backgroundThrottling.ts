@@ -15,7 +15,7 @@ const pageVisibility = ({ mainFrame }: Electron.WebContents) =>
  */
 export function holdBackgroundThrottlingOff(
   contents: Electron.WebContents,
-  reason: "frame-capture" | "thread-popouts" | "call-pill" | "draw-talk",
+  reason: "frame-capture" | "thread-popouts" | "call-pill" | "draw-talk" | "voice-keys",
   held: boolean,
 ): void {
   const reasons = holds.get(contents) ?? new Set<string>();

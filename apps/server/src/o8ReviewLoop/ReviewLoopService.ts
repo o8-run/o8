@@ -20,6 +20,7 @@ import {
   type O8ReviewFinding,
   type O8ReviewLoopPendingTurn,
   type O8ReviewLoopReviewInput,
+  type O8ReviewLoopLeaveQueueInput,
   type O8ReviewLoopPutAwayInput,
   type O8ReviewLoopSendBackInput,
   type O8ReviewLoopSetProjectInput,
@@ -122,6 +123,8 @@ const WAITING_CHECK_EVERY = "10 minutes";
 const PASSED_CHECK_EVERY = "1 minute";
 /** Right after a merge the host may still answer from before it, which looks like a merge called off. */
 const HOST_SETTLES_MS = 30_000;
+/** What a host says of its queue lags a moment behind a change to it. */
+const QUEUE_SETTLES = "5 seconds";
 /** How long the reviewer's turn may take over pictures, waiting in its chat included. */
 const PICTURES_TIME_LIMIT = "30 minutes";
 /** The newest messages of the author's chat that are looked through for what was asked. */
@@ -151,6 +154,10 @@ export class ReviewLoopService extends Context.Service<
     /** Takes a stopped review off the owner's lists on every device, until it runs again. */
     readonly putAway: (
       input: O8ReviewLoopPutAwayInput,
+    ) => Effect.Effect<O8ReviewLoop, O8ReviewLoopError>;
+    /** Takes a merge back that its host has not done yet, so it is the owner's move again. */
+    readonly leaveQueue: (
+      input: O8ReviewLoopLeaveQueueInput,
     ) => Effect.Effect<O8ReviewLoop, O8ReviewLoopError>;
     /** Adds an offered rule to the project's rule file through a pull request, or turns it down. */
     readonly answerRule: (
@@ -191,6 +198,8 @@ const make = Effect.gen(function* () {
   const camera = Semaphore.makeUnsafe(1);
   /** Commits that were looked into and change nothing a browser shows. */
   const nothingToSee = new Set<string>();
+  /** When the host last changed a pull request that waits, by its link: a push shows there first. */
+  const linkSeenAt = new Map<string, string>();
   /** Projects with a pull request on its last steps to a merge. */
   const finishing = new Set<ProjectId>();
 
@@ -222,7 +231,7 @@ const make = Effect.gen(function* () {
         if (current === undefined) return Effect.succeed([undefined, state] as const);
         const changed: O8ReviewLoop = { ...current, updatedAt, ...change(current) };
         const next = hasMoved(current, changed)
-          ? { ...changed, statusSince: updatedAt, putAway: false }
+          ? { ...changed, statusSince: updatedAt, putAway: false, newerSha: undefined }
           : changed;
         return Effect.succeed([
           next,
@@ -305,6 +314,7 @@ const make = Effect.gen(function* () {
     yield* updateLoop(loop.id, () => ({
       status: detail.state === "merged" ? "merged" : "closed",
       waitsForHost: false,
+      mergeQueue: undefined,
       pending: null,
       ...(detail.state === "merged" && detail.headSha !== undefined
         ? { mergedSha: detail.headSha }
@@ -315,6 +325,22 @@ const make = Effect.gen(function* () {
       `${REVIEWER_THREAD_PREFIX}${loop.id}:closed:${detail.state}`,
     );
     return Option.none<typeof detail>();
+  });
+
+  /** Tells the owner when a pull request that waits for them moved on since its review. */
+  const noteNewer = Effect.fn("O8ReviewLoop.noteNewer")(function* (
+    loop: O8ReviewLoop,
+    { headSha }: Pick<PullRequestDetail, "headSha">,
+  ) {
+    if (headSha === undefined || loop.headSha === null) return;
+    const newerSha = isSameCommit(headSha, loop.headSha) ? undefined : headSha;
+    if (newerSha === loop.newerSha) return;
+    yield* updateLoop(loop.id, (current) => ({
+      updatedAt: current.updatedAt,
+      ...(current.status === "awaiting-approval" && current.headSha === loop.headSha
+        ? { newerSha }
+        : {}),
+    }));
   });
 
   const readOpenHead = Effect.fn("O8ReviewLoop.readOpenHead")(function* (loop: O8ReviewLoop) {
@@ -773,15 +799,68 @@ const make = Effect.gen(function* () {
       return true;
     }
     // Absent means the host does not say, not that it let go of the merge.
-    if (mergeQueue !== undefined || autoMergeEnabled !== false) return false;
+    if (mergeQueue !== undefined || autoMergeEnabled !== false) {
+      const { mergeQueue: last } = loop;
+      if (last?.state !== mergeQueue?.state || last?.position !== mergeQueue?.position)
+        yield* updateLoop(loop.id, ({ updatedAt }) => ({ mergeQueue, updatedAt }));
+      return false;
+    }
     const reason = mergeQueueRemoval?.reason ?? null;
     yield* updateLoop(loop.id, () => ({
       status: "awaiting-approval",
       waitsForHost: false,
+      mergeQueue: undefined,
       mergesItself: false,
       error: `Not merged: it left the merge queue before it went in${reason === null ? "" : ` (${reason})`}.`,
     }));
     return true;
+  });
+
+  /** The reviewed commit is in the host's queue, put there by someone outside the loop. */
+  const joinQueue = Effect.fn("O8ReviewLoop.joinQueue")(function* (
+    { id, headSha, baseBranch }: O8ReviewLoop,
+    detail: PullRequestDetail,
+  ) {
+    const { mergeQueue } = detail;
+    if (
+      mergeQueue === undefined ||
+      headSha === null ||
+      detail.headSha === undefined ||
+      !isSameCommit(detail.headSha, headSha) ||
+      wasRetargeted({ baseBranch }, detail)
+    )
+      return false;
+    const joined = yield* updateLoop(id, (current) =>
+      current.status === "awaiting-approval" && current.headSha === headSha
+        ? { status: "merging", waitsForHost: true, mergeQueue, error: null }
+        : {},
+    );
+    return joined?.status === "merging";
+  });
+
+  const leaveQueue: ReviewLoopService["Service"]["leaveQueue"] = Effect.fn(
+    "O8ReviewLoop.leaveQueue",
+  )(function* ({ loopId }) {
+    const loop = yield* requireLoop(loopId);
+    if (loop.status !== "merging" || loop.waitsForHost !== true)
+      return yield* refuse("It is not waiting to merge any more.");
+    yield* pullRequests.runAction({ ...refOf(loop), action: "disable-auto-merge" }).pipe(
+      Effect.mapError((cause) => refuse(describe(cause))),
+      // It may have gone in just now, which the next look tells.
+      Effect.tapError(() => runDriver(loopId)),
+    );
+    const left = yield* updateLoop(loopId, (current) =>
+      current.status === "merging"
+        ? {
+            status: "awaiting-approval",
+            waitsForHost: false,
+            mergeQueue: undefined,
+            mergesItself: false,
+            error: null,
+          }
+        : {},
+    );
+    return left ?? loop;
   });
 
   /** Merges the reviewed commit, or reviews again when it is no longer the head. */
@@ -804,6 +883,7 @@ const make = Effect.gen(function* () {
         error: null,
         mergesItself: options.mergesItself,
         waitsForHost: false,
+        mergeQueue: undefined,
       };
       return Effect.succeed([
         next,
@@ -832,6 +912,9 @@ const make = Effect.gen(function* () {
       ) {
         return yield* reviewAgain(claimed.id);
       }
+      const { mergeQueue } = detail;
+      if (mergeQueue !== undefined)
+        return yield* updateLoop(claimed.id, () => ({ waitsForHost: true, mergeQueue }));
       // The host would refuse it. The owner asked, so the loop's own limit on repairs is no bar.
       if (
         detail.mergeability === "conflicting" &&
@@ -856,7 +939,7 @@ const make = Effect.gen(function* () {
       return yield* updateLoop(claimed.id, () =>
         after?.state === "merged"
           ? { status: "merged", mergedSha: input.headSha }
-          : { waitsForHost: true },
+          : { waitsForHost: true, mergeQueue: after?.mergeQueue },
       );
     }).pipe(
       // A client that drops mid-merge must not leave the card stuck in "merging".
@@ -1029,7 +1112,8 @@ const make = Effect.gen(function* () {
       const mergesItself = loop.mergesItself === true && mergesOnItsOwn(state, projectId);
       if (loop.mergesItself === true && !mergesItself) yield* handOver(loop.id, null);
       const open = yield* readOpen(loop);
-      if (Option.isNone(open)) return false;
+      if (Option.isNone(open) || (yield* joinQueue(loop, open.value))) return false;
+      if (!mergesItself) yield* noteNewer(loop, open.value);
       const repairs = loop.reviewOnly !== true && projectOf(state, projectId).enabled;
       if (!mergesItself && !repairs) return false;
       const ready = readyToMergeItself(open.value);
@@ -1293,14 +1377,23 @@ const make = Effect.gen(function* () {
    * Looks at what waits for the owner: a pull request merged or closed on its host ends, and one
    * that passed may have failed a check or met a conflict since.
    */
-  const checkWaiting = Effect.gen(function* () {
+  const checkWaiting = Effect.fn("O8ReviewLoop.checkWaiting")(function* (number?: number) {
     const { loops } = yield* store.get;
     yield* Effect.forEach(
-      loops.filter((loop) => loop.status === "awaiting-approval" || loop.status === "failed"),
+      loops.filter(
+        (loop) =>
+          (loop.status === "awaiting-approval" || loop.status === "failed") &&
+          (number === undefined || loop.number === number),
+      ),
       (loop) =>
         loop.status === "awaiting-approval" && loop.readyReason === "passed"
           ? runDriver(loop.id)
           : readOpen(loop).pipe(
+              Effect.flatMap((open) =>
+                Option.isSome(open) && loop.status === "awaiting-approval"
+                  ? Effect.andThen(joinQueue(loop, open.value), noteNewer(loop, open.value))
+                  : Effect.void,
+              ),
               Effect.catchCause((cause) =>
                 Effect.logWarning("oper8 review loop could not check a waiting pull request", {
                   loopId: loop.id,
@@ -1325,6 +1418,7 @@ const make = Effect.gen(function* () {
       readonly reviewerThreadId: ThreadId | null;
       readonly status: "merged" | "closed";
     }> = [];
+    const changed: Array<number> = [];
     const started = yield* store.modify((state) => {
       const settings = projectOf(state, thread.projectId);
       const added: Array<O8ReviewLoop> = [];
@@ -1335,6 +1429,11 @@ const make = Effect.gen(function* () {
         const existing = loops.find((loop) => loop.id === id);
         const state_ = link.snapshot?.state;
         if (existing !== undefined) {
+          const at = link.snapshot?.updatedAt ?? null;
+          if (existing.status === "awaiting-approval" && state_ === "open" && at !== null) {
+            if (linkSeenAt.get(id) !== at) changed.push(link.number);
+            linkSeenAt.set(id, at);
+          }
           // Merged or closed on the host while the card, or the merge itself, waited.
           if (
             (existing.status === "awaiting-approval" ||
@@ -1345,7 +1444,14 @@ const make = Effect.gen(function* () {
             ended.push({ id, reviewerThreadId: existing.reviewerThreadId, status: state_ });
             loops = loops.map((loop) =>
               loop.id === id
-                ? { ...loop, status: state_, waitsForHost: false, updatedAt: createdAt }
+                ? {
+                    ...loop,
+                    status: state_,
+                    waitsForHost: false,
+                    mergeQueue: undefined,
+                    statusSince: createdAt,
+                    updatedAt: createdAt,
+                  }
                 : loop,
             );
           }
@@ -1397,6 +1503,7 @@ const make = Effect.gen(function* () {
       { discard: true },
     );
     yield* Effect.forEach(started, (loop) => runDriver(loop.id), { discard: true });
+    yield* Effect.forEach(changed, (number) => checkWaiting(number), { discard: true });
   });
 
   const setProject: ReviewLoopService["Service"]["setProject"] = Effect.fn(
@@ -1562,7 +1669,10 @@ const make = Effect.gen(function* () {
       const last = loop.rounds.at(-1);
       const note = input.note?.trim() ?? "";
       const status =
-        loop.reviewOnly === true || last === undefined || last.reviewedAt === null
+        input.toReviewer === true ||
+        loop.reviewOnly === true ||
+        last === undefined ||
+        last.reviewedAt === null
           ? "reviewing"
           : "fixing";
       const next = yield* updateLoop(loop.id, (current) => ({
@@ -1690,7 +1800,20 @@ const make = Effect.gen(function* () {
     );
     // Pull requests linked while the server was down.
     yield* forkParked(readThreads());
-    yield* forkParked(checkWaiting.pipe(Effect.repeat(Schedule.spaced(WAITING_CHECK_EVERY))));
+    yield* forkParked(checkWaiting().pipe(Effect.repeat(Schedule.spaced(WAITING_CHECK_EVERY))));
+    // An agent or another screen may have queued what waits here.
+    yield* forkParked(
+      pullRequests.subscribeRefreshEvents.pipe(
+        Stream.mapEffect(
+          ({ reason, scope }) =>
+            reason === "mutation" && scope?.reference !== undefined
+              ? checkWaiting(scope.reference.number).pipe(Effect.delay(QUEUE_SETTLES))
+              : Effect.void,
+          { concurrency: "unbounded" },
+        ),
+        Stream.runDrain,
+      ),
+    );
     const followUpPassed = store.get.pipe(
       Effect.flatMap(({ loops }) =>
         Effect.forEach(
@@ -1716,6 +1839,7 @@ const make = Effect.gen(function* () {
       approve,
       sendBack,
       putAway,
+      leaveQueue,
       answerRule: ruleOffers.answer,
     }),
     start,

@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig.ts";
+import { connectAsksFirst, turnConnect } from "./o8ConnectChoice.ts";
+import {
+  connectIsOffered,
+  hasCloudPublicConfig,
+  resolveCloudPublicConfig,
+} from "./publicConfig.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
-describe("hasCloudPublicConfig", () => {
+describe("connectIsOffered", () => {
   it("uses desktop defaults only when the frontend has no Connect deployment", () => {
     const connectConfig = {
       clerkPublishableKey: `pk_live_${btoa("clerk.example.com$")}`,
@@ -18,14 +23,14 @@ describe("hasCloudPublicConfig", () => {
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "");
     vi.stubEnv("VITE_OPER8_RELAY_URL", "");
     vi.stubGlobal("window", { desktopBridge: {} });
-    expect(hasCloudPublicConfig()).toBe(false);
+    expect(connectIsOffered()).toBe(false);
 
     vi.stubGlobal("window", { desktopBridge: { connectConfig } });
     expect(resolveCloudPublicConfig()).toMatchObject(connectConfig);
-    expect(hasCloudPublicConfig()).toBe(true);
+    expect(connectIsOffered()).toBe(true);
 
     vi.stubEnv("VITE_OPER8_RELAY_URL", "https://self-hosted.example.test");
-    expect(hasCloudPublicConfig()).toBe(false);
+    expect(connectIsOffered()).toBe(false);
     expect(resolveCloudPublicConfig().clerkPublishableKey).toBeNull();
 
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_self_hosted");
@@ -37,12 +42,36 @@ describe("hasCloudPublicConfig", () => {
     });
   });
 
+  it("stays off until the person turns it on, in a build that asks first", () => {
+    const stored = new Map<string, string>();
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
+    vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "oper8-relay");
+    vi.stubEnv("VITE_OPER8_RELAY_URL", "https://relay.example.test");
+    vi.stubGlobal("window", {
+      desktopBridge: {},
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      },
+      location: { reload: () => {} },
+    });
+    expect(connectIsOffered()).toBe(true);
+    expect(hasCloudPublicConfig()).toBe(!connectAsksFirst());
+
+    turnConnect(true);
+    expect(hasCloudPublicConfig()).toBe(true);
+
+    turnConnect(false);
+    expect(hasCloudPublicConfig()).toBe(!connectAsksFirst());
+  });
+
   it("rejects an insecure relay URL", () => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "oper8-relay");
     vi.stubEnv("VITE_OPER8_RELAY_URL", "http://relay.example.test");
 
-    expect(hasCloudPublicConfig()).toBe(false);
+    expect(connectIsOffered()).toBe(false);
   });
 
   describe("browser origins", () => {
@@ -57,7 +86,7 @@ describe("hasCloudPublicConfig", () => {
       (origin) => {
         vi.stubGlobal("window", { location: new URL(origin) });
 
-        expect(hasCloudPublicConfig()).toBe(true);
+        expect(connectIsOffered()).toBe(true);
       },
     );
 
@@ -66,14 +95,14 @@ describe("hasCloudPublicConfig", () => {
       (origin) => {
         vi.stubGlobal("window", { location: new URL(origin) });
 
-        expect(hasCloudPublicConfig()).toBe(false);
+        expect(connectIsOffered()).toBe(false);
       },
     );
 
     it("keeps production keys available in the Electron auth shell", () => {
       vi.stubGlobal("window", { location: new URL("file:///app/index.html"), desktopBridge: {} });
 
-      expect(hasCloudPublicConfig()).toBe(true);
+      expect(connectIsOffered()).toBe(true);
     });
   });
 });

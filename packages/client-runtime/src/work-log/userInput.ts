@@ -3,6 +3,8 @@ import type { UserInputAttachmentAnswerPayload } from "@oper8/contracts/provider
 import { questionAnswerEntries } from "@oper8/shared/questionAnswers";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { isO8AskRequest } from "../state/o8AskQuestion.ts";
+
 export function userInputRequestQuestions(item: OrchestrationV2TurnItem | undefined) {
   return item?.type === "user_input_request" ? item.questions : undefined;
 }
@@ -29,9 +31,16 @@ export function getQuestionAnswerHistory(
   return { entries, preview: preview.replace(/\s+/g, " ").trim() };
 }
 
+/** The questions on one line, without the marks that style them. Of an ask only its title. */
 export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload): string {
+  const isAsk = isO8AskRequest(answer.requestId);
   return Object.values(answer.questionTextById ?? {})
-    .map((text) => text.replace(/\s+/g, " ").trim())
+    .map((text) =>
+      (isAsk ? (text.trim().split("\n", 1)[0] ?? "") : text)
+        .replace(/\*\*(\S|\S.*?\S)\*\*/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
     .filter(Boolean)
     .join(" · ");
 }

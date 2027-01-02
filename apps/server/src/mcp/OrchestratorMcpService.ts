@@ -131,6 +131,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { o8ThreadInCharge } from "../o8/extensionApi.ts";
 import { titleOfBrief, withOwnWords } from "../o8OwnWords/ownWords.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -4773,7 +4774,11 @@ const make = Effect.gen(function* () {
         ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),
       });
     }),
-    sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
+    sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, request) {
+      // An agent that knows a chat by its old id still reaches the one that works on.
+      const inCharge = yield* o8ThreadInCharge(request.threadId);
+      const input =
+        inCharge === scope.thread?.threadId ? request : { ...request, threadId: inCharge };
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);

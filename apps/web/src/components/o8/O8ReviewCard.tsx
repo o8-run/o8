@@ -4,27 +4,25 @@ import {
   describeO8Review,
   dismissedO8ReviewsAtom,
   type EnvironmentO8Review,
+  isO8ReviewListed,
+  o8ReviewHeadline,
   withO8ReviewDismissed,
 } from "@oper8/client-runtime/o8-reviews";
+import { o8MergeStageOf, type O8QueuedMerge } from "@oper8/client-runtime/state/o8-merge-queue";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@oper8/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@oper8/contracts/environment";
-import {
-  type O8ReviewFinding,
-  type O8ReviewFix,
-  type O8ReviewLoop,
-  type O8ReviewRound,
-  o8ReviewTestRuns,
-} from "@oper8/contracts/o8ReviewLoop";
-import { useGT, useMessages } from "gt-react";
+import type { O8ReviewLoop } from "@oper8/contracts/o8ReviewLoop";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { useEnvironmentProviders } from "../../state/environments";
 import { o8ReviewLoop } from "../../state/o8ReviewLoop";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -34,7 +32,9 @@ import { HoldButton } from "../ui/hold-button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { ReviewFacts } from "./ReviewFacts";
 import { ReviewPictures } from "./ReviewPictures";
+import { ReviewPoints } from "./ReviewPoints";
 
 const DOT: Record<O8ReviewLoop["status"], string> = {
   reviewing: "bg-info",
@@ -46,30 +46,21 @@ const DOT: Record<O8ReviewLoop["status"], string> = {
   failed: "bg-destructive",
 };
 /** Green can go in, amber needs a decision, blue is an agent's move. */
-export const reviewDot = ({ status, readyReason, mergesItself }: O8ReviewLoop) =>
+export const reviewDot = ({ status, readyReason, mergesItself, newerSha }: O8ReviewLoop) =>
   status !== "awaiting-approval"
     ? DOT[status]
     : mergesItself === true
       ? "bg-info"
-      : readyReason === "passed"
+      : readyReason === "passed" && newerSha === undefined
         ? "bg-success"
         : DOT[status];
 
-const shortSha = (sha: string | null) => (sha === null ? "" : sha.slice(0, 7));
-
 /** Opens something in the thread's side panel; the card stays where it is. */
-function PanelLink(props: {
-  readonly onOpen: () => void;
-  readonly children: ReactNode;
-  readonly mono?: boolean;
-}) {
+function PanelLink(props: { readonly onOpen: () => void; readonly children: ReactNode }) {
   return (
     <button
       type="button"
-      className={cn(
-        "cursor-pointer underline-offset-2 hover:text-foreground hover:underline",
-        props.mono ? "font-mono" : null,
-      )}
+      className="cursor-pointer underline-offset-2 hover:text-foreground hover:underline"
       onClick={props.onOpen}
     >
       {props.children}
@@ -77,183 +68,156 @@ function PanelLink(props: {
   );
 }
 
-export function useReviewStatusLabel(loop: O8ReviewLoop) {
+/** Where a merge stands on its way in. */
+export function useMergeStageText({ stage, position }: Pick<O8QueuedMerge, "stage" | "position">) {
   const gt = useGT();
-  const round = loop.rounds.length;
-  switch (loop.status) {
-    case "reviewing":
-      return gt`Reviewing, round ${{ round }}`;
-    case "fixing":
-      return gt`Author fixing round ${{ round }}`;
-    case "awaiting-approval":
-      if (o8ReviewTestRuns(loop)) return gt`Testing before it merges`;
-      if (loop.mergesItself === true) return gt`Merges when its checks pass`;
-      return loop.readyReason === "rounds-ran-out"
-        ? loop.reviewOnly === true
-          ? gt`Changes needed`
-          : gt`Rounds ran out`
-        : loop.readyReason === "author-pushed-nothing"
-          ? gt`Author pushed nothing`
-          : gt`Ready to merge`;
-    case "merging":
-      return loop.waitsForHost === true ? gt`Waiting to merge` : gt`Merging`;
+  switch (stage) {
+    case "checks":
+      return gt`Goes in when its checks pass`;
+    case "waits":
+      return position === null ? gt`Waits its turn` : gt`Number ${{ position }} in line`;
+    case "testing":
+      return gt`Being tested before it goes in`;
+    case "going-in":
+      return gt`Going in now`;
+    case "stuck":
+      return gt`Its host cannot merge it`;
     case "merged":
-      return loop.mergesItself === true ? gt`Merged on its own` : gt`Merged`;
+      return gt`Merged`;
+  }
+}
+
+/** Takes a merge back that its host has not done yet. */
+export function LeaveQueueButton(props: {
+  readonly loop: O8ReviewLoop;
+  readonly actions: Pick<ReturnType<typeof useReviewActions>, "leaveQueue" | "canLeaveQueue">;
+  readonly size: "xs" | "sm" | "compact";
+}) {
+  const { loop, actions } = props;
+  const gt = useGT();
+  return loop.status === "merging" && loop.waitsForHost === true ? (
+    <Button
+      size={props.size}
+      variant="outline"
+      disabled={!actions.canLeaveQueue}
+      onClick={() => void actions.leaveQueue()}
+    >
+      {loop.mergeQueue === undefined ? gt`Don't merge it yet` : gt`Take it out of the queue`}
+    </Button>
+  ) : null;
+}
+
+/** Whose turn it is and what is left, or how it ended, in a few words. */
+function useReviewHeadline(loop: O8ReviewLoop): string {
+  const gt = useGT();
+  const merge = useMergeStageText({
+    stage: o8MergeStageOf(loop),
+    position: loop.mergeQueue?.position ?? null,
+  });
+  const headline = o8ReviewHeadline(loop);
+  switch (headline.says) {
+    case "reading":
+      return gt`Being reviewed`;
+    case "checking-fixes":
+      return gt`Checking the fixes`;
+    case "fixing":
+      return headline.count === 0
+        ? gt`Being fixed`
+        : gt`${plural(
+            { count: headline.count },
+            {
+              one: part`Fixing ${{ count: headline.count }} thing`,
+              other: part`Fixing ${{ count: headline.count }} things`,
+            },
+          )}`;
+    case "repairing":
+      return headline.kind === "conflict" ? gt`Settling a conflict` : gt`Fixing a failed check`;
+    case "testing":
+      return gt`Testing before it merges`;
+    case "merges-itself":
+      return gt`Merges when its checks pass`;
+    case "changed-since":
+      return gt`New changes, not checked yet`;
+    case "nothing-changed":
+      return gt`Its author changed nothing`;
+    case "needs-you":
+      return gt`Needs your decision`;
+    case "left":
+      return gt`${plural(
+        { count: headline.count },
+        {
+          one: part`${{ count: headline.count }} thing left to fix`,
+          other: part`${{ count: headline.count }} things left to fix`,
+        },
+      )}`;
+    case "small-left":
+      return gt`${plural(
+        { count: headline.count },
+        {
+          one: part`Ready to merge, ${{ count: headline.count }} small note`,
+          other: part`Ready to merge, ${{ count: headline.count }} small notes`,
+        },
+      )}`;
+    case "ready":
+      return gt`Ready to merge`;
+    case "merging":
+      return merge;
+    case "merged":
+      return gt`Merged`;
+    case "merged-itself":
+      return gt`Merged on its own`;
     case "closed":
       return gt`Closed`;
-    case "failed":
+    case "stopped":
       return gt`Stopped`;
   }
 }
 
-function FixLine({ fix }: { readonly fix: O8ReviewFix | undefined }) {
-  const gt = useGT();
+/** The headline, and since when an agent has been at it. */
+export function ReviewHeadline({ loop }: { readonly loop: O8ReviewLoop }) {
+  const headline = useReviewHeadline(loop);
+  const works = loop.status === "reviewing" || loop.status === "fixing";
+  const since = useRelativeTimeState(works ? (loop.statusSince ?? null) : null);
+  return since.status === "relative" ? `${headline} · ${since.value}` : headline;
+}
+
+/** What the change does, three lines of it until it is clicked. */
+function Summary({ text }: { readonly text: string }) {
+  const [whole, setWhole] = useState(false);
   return (
-    <p className="mt-1 text-xs font-light text-muted-foreground">
-      {fix === undefined
-        ? gt`No answer`
-        : fix.outcome === "fixed"
-          ? gt`Fixed. ${{ how: fix.how }}`
-          : gt`Declined. ${{ how: fix.how }}`}
-    </p>
+    <button
+      type="button"
+      aria-expanded={whole}
+      dir="auto"
+      className={cn(
+        "mx-4 mb-2 cursor-pointer text-start text-sm leading-5 font-light whitespace-pre-line text-muted-foreground",
+        whole ? null : "line-clamp-3",
+      )}
+      onClick={() => setWhole(!whole)}
+    >
+      {text}
+    </button>
   );
 }
 
-function FindingRow(props: {
-  readonly finding: O8ReviewFinding;
-  readonly fix: O8ReviewFix | undefined;
-  readonly answered: boolean;
-  readonly onOpenFile: (file: string, line: number | undefined) => void;
-}) {
-  const { finding } = props;
+/** What the answers to a review are called. */
+export function useAnswerWords(loop: O8ReviewLoop) {
   const gt = useGT();
-  const where =
-    finding.file === undefined
-      ? null
-      : `${finding.file}${finding.line === undefined ? "" : `:${finding.line}`}`;
-  return (
-    <li className="py-1.5">
-      <p className="text-sm leading-snug font-light">
-        <span
-          className={cn(
-            "mr-1.5 text-xs",
-            finding.severity === "blocker"
-              ? "text-destructive-foreground"
-              : finding.severity === "major"
-                ? "text-warning-foreground"
-                : "text-muted-foreground",
-          )}
-        >
-          {finding.severity}
-        </span>
-        {finding.title}
-        {where === null ? null : (
-          <span className="ml-1.5 text-2xs text-muted-foreground">
-            <PanelLink mono onOpen={() => props.onOpenFile(finding.file!, finding.line)}>
-              {where}
-            </PanelLink>
-          </span>
-        )}
-      </p>
-      <p className="mt-0.5 text-xs font-light text-muted-foreground">{finding.detail}</p>
-      {finding.rule === undefined ? null : (
-        <p className="mt-0.5 text-xs font-light text-muted-foreground">
-          {gt`Your rule: “${{ rule: finding.rule.quote }}”`}
-          <span className="ml-1.5 text-2xs">
-            <PanelLink mono onOpen={() => props.onOpenFile(finding.rule!.source, undefined)}>
-              {finding.rule.source}
-            </PanelLink>
-          </span>
-        </p>
-      )}
-      {props.answered ? <FixLine fix={props.fix} /> : null}
-    </li>
-  );
-}
-
-function RoundBlock({
-  round,
-  reviewOnly,
-  onOpenFile,
-}: {
-  readonly round: O8ReviewRound;
-  readonly reviewOnly: boolean;
-  readonly onOpenFile: (file: string, line: number | undefined) => void;
-}) {
-  const gt = useGT();
-  const verdict =
-    round.verdict === null ? gt`Reviewing` : round.verdict === "pass" ? gt`Passed` : gt`Changes`;
-  return (
-    <div className="px-4 py-2">
-      <p className="text-3xs font-light tracking-wide text-muted-foreground uppercase">
-        {gt`Round ${{ round: round.round }}`} · {shortSha(round.reviewedSha)} · {verdict}
-      </p>
-      {round.summary.trim() === "" ? null : (
-        <p className="mt-1 text-sm leading-snug font-light">{round.summary}</p>
-      )}
-      {round.asked === undefined ? null : (
-        <p className="mt-1 text-xs font-light text-muted-foreground">
-          <span
-            className={cn(
-              round.asked.met === "yes"
-                ? "text-success-foreground"
-                : round.asked.met === "partly"
-                  ? "text-warning-foreground"
-                  : "text-destructive-foreground",
-            )}
-          >
-            {round.asked.met === "yes"
-              ? gt`Does what you asked`
-              : round.asked.met === "partly"
-                ? gt`Does part of what you asked`
-                : gt`Does not do what you asked`}
-          </span>
-          {round.asked.met === "yes" || round.asked.note.trim() === ""
-            ? null
-            : ` · ${round.asked.note}`}
-        </p>
-      )}
-      {round.findings.length === 0 ? null : (
-        <ul className="m-0 list-none p-0">
-          {round.findings.map((finding) => (
-            <FindingRow
-              key={finding.id}
-              finding={finding}
-              fix={round.fixes.find((fix) => fix.findingId === finding.id)}
-              answered={round.fixedAt !== null}
-              onOpenFile={onOpenFile}
-            />
-          ))}
-        </ul>
-      )}
-      {round.sendBackNote === undefined ? null : (
-        <p className="mt-1 text-xs font-light text-muted-foreground">
-          {reviewOnly
-            ? gt`Your note: ${{ note: round.sendBackNote }}`
-            : gt`Sent back: ${{ note: round.sendBackNote }}`}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** How the project's own test of the change went, unless the reason above already says it. */
-function TestLine({ loop }: { readonly loop: O8ReviewLoop }) {
-  const gt = useGT();
-  const { test } = loop;
-  if (test === undefined || test.headSha !== loop.headSha) return null;
-  const command = <code className="font-mono text-2xs">{test.command}</code>;
-  return (
-    <p className="px-4 pb-2 text-xs font-light text-muted-foreground">
-      {test.outcome === null
-        ? gt`Testing it with the newest version of the project`
-        : test.outcome === "passed"
-          ? gt`Passed its test with the newest version of the project`
-          : gt`Did not pass its test`}
-      {" · "}
-      {command}
-    </p>
-  );
+  const { waiting, changed, hasOpen } = describeO8Review(loop);
+  const fixes = !waiting || (hasOpen && !changed);
+  return {
+    checkNew: gt`Check again`,
+    again: !waiting
+      ? gt`Try again`
+      : loop.reviewOnly === true
+        ? gt`Review again`
+        : fixes
+          ? gt`Have it fixed`
+          : gt`Send back`,
+    ask: fixes
+      ? gt`Anything to add? You can leave this empty.`
+      : gt`What should change? You can leave this empty.`,
+  };
 }
 
 /** What the owner can do about a review, with the note they are writing for it. */
@@ -266,6 +230,10 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
   const maySendBack = useAtomValue(o8ReviewLoop.sendBack.permissionAtom(environmentId));
   const runApprove = useAtomCommand(o8ReviewLoop.approve, { label: "oper8 review approve" });
   const runSendBack = useAtomCommand(o8ReviewLoop.sendBack, { label: "oper8 review send back" });
+  const mayLeaveQueue = useAtomValue(o8ReviewLoop.leaveQueue.permissionAtom(environmentId));
+  const runLeaveQueue = useAtomCommand(o8ReviewLoop.leaveQueue, {
+    label: "oper8 review leave queue",
+  });
 
   /** Whether it worked; says why when it did not. */
   const report = (title: string, result: Awaited<ReturnType<typeof runApprove>>) => {
@@ -282,7 +250,7 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
     return false;
   };
 
-  const { risk } = describeO8Review(loop);
+  const { risk, changed } = describeO8Review(loop);
   const mergeQuestion = () => {
     const { repository, number } = loop;
     const question = gt`Merge #${{ number }} into ${{ repository }}?`;
@@ -313,20 +281,33 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
       : null;
   };
 
-  const sendBack = async () => {
+  const startAgain = async (
+    title: string,
+    what: Omit<Parameters<typeof runSendBack>[0]["input"], "loopId">,
+  ) => {
     if (busy) return false;
     setBusy(true);
-    const text = note?.trim() ?? "";
-    const result = await runSendBack({
-      environmentId,
-      input: { loopId: loop.id, ...(text === "" ? {} : { note: text }) },
-    });
+    const result = await runSendBack({ environmentId, input: { loopId: loop.id, ...what } });
     setBusy(false);
     if (result._tag === "Success") setNote(null);
-    return report(
+    return report(title, result);
+  };
+  const sendBack = () => {
+    const text = note?.trim() ?? "";
+    return startAgain(
       loop.reviewOnly === true ? gt`Could not start the review` : gt`Could not send it back`,
-      result,
+      text === "" ? {} : { note: text },
     );
+  };
+  /** Has the reviewer read what came in since, without asking the author for anything. */
+  const checkNew = () => startAgain(gt`Could not start the review`, { toReviewer: true });
+
+  const leaveQueue = async () => {
+    if (busy) return false;
+    setBusy(true);
+    const result = await runLeaveQueue({ environmentId, input: { loopId: loop.id } });
+    setBusy(false);
+    return report(gt`Could not take it out`, result);
   };
 
   return {
@@ -334,9 +315,12 @@ export function useReviewActions(environmentId: EnvironmentId, loop: O8ReviewLoo
     setNote,
     approve,
     sendBack,
+    checkNew,
+    leaveQueue,
+    canLeaveQueue: !busy && mayLeaveQueue,
     mergeQuestion: mergeQuestion(),
     /** Nothing speaks against merging, so there is nothing to read first. */
-    mergeIsClean: risk === null,
+    mergeIsClean: risk === null && !changed,
     canApprove: !busy && mayApprove && loop.headSha !== null,
     canSendBack: !busy && maySendBack,
   };
@@ -361,7 +345,7 @@ export interface ReviewLinks {
   readonly openAuthor: (() => void) | null;
 }
 
-/** Why a review stopped or waits, then what it found, newest round first. */
+/** What the change does, why its review waits, what is left, and then what is behind it. */
 export function ReviewRounds(props: {
   readonly environmentId: EnvironmentId;
   readonly loop: O8ReviewLoop;
@@ -371,6 +355,7 @@ export function ReviewRounds(props: {
   const gt = useGT();
   const reviewerName = useReviewerName(environmentId, loop);
   const reviewedBy = reviewerName === null ? null : gt`reviewed by ${{ reviewer: reviewerName }}`;
+  const { facts, summary } = describeO8Review(loop);
 
   const meta: Array<{ readonly key: string; readonly node: ReactNode }> = [
     loop.changes === undefined
@@ -385,10 +370,6 @@ export function ReviewRounds(props: {
             </PanelLink>
           ),
         },
-    // Each round names the commit it read; the head only adds something once it moved on.
-    loop.headSha !== null && loop.headSha !== loop.rounds.at(-1)?.reviewedSha
-      ? { key: "sha", node: shortSha(loop.headSha) }
-      : null,
     reviewedBy === null
       ? null
       : {
@@ -410,18 +391,14 @@ export function ReviewRounds(props: {
 
   return (
     <div className="pb-1">
-      {loop.error === null ? null : (
-        <p
-          className={cn(
-            "px-4 pb-2 text-xs font-light",
-            // A passed review that waits for its owner has nothing wrong with it.
-            loop.status === "failed" ? "text-destructive-foreground" : "text-warning-foreground",
-          )}
-        >
-          {loop.error}
-        </p>
-      )}
-      <TestLine loop={loop} />
+      {summary === "" ? null : <Summary text={summary} />}
+      <ReviewFacts
+        facts={facts.filter((fact) => !isO8ReviewListed(fact))}
+        reviewer={reviewerName}
+        className="px-4 pb-2 font-light"
+      />
+      <ReviewPoints loop={loop} onOpenFile={links.openFile} />
+      <ReviewPictures environmentId={environmentId} loop={loop} className="px-4 pb-2 font-light" />
       {meta.length === 0 ? null : (
         <p className="px-4 pb-2 text-2xs font-light text-muted-foreground">
           {meta.map(({ key, node }, index) => (
@@ -432,15 +409,6 @@ export function ReviewRounds(props: {
           ))}
         </p>
       )}
-      <ReviewPictures environmentId={environmentId} loop={loop} className="px-4 pb-2 font-light" />
-      {loop.rounds.toReversed().map((round) => (
-        <RoundBlock
-          key={round.round}
-          round={round}
-          reviewOnly={loop.reviewOnly === true}
-          onOpenFile={links.openFile}
-        />
-      ))}
     </div>
   );
 }
@@ -455,8 +423,16 @@ export function ReviewAnswer(props: {
   const { loop, actions } = props;
   const { note, setNote } = actions;
   const gt = useGT();
-  const waiting = loop.status === "awaiting-approval";
+  const words = useAnswerWords(loop);
+  const { waiting, changed } = describeO8Review(loop);
   const passed = loop.readyReason === "passed";
+  if (loop.status === "merging" && loop.waitsForHost === true) {
+    return (
+      <div className="flex justify-end px-4 pt-1 pb-2">
+        <LeaveQueueButton loop={loop} actions={actions} size="compact" />
+      </div>
+    );
+  }
   if (!waiting && loop.status !== "failed") return null;
   return (
     <div className="flex flex-col gap-2 px-4 pt-1 pb-2">
@@ -466,23 +442,44 @@ export function ReviewAnswer(props: {
           aria-label={
             loop.reviewOnly === true ? gt`Note for the reviewer` : gt`Note for the author`
           }
-          placeholder={gt`What should change? You can leave this empty.`}
+          placeholder={words.ask}
           rows={2}
           value={note}
           onChange={(event) => setNote(event.currentTarget.value)}
         />
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button
-          size="compact"
-          variant="outline"
-          disabled={!actions.canSendBack}
-          onClick={() => (note === null ? setNote("") : void actions.sendBack())}
-        >
-          {note !== null ? gt`Send` : loop.reviewOnly === true ? gt`Review again` : gt`Send back`}
-        </Button>
-        {!waiting ||
-        (passed && props.passedMergesElsewhere === true) ? null : actions.mergeIsClean ? (
+        {waiting && !changed && !passed ? (
+          <Button
+            size="compact"
+            variant="outline"
+            disabled={!actions.canApprove}
+            onClick={() => void actions.approve()}
+          >
+            {gt`Merge anyway`}
+          </Button>
+        ) : null}
+        {changed && loop.reviewOnly === true ? null : (
+          <Button
+            size="compact"
+            variant={passed || changed ? "outline" : "default"}
+            disabled={!actions.canSendBack}
+            onClick={() => (note === null ? setNote("") : void actions.sendBack())}
+          >
+            {note === null ? words.again : gt`Send`}
+          </Button>
+        )}
+        {changed ? (
+          <Button
+            size="compact"
+            disabled={!actions.canSendBack}
+            onClick={() => void actions.checkNew()}
+          >
+            {words.checkNew}
+          </Button>
+        ) : !waiting ||
+          !passed ||
+          props.passedMergesElsewhere === true ? null : actions.mergeIsClean ? (
           <HoldButton
             key={loop.headSha}
             size="compact"
@@ -494,11 +491,10 @@ export function ReviewAnswer(props: {
         ) : (
           <Button
             size="compact"
-            variant={passed ? "default" : "outline"}
             disabled={!actions.canApprove}
             onClick={() => void actions.approve()}
           >
-            {passed ? gt`Approve & merge` : gt`Merge anyway`}
+            {gt`Approve & merge`}
           </Button>
         )}
       </div>

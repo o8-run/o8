@@ -298,6 +298,19 @@ export const NotificationMode = Schema.Literals([
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
 
+export const NotificationSound = Schema.Literals([
+  "marimba",
+  "kalimba",
+  "piano",
+  "harp",
+  "glass",
+  "bowl",
+  "wood",
+  "drop",
+  "classic",
+]);
+export type NotificationSound = typeof NotificationSound.Type;
+
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
 const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
@@ -465,6 +478,9 @@ const SavedTelemetryTier = Schema.Unknown.pipe(
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
+  ),
+  notificationSound: NotificationSound.pipe(
+    Schema.withDecodingDefault(Effect.succeed("marimba" as const)),
   ),
   hostRequestNotificationsEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),

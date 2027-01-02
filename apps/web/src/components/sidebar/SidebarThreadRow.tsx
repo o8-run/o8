@@ -1915,9 +1915,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
           : "[contain-intrinsic-size:auto_--spacing(9)]",
     );
-    // Outline rows show no time, so the hover controls take their own room instead of covering
-    // the traits at the end of the line.
+    // An outline row's time is narrower than its hover controls, so they take their own room
+    // instead of covering the traits at the end of the line.
     const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
+    const rowTime =
+      outline && !shows("time") ? null : (
+        <RelativeTimeLabel
+          timestamp={
+            variantAction === "unsettle"
+              ? resolveSettledThreadTimestamp(thread)
+              : resolveThreadActivityTimestamp(thread)
+          }
+        />
+      );
     // The label only steps aside for a control that takes its place.
     const hoverControlRenders =
       variantAction === "unsnooze"
@@ -2077,7 +2087,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     </span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone.
+                    // Outline rows keep the room for the title: the icon stands in for the words, and
+                    // the time stays to tell the group's threads apart.
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 text-xs font-medium",
@@ -2085,19 +2096,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : topStatus.label}
+                      {outline ? rowTime : topStatus.label}
                     </span>
-                  ) : outline ? null : (
-                    <span className="text-xs">
-                      <RelativeTimeLabel
-                        timestamp={
-                          variantAction === "unsettle"
-                            ? resolveSettledThreadTimestamp(thread)
-                            : resolveThreadActivityTimestamp(thread)
-                        }
-                      />
-                    </span>
-                  )}
+                  ) : rowTime ? (
+                    <span className="text-xs">{rowTime}</span>
+                  ) : null}
                 </span>
                 {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
                   <button

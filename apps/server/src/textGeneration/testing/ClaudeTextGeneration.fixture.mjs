@@ -53,7 +53,31 @@ if (cwdMustNotBe && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(c
 }
 
 let stdinContent = "";
-if (!process.stdin.isTTY) {
+if (process.env.OPER8_FAKE_CLAUDE_INTERACTIVE === "1") {
+  let pending = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    pending += chunk;
+    for (;;) {
+      const newline = pending.indexOf("\n");
+      if (newline < 0) break;
+      const line = pending.slice(0, newline);
+      pending = pending.slice(newline + 1);
+      if (!line.trim()) continue;
+      const message = JSON.parse(line);
+      const content = message.message.content;
+      const transcript = content.match(/^<transcript>\n([\s\S]*)\n<\/transcript>$/)?.[1] ?? content;
+      process.stdout.write(
+        JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: `polished:${transcript}`,
+        }) + "\n",
+      );
+    }
+  });
+} else if (!process.stdin.isTTY) {
   const chunks = [];
   for await (const chunk of process.stdin) {
     chunks.push(chunk);

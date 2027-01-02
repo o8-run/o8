@@ -189,18 +189,16 @@ vi.mock("@oper8/client-runtime/voice-input", async (importOriginal) => ({
       };
     }),
   ),
-  postProcessEnvironmentTranscript: (
-    prepared: PreparedConnection,
-    transcript: string,
-    draft: unknown,
-    options: SpeechPostProcessingOptions,
-  ) =>
-    Effect.sync(() => {
+  prepareTranscriptCleanup: (prepared: PreparedConnection) => ({
+    hear: () => {},
+    discard: () => {},
+    process: async (transcript: string, draft: unknown, options: SpeechPostProcessingOptions) => {
       mocks.cleanupCalls.push(prepared.environmentId);
       mocks.cleanupDraft(draft);
       mocks.cleanupOptions.push(options);
-      return { text: `Cleaned ${transcript}` };
-    }),
+      return `Cleaned ${transcript}`;
+    },
+  }),
 }));
 vi.mock("./appleSpeech", () => ({
   useAppleSpeechLocales: () => (mocks.appleSpeech ? ["en-US"] : []),

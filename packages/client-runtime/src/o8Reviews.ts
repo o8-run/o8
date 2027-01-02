@@ -1,12 +1,16 @@
 import type { AssetResource } from "@oper8/contracts/assets";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import {
+  type O8ReviewFinding,
+  type O8ReviewFix,
   type O8ReviewLoop,
   type O8ReviewPicture,
   type O8ReviewRepair,
+  type O8ReviewRound,
   type O8ReviewTest,
   type O8RuleOffer,
   o8ReviewPicturesNow,
+  o8ReviewRepairNow,
   o8ReviewTestRuns,
 } from "@oper8/contracts/o8ReviewLoop";
 import * as Atom from "effect/reactivity/Atom";
@@ -100,12 +104,17 @@ export type O8ReviewFact = { readonly tone: "good" | "waits" | "bad" | "small" }
       readonly kind: O8ReviewRepair["kind"];
       readonly how: string | null;
     }
+  | { readonly says: "changed-since" }
   | { readonly says: "reason"; readonly text: string; readonly details: string }
 );
 
 /** Only open findings and missed mistakes come more than once. */
 export const o8ReviewFactKey = (fact: O8ReviewFact) =>
   fact.says === "open" ? fact.id : fact.says === "break-missed" ? fact.what : fact.says;
+
+/** What a card that lists every finding, under a headline that counts them, says already. */
+export const isO8ReviewListed = ({ says }: O8ReviewFact) =>
+  says === "open" || says === "more-open" || says === "found" || says === "changed-since";
 
 const OPEN_FINDINGS_SHOWN = 3;
 
@@ -130,6 +139,8 @@ export function describeO8Review(loop: O8ReviewLoop) {
   const repair = loop.repairs?.findLast(({ headSha }) => headSha === loop.headSha);
 
   const facts: Array<O8ReviewFact> = [];
+  const changed = waiting && loop.newerSha !== undefined;
+  if (changed) facts.push({ tone: "waits", says: "changed-since" });
   if (test !== undefined && !(testFailed && reasonIsTest)) {
     facts.push({
       tone: test.outcome === null ? "waits" : testFailed ? "bad" : "good",
@@ -174,6 +185,10 @@ export function describeO8Review(loop: O8ReviewLoop) {
   }
   return {
     waiting,
+    /** Newer commits came in, so there is nothing to merge before they are reviewed. */
+    changed,
+    /** The last round left something without a fix. */
+    hasOpen: open.length > 0,
     /** What a merge now would do in spite of. Null is a clean pass. */
     risk: !passed
       ? ("not-passed" as const)
@@ -182,10 +197,114 @@ export function describeO8Review(loop: O8ReviewLoop) {
         : o8ReviewTestRuns(loop)
           ? ("test-runs" as const)
           : null,
-    summary: last?.summary.trim() ?? "",
+    /** Empty once it changed: the review speaks of what was there before. */
+    summary: changed ? "" : (last?.summary.trim() ?? ""),
     facts,
     /** The chat to read about it in. */
     chat: loop.reviewOnly === true ? loop.reviewerThreadId : loop.authorThreadId,
+  };
+}
+
+/** Whose turn a review is, or how it ended, in the one line that matters most. */
+export type O8ReviewHeadline =
+  | { readonly says: "reading" | "checking-fixes" | "testing" | "merges-itself" }
+  | { readonly says: "fixing"; readonly count: number }
+  | { readonly says: "repairing"; readonly kind: O8ReviewRepair["kind"] }
+  | { readonly says: "changed-since" | "nothing-changed" | "needs-you" | "ready" }
+  /** "small" are notes on a pass: it may merge with them. */
+  | { readonly says: "left" | "small-left"; readonly count: number }
+  | { readonly says: "merging" | "merged" | "merged-itself" | "closed" | "stopped" };
+
+/** The last round with a verdict: the one being read has nothing to tell yet. */
+const lastRead = ({ rounds }: O8ReviewLoop) => rounds.findLast(({ verdict }) => verdict !== null);
+
+const fixOf = ({ fixes }: O8ReviewRound, { id }: O8ReviewFinding) =>
+  fixes.find(({ findingId }) => findingId === id);
+
+export function o8ReviewHeadline(loop: O8ReviewLoop): O8ReviewHeadline {
+  const last = lastRead(loop);
+  const open = last?.findings.filter((finding) => fixOf(last, finding)?.outcome !== "fixed") ?? [];
+  switch (loop.status) {
+    case "reviewing":
+      return { says: last === undefined ? "reading" : "checking-fixes" };
+    case "fixing": {
+      const repair = o8ReviewRepairNow(loop);
+      return repair === null
+        ? { says: "fixing", count: last?.findings.length ?? 0 }
+        : { says: "repairing", kind: repair.kind };
+    }
+    case "awaiting-approval":
+      if (loop.newerSha !== undefined) return { says: "changed-since" };
+      if (o8ReviewTestRuns(loop)) return { says: "testing" };
+      if (loop.mergesItself === true) return { says: "merges-itself" };
+      if (loop.readyReason === "author-pushed-nothing") return { says: "nothing-changed" };
+      if (loop.readyReason === "passed") {
+        if (loop.error !== null) return { says: "needs-you" };
+        return open.length === 0 ? { says: "ready" } : { says: "small-left", count: open.length };
+      }
+      return open.length === 0 ? { says: "needs-you" } : { says: "left", count: open.length };
+    case "merging":
+      return { says: "merging" };
+    case "merged":
+      return { says: loop.mergesItself === true ? "merged-itself" : "merged" };
+    case "closed":
+      return { says: "closed" };
+    case "failed":
+      return { says: "stopped" };
+  }
+}
+
+/** One thing a review found, and what became of it. */
+export interface O8ReviewPoint {
+  readonly finding: O8ReviewFinding;
+  readonly fix: O8ReviewFix | undefined;
+  /**
+   * "checking": newer commits may have settled it, and nobody has looked yet. "settled": a later
+   * round looked and did not bring it up again, which the reviewer must do with what still stands.
+   */
+  readonly state: "open" | "fixing" | "checking" | "fixed" | "declined" | "settled";
+}
+
+const SEVERITY_ORDER: Record<O8ReviewFinding["severity"], number> = {
+  blocker: 0,
+  major: 1,
+  minor: 2,
+};
+
+/** A review in the order its owner reads it: the last round, then what is behind it. */
+export function readO8Review(loop: O8ReviewLoop) {
+  const now = lastRead(loop);
+  const unanswered =
+    loop.status === "fixing" && o8ReviewRepairNow(loop) === null
+      ? "fixing"
+      : loop.status === "reviewing" || loop.newerSha !== undefined
+        ? "checking"
+        : "open";
+  const read = (round: O8ReviewRound) => ({
+    round,
+    points: round.findings
+      .map((finding): O8ReviewPoint => {
+        const fix = fixOf(round, finding);
+        return {
+          finding,
+          fix,
+          state: fix?.outcome ?? (round === now ? unanswered : "settled"),
+        };
+      })
+      .sort(
+        (left, right) =>
+          SEVERITY_ORDER[left.finding.severity] - SEVERITY_ORDER[right.finding.severity],
+      ),
+  });
+  const earlier = loop.rounds
+    .filter((round) => round !== now && round.verdict !== null)
+    .map(read)
+    .reverse();
+  return {
+    now: now === undefined ? null : read(now),
+    /** Newest first. */
+    earlier,
+    earlierCount: earlier.reduce((sum, { points }) => sum + points.length, 0),
   };
 }
 

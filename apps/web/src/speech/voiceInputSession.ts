@@ -1,5 +1,7 @@
 import {
+  leaveToTranscriptCleanup,
   postProcessEnvironmentTranscript,
+  prepareTranscriptCleanup,
   VoiceInputController,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
@@ -154,24 +156,30 @@ export class VoiceInputSession {
   private readonly levelListeners = new Set<() => void>();
   private disposed = false;
   private onSpeechStatus: ((status: EnvironmentSpeechStatus) => void) | undefined;
+  private readonly hasAudioConsent: () => boolean;
+  private recordingPreferences:
+    | {
+        readonly cleanup: SpeechPostProcessingOptions | null;
+        readonly cleanupGrant: string | null;
+        readonly cleanupPrepared: PreparedConnection | null;
+      }
+    | undefined;
+  private cleanupPreparation: ReturnType<typeof prepareTranscriptCleanup> | null = null;
 
   constructor(key: SessionKey) {
     this.key = key;
     const hasAudioConsent = key.grantId ? bindAudioGrant(key.grantId) : () => false;
-    let recordingPreferences:
-      | {
-          readonly cleanup: SpeechPostProcessingOptions | null;
-          readonly cleanupGrant: string | null;
-          readonly cleanupPrepared: PreparedConnection | null;
-        }
-      | undefined;
+    this.hasAudioConsent = hasAudioConsent;
     const platformInput = {
       hasAudioConsent,
       getStatusListener: () => this.onSpeechStatus,
       getStreamingEnabled: () =>
         this.target?.readContext().clientSettings.speechStreaming ??
         DEFAULT_CLIENT_SETTINGS.speechStreaming,
-      getPartialText: () => this.target?.readContext().partialText ?? true,
+      // Cleanup works along with the live words, shown or not.
+      getPartialText: () =>
+        Boolean(this.recordingPreferences?.cleanup) ||
+        (this.target?.readContext().partialText ?? true),
       getTranscriptionOptions: (): SpeechTranscriptionOptions => {
         const context = this.target?.readContext();
         if (!context) throw translatableError(msg("Voice input has no draft to record into."));
@@ -184,23 +192,27 @@ export class VoiceInputSession {
           project: context.projectWords,
           hints: [cue, context.projectName ?? ""],
         });
-        recordingPreferences = {
+        const cleanup = cleanupEnabled
+          ? {
+              speechCustomWords,
+              speechPostProcessingPrompt: settings.speechPostProcessingPrompt,
+              ...(cue.trim() ? { speechCorrectionWord: cue } : {}),
+            }
+          : null;
+        this.recordingPreferences = {
           cleanupGrant,
           cleanupPrepared: context.cleanupPrepared,
-          cleanup: cleanupEnabled
-            ? {
-                speechCustomWords,
-                speechPostProcessingPrompt: settings.speechPostProcessingPrompt,
-                ...(cue.trim() ? { speechCorrectionWord: cue } : {}),
-              }
-            : null,
+          cleanup,
         };
         return {
           speechLanguage: settings.speechLanguage,
           speechTranslateToEnglish: settings.speechTranslateToEnglish,
           speechCustomWords,
           ...(speechHints.length > 0 ? { speechHints } : {}),
-          speechRemoveFillerWords: settings.speechRemoveFillerWords,
+          ...leaveToTranscriptCleanup(
+            settings.speechRemoveFillerWords,
+            context.cleanupPrepared ? cleanup : null,
+          ),
           ...(cue.trim() ? { speechCorrectionWord: cue } : {}),
           speechSilenceFiltering: settings.speechSilenceFiltering,
         };
@@ -223,7 +235,9 @@ export class VoiceInputSession {
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
           onText: (preview) => {
-            if (!this.disposed) this.publishActivity({ ...this.activity, preview });
+            if (this.disposed) return;
+            this.cleanupPreparation?.hear(preview.committed);
+            this.publishActivity({ ...this.activity, preview });
           },
         })
       : createAppleSpeechVoiceInputPlatform(platformInput);
@@ -231,18 +245,35 @@ export class VoiceInputSession {
       transcript,
       options,
     ) => {
-      const preferences = recordingPreferences;
+      const preferences = this.recordingPreferences;
       if (
         !preferences?.cleanup ||
         !hasAudioConsent() ||
         preferences.cleanupGrant !== readCleanupGrant() ||
         this.target?.ownerKey !== options.draft.ownerKey
-      )
+      ) {
+        this.discardCleanupPreparation();
         return null;
-      if (!preferences.cleanupPrepared)
+      }
+      if (!preferences.cleanupPrepared) {
+        this.discardCleanupPreparation();
         return Promise.reject(
           translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
         );
+      }
+      const preparation = this.cleanupPreparation;
+      this.cleanupPreparation = null;
+      if (preparation) {
+        return preparation
+          .process(
+            transcript,
+            cleanupContext(options.draft),
+            preferences.cleanup,
+            () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
+            options.signal,
+          )
+          .then((text) => text ?? transcript);
+      }
       return runEnvironmentSpeech(
         postProcessEnvironmentTranscript(
           preferences.cleanupPrepared,
@@ -336,9 +367,11 @@ export class VoiceInputSession {
         if (state.phase !== "recording" && state.phase !== "transcribing")
           this.publishActivity(SILENT_ACTIVITY);
         if (state.phase === "error") {
+          this.discardCleanupPreparation();
           this.pendingSubmission = null;
           return;
         }
+        if (state.phase === "idle") this.discardCleanupPreparation();
         if (state.phase === "idle" && this.pendingSubmission !== null) {
           const pending = this.pendingSubmission;
           this.pendingSubmission = null;
@@ -385,10 +418,8 @@ export class VoiceInputSession {
     onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
   ): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    const busyElsewhere =
-      voiceInputBlocksSubmission(this.controller.currentState) &&
-      this.target?.ownerKey !== target.ownerKey;
-    if (busyElsewhere) return Promise.resolve();
+    const isBusy = voiceInputBlocksSubmission(this.controller.currentState);
+    if (isBusy && this.target?.ownerKey !== target.ownerKey) return Promise.resolve();
     this.pendingSubmission = null;
     this.target = target;
     this.onSpeechStatus = onSpeechStatus;
@@ -397,7 +428,27 @@ export class VoiceInputSession {
     this.publishActivity(SILENT_ACTIVITY);
     const draftHadText = (target.readDraft()?.text.trim().length ?? 0) > 0;
     this.publish({ ...this.snapshot, target, draftHadText });
-    return this.controller.start();
+    if (isBusy) return this.controller.start();
+    this.discardCleanupPreparation();
+    this.recordingPreferences = undefined;
+    const started = this.controller.start();
+    void started.then(
+      () => {
+        if (this.disposed || this.controller.currentState.phase !== "recording") return;
+        const preferences = this.recordingPreferences;
+        const draft = this.target?.readDraft();
+        if (!preferences?.cleanup || !preferences.cleanupPrepared || !draft) return;
+        this.cleanupPreparation = prepareTranscriptCleanup(
+          preferences.cleanupPrepared,
+          cleanupContext(draft),
+          preferences.cleanup,
+          runEnvironmentSpeech,
+          () => this.hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
+        );
+      },
+      () => {},
+    );
+    return started;
   }
 
   /** A newly mounted editor for the recording's draft replaces the target that started it. */
@@ -429,6 +480,7 @@ export class VoiceInputSession {
   }
 
   cancel(): void {
+    this.discardCleanupPreparation();
     this.pendingSubmission = null;
     this.controller.cancel();
   }
@@ -441,16 +493,24 @@ export class VoiceInputSession {
   ownerChanged(ownerKey: string): void {
     if (this.target?.ownerKey !== ownerKey) return;
     if (this.target.persistent && this.target.readDraft() !== null) return;
+    this.discardCleanupPreparation();
     this.pendingSubmission = null;
     this.controller.ownerChanged();
   }
 
   dispose(): void {
     this.disposed = true;
+    this.discardCleanupPreparation();
     this.pendingSubmission = null;
     this.controller.dispose();
     this.listeners.clear();
     this.activityListeners.clear();
+  }
+
+  private discardCleanupPreparation(): void {
+    const preparation = this.cleanupPreparation;
+    this.cleanupPreparation = null;
+    preparation?.discard();
   }
 
   private publish(snapshot: VoiceInputSessionSnapshot): void {

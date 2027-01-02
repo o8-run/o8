@@ -80,6 +80,14 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
     case "RelayEnvironmentLinkFailedError":
       return [msg`Relay could not link the environment (${{ reason: error.reason }}).`];
     case "RelayEnvironmentLinkUnavailableError":
+      // oper8's relay stops here when it holds all the computers it has room for.
+      if (error.provisioningStage === "reserve-allocation") {
+        return [
+          msg(
+            "o8 Connect has no room for another computer right now. Nothing is wrong with yours. Try again later.",
+          ),
+        ];
+      }
       return error.provisioningStage
         ? [
             msg`Relay cannot provision the managed endpoint (${{ reason: error.reason }}). Failed stage: ${{ stage: error.provisioningStage }}.`,

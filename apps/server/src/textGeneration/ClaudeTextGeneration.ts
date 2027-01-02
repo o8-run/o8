@@ -1,10 +1,13 @@
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -111,6 +114,16 @@ const ClaudeErrorResult = Schema.Struct({
 });
 const isClaudeErrorResult = Schema.is(ClaudeErrorResult);
 const decodeJsonOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+const ClaudeStreamResult = Schema.Struct({
+  type: Schema.Literal("result"),
+  is_error: Schema.optionalKey(Schema.Boolean),
+  result: Schema.optionalKey(Schema.String),
+  errors: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+const decodeClaudeStreamResult = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ClaudeStreamResult),
+);
 
 // Claude reports JSON errors on stdout; stderr may contain only wrapper notices.
 function claudeErrorResult(stdout: string): string | undefined {
@@ -496,10 +509,184 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner(
-    "ClaudeTextGeneration",
-    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-      Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true },
+  const openTranscriptionPolisher = Effect.fn("ClaudeTextGeneration.openTranscriptionPolisher")(
+    function* ({
+      cwd,
+      instructions,
+      modelSelection,
+    }: {
+      cwd: string;
+      instructions: string;
+      modelSelection: TextGenerationOperations.Request<Schema.Top>["modelSelection"];
+    }) {
+      const operation = "generateTranscriptionPostProcessing";
+      const catalog = yield* routeModelCatalog(yield* scopedModelCatalog, cwd);
+      const apiModelId = resolveClaudeCatalogApiModelId(catalog, {
+        ...modelSelection,
+        model: resolveClaudeModelSlug(catalog, modelSelection.model),
+      });
+      const settingsJson = yield* encodeJsonForOperation(
+        operation,
+        { disableAllHooks: true, alwaysThinkingEnabled: false },
+        "Failed to encode Claude CLI settings.",
+      );
+      // The draft can hold anything the person typed; a file keeps it out of the process list.
+      const instructionsFile = path.join(cwd, "instructions.txt");
+      yield* fileSystem
+        .writeFileString(instructionsFile, instructions)
+        .pipe(
+          Effect.mapError((cause) =>
+            normalizeCliError(
+              "claude",
+              operation,
+              cause,
+              "Failed to write Claude CLI instructions",
+            ),
+          ),
+        );
+      const managedMcpConfig = yield* hasClaudeManagedMcpConfig().pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      );
+      const outgoing = yield* Queue.unbounded<string>();
+      const results = yield* Queue.unbounded<typeof ClaudeStreamResult.Type>();
+      const spawnCommand = yield* resolveSpawnCommand(
+        claudeSettings.binaryPath || "claude",
+        [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--model",
+          apiModelId,
+          "--tools",
+          "",
+          "--thinking",
+          "disabled",
+          "--system-prompt-file",
+          instructionsFile,
+          "--setting-sources",
+          "",
+          "--disable-slash-commands",
+          NO_SESSION_PERSISTENCE,
+          "--permission-mode",
+          "dontAsk",
+          "--settings",
+          settingsJson,
+          ...(managedMcpConfig ? [] : ["--strict-mcp-config"]),
+        ],
+        { env: claudeEnvironment },
+      );
+      const child = yield* commandSpawner
+        .spawn(
+          ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+            env: claudeEnvironment,
+            cwd,
+            shell: spawnCommand.shell,
+            stdin: {
+              stream: Stream.encodeText(
+                Stream.fromQueue(outgoing).pipe(Stream.map((line) => `${line}\n`)),
+              ),
+            },
+            forceKillAfter: "1 second",
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            normalizeCliError("claude", operation, cause, "Failed to spawn Claude CLI process"),
+          ),
+        );
+
+      const exited = yield* Deferred.make<number>();
+      yield* child.exitCode.pipe(
+        Effect.flatMap((code) => Deferred.succeed(exited, code)),
+        Effect.catch(() => Deferred.succeed(exited, -1)),
+        Effect.forkScoped,
+      );
+      yield* readStreamAsString(operation, child.stderr).pipe(Effect.forkScoped);
+      yield* child.stdout.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.runForEach((line) =>
+          Option.match(decodeClaudeStreamResult(line), {
+            onNone: () => Effect.void,
+            onSome: (result) => Queue.offer(results, result),
+          }),
+        ),
+        Effect.forkScoped,
+      );
+
+      const send = (text: string) =>
+        encodeJsonForOperation(
+          operation,
+          {
+            type: "user",
+            message: {
+              role: "user",
+              content: `<transcript>\n${text}\n</transcript>`,
+            },
+          },
+          "Failed to encode Claude CLI input.",
+        ).pipe(
+          Effect.flatMap((line) => Queue.offer(outgoing, line)),
+          Effect.asVoid,
+        );
+      const waitForResult = Queue.take(results).pipe(
+        Effect.raceFirst(
+          Deferred.await(exited).pipe(
+            Effect.flatMap((code) =>
+              Effect.fail(
+                new TextGenerationError({
+                  operation,
+                  detail: `Claude CLI transcript polisher exited with code ${code}.`,
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const roundTrip = (text: string): Effect.Effect<string, TextGenerationError> =>
+        send(text).pipe(
+          Effect.andThen(waitForResult),
+          Effect.flatMap((result) => {
+            if (result.is_error === true) {
+              const detail =
+                result.result?.trim() ||
+                result.errors
+                  ?.filter((error) => !error.startsWith("[ede_diagnostic]"))
+                  .join("\n") ||
+                "Claude transcript polishing failed.";
+              return Effect.fail(new TextGenerationError({ operation, detail }));
+            }
+            return typeof result.result === "string"
+              ? Effect.succeed(result.result)
+              : Effect.fail(
+                  new TextGenerationError({
+                    operation,
+                    detail: "Claude transcript polisher returned no transcript.",
+                  }),
+                );
+          }),
+        );
+
+      const oneAtATime = yield* Semaphore.make(1);
+      const awake = yield* Deferred.make<void, TextGenerationError>();
+      yield* roundTrip("Uh, ok.").pipe(Effect.asVoid, Deferred.into(awake), Effect.forkScoped);
+      return {
+        ask: (text: string) =>
+          oneAtATime.withPermits(1)(Deferred.await(awake).pipe(Effect.andThen(roundTrip(text)))),
+      };
+    },
   );
+
+  return {
+    ...TextGenerationOperations.fromRunner(
+      "ClaudeTextGeneration",
+      <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
+        Effect.scoped(runClaudeJson(request)),
+      { enforcesOutputSchema: true },
+    ),
+    openTranscriptionPolisher,
+  };
 });

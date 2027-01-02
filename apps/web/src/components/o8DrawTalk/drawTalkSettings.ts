@@ -7,6 +7,8 @@ import { isMacPlatform } from "../../lib/utils";
 const DrawTalkSettings = Schema.Struct({
   enabled: Schema.Boolean,
   shortcut: SnapShotKeyChord,
+  /** Absent in settings saved before the screen could be recorded. */
+  recordShortcut: Schema.optionalKey(SnapShotKeyChord),
   sendAtOnce: Schema.Boolean,
   speakAnswer: Schema.Boolean,
 });
@@ -24,6 +26,8 @@ const DEFAULTS: typeof DrawTalkSettings.Type = {
   sendAtOnce: false,
   speakAnswer: true,
 };
+
+export const DEFAULT_RECORD_SHORTCUT: SnapShotKeyChord = { ...DEFAULTS.shortcut, key: "r" };
 
 export const useDrawTalkSettings = () =>
   useLocalStorage("o8:draw-talk", DEFAULTS, DrawTalkSettings);

@@ -17,10 +17,13 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { closeBrief } from "./briefDialogStore";
 
-/** `brief` is undefined until the server answered, and null while the chat has none. */
+/**
+ * `brief` is undefined until the server answered, and null while the chat has none. `fresh` is
+ * there only in a chat that is on its way to a fresh one, or worth it.
+ */
 export function useBrief({ environmentId, threadId }: ScopedThreadRef) {
   const { data, error } = useEnvironmentQuery(o8Brief.live({ environmentId, input: { threadId } }));
-  return { brief: data?.brief, failed: error !== null };
+  return { brief: data?.brief, fresh: data?.fresh, failed: error !== null };
 }
 
 /** What the person can do with a brief. Each says why when it fails, and answers whether it worked. */
@@ -32,6 +35,8 @@ export function useBriefCommands({ environmentId, threadId }: ScopedThreadRef) {
   const strike = useAtomCommand(o8Brief.strike, { label: "oper8 strike a rule" });
   const request = useAtomCommand(o8Brief.request, { label: "oper8 ask for a brief" });
   const carryOn = useAtomCommand(o8Brief.carryOn, { label: "oper8 carry on in a fresh chat" });
+  const freshStart = useAtomCommand(o8Brief.fresh, { label: "oper8 move to a fresh chat" });
+  const notNow = useAtomCommand(o8Brief.notNow, { label: "oper8 no fresh chat for now" });
 
   const value = async <A, E>(title: string, run: Promise<AtomCommandResult<A, E>>) => {
     const result = await run;
@@ -66,6 +71,11 @@ export function useBriefCommands({ environmentId, threadId }: ScopedThreadRef) {
         gt`Could not ask for the brief`,
         request({ environmentId, input: { threadId } }),
       )) !== null,
+    /** The agent writes everything down and starts the fresh chat itself. */
+    freshStart: () =>
+      value(gt`Could not start the fresh chat`, freshStart({ environmentId, input: { threadId } })),
+    notNow: () =>
+      value(gt`Could not put this away`, notNow({ environmentId, input: { threadId } })),
     carryOn: async () => {
       const fresh = await value(
         gt`Could not start the fresh chat`,

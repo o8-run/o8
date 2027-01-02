@@ -3,6 +3,8 @@ export function createSpeechAudio(config: {
   frameSamples: number;
   filterSilence: boolean;
   nativeStreaming: boolean;
+  /** Hands over each phrase at the pause after it, so little is left once they stop talking. */
+  atPauses?: boolean;
   longForm: boolean;
   maxAudioMs: number;
 }) {
@@ -11,10 +13,10 @@ export function createSpeechAudio(config: {
   const prefill = Math.ceil((450 * rate) / 1000 / frame);
   const onset = Math.ceil((60 * rate) / 1000 / frame);
   const tail = Math.ceil(((config.nativeStreaming ? 1650 : 450) * rate) / 1000 / frame);
-  const eligible = !config.nativeStreaming && !config.longForm;
+  const eligible = !config.nativeStreaming && (!config.longForm || config.atPauses === true);
   // Preserve the existing output-limit headroom and bounded offline retries.
   const maximum = Math.min(
-    40 * rate,
+    (config.atPauses ? 8 : 40) * rate,
     config.maxAudioMs > 0 ? Math.max(1, Math.floor((config.maxAudioMs * rate) / 2000)) : 40 * rate,
   );
   const minimum = Math.min(5 * rate, Math.floor(maximum / 4));
@@ -113,6 +115,30 @@ export function createSpeechAudio(config: {
       candidates.push({ cut: Math.floor((end + samples) / 2), gap: (samples - end) / rate });
     return candidates;
   };
+  const voicedFrames = (from: number) =>
+    probs.slice(Math.ceil(from / frame)).filter((probability) => probability >= 0.5).length;
+  // Unlike a pause above, which skips over very short sounds, these hold no sound at all.
+  const phraseEnds = (samples: number) => {
+    const cuts: number[] = [];
+    let phraseStart = start;
+    let quietSince: number | undefined;
+    for (let i = Math.ceil(start / frame); i * frame < samples; i++) {
+      if (probs[i]! >= 0.35) {
+        quietSince = undefined;
+        continue;
+      }
+      quietSince ??= i * frame;
+      const cut = Math.floor((quietSince + (i + 1) * frame) / 2);
+      const quiet = (i + 1) * frame - quietSince;
+      // The longer they go on, the smaller a pause will do.
+      const needed = cut - phraseStart < 2 * minimum ? 0.4 : 0.25;
+      if (cut - phraseStart < minimum || quiet < needed * rate) continue;
+      cuts.push(cut);
+      phraseStart = cut;
+      quietSince = undefined;
+    }
+    return cuts;
+  };
 
   return {
     append(pcm: Float32Array) {
@@ -162,6 +188,15 @@ export function createSpeechAudio(config: {
         return output.length ? [output] : [];
       }
       const chunks: Float32Array[] = [];
+      if (config.atPauses) {
+        for (const cut of phraseEnds(samples)) {
+          const phrase = read(start, cut);
+          if (phrase.length) chunks.push(phrase);
+          start = cut;
+        }
+        // Read on its own, the quiet after the last phrase turns into words nobody said.
+        if (final && start > 0 && voicedFrames(start) < 3) start = samples;
+      }
       const lookahead = Math.max(minimum, (prefill + onset) * frame);
       if (eligible && samples - start > maximum + (final ? 0 : lookahead)) {
         const candidates = pauses(samples, final);

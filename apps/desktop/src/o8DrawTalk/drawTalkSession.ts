@@ -31,13 +31,18 @@ export interface BarePicture {
 
 export type SurfaceMessage =
   | { readonly type: "scene"; readonly marks: ReadonlyArray<SceneMark> }
-  | ({ readonly type: "hearing" } & O8DrawTalkHearing);
+  | ({ readonly type: "hearing" } & O8DrawTalkHearing)
+  /** The rest only while recording. */
+  | { readonly type: "pen"; readonly down: boolean }
+  | { readonly type: "click"; readonly x: number; readonly y: number }
+  | { readonly type: "paused"; readonly paused: boolean };
 
 export type SurfaceInput =
   | { readonly type: "pen-down"; readonly at: number }
   | { readonly type: "stroke"; readonly stroke: Stroke }
   | { readonly type: "scroll"; readonly right: number; readonly down: number }
   | { readonly type: "moved" }
+  | { readonly type: "on-bar"; readonly on: boolean }
   | { readonly type: "undo" }
   | { readonly type: "clear" }
   | { readonly type: "finish" }

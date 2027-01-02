@@ -526,6 +526,7 @@ export function createSymonCallSession(options: {
     answer,
     /** Stops him mid-sentence. */
     interrupt: () => line?.send({ type: "response.cancel" }),
-    end: () => end(),
+    /** `failure` is why, when the client had to end it. */
+    end: (failure?: SymonCallFailure) => end(failure),
   };
 }

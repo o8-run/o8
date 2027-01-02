@@ -6,15 +6,15 @@ No. It runs the agents you already installed and signed in to. Without at least 
 
 ## Does my code go to oper8's servers?
 
-No. oper8 has no server of its own. Your code goes only to the agents and services you use. See [PRIVACY.md](../../PRIVACY.md).
+No. Your code goes only to the agents and services you use. If you turn on [o8 Connect](./remote-access.md#away-from-home-with-o8-connect), your chats and code travel through Cloudflare to your own computer, not through our server. See [PRIVACY.md](../../PRIVACY.md).
 
 ## Do I need an account?
 
-Not with us. You sign in to the agents you use, and nothing else.
+No. You sign in to the agents you use, and that's enough. o8 Connect is an optional sign-in with Google or GitHub, for reaching your computer from anywhere.
 
 ## Can I use it from my phone or another computer?
 
-Yes, on the same network, or over Tailscale when you are away. See [Use oper8 from your phone or another computer](./remote-access.md).
+Yes, on the same network, or with o8 Connect or Tailscale when you are away. See [Use oper8 from your phone or another computer](./remote-access.md).
 
 ## Can I add several accounts for one provider?
 

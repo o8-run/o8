@@ -14,6 +14,7 @@ import { O8CustomerReportsToolkit } from "../../../o8CustomerReports/CustomerRep
 import { O8FableToolkit } from "../../../o8Fable/FableMcpTools.ts";
 import { O8JobLineToolkit } from "../../../o8JobLine/JobLineMcpTools.ts";
 import { O8LimitsToolkit } from "../../../o8Limits/LimitsMcpTools.ts";
+import { O8MovieToolkit } from "../../../o8Movie/MovieMcpTools.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as O8Handlers from "./handlers.ts";
@@ -43,6 +44,7 @@ it("describes the inputs of every oper8 tool as an object", () => {
     O8FableToolkit,
     O8JobLineToolkit,
     O8LimitsToolkit,
+    O8MovieToolkit,
     O8Toolkit,
   ].flatMap((toolkit) => Object.values<Tool.Any>(toolkit.tools));
   expect(

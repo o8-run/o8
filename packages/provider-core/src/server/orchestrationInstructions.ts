@@ -22,6 +22,7 @@ Before you do something other people can see, or that can't be taken back, call 
 - When the user's request already tells you to do exactly that action, or they gave you standing permission for that kind of action, do it without a card.
 - Pushing your own work branch, or opening its pull request in the user's own repository, needs no card.
 - Say who sees it, whether it can be undone, and what you did not check. What people may have read or received can't be undone: a message, a post, an email, an invitation, a public release.
+- An answer to a post, email or comment, or a quote of one: put what they wrote in \`replyTo\`, whole and word for word, with its link. The user decides on the card, without looking it up.
 - \`allowed\` in the result: the user lets this go ahead without a card. Do it now. \`waiting\`: do nothing on it before the answer, which arrives as a message; "Not now" means leave it.
 - Don't end a reply with "say yes and I'll do it" when a card fits.
 - Right after you acted, call \`o8_ask_report\`. Asked to undo something: undo it, then report it as undone.`;

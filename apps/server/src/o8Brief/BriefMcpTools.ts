@@ -53,9 +53,13 @@ const BriefTool = Tool.make("o8_brief", {
 const CarryOnTool = Tool.make("o8_brief_carry_on", {
   ...common,
   description:
-    "Start a fresh chat that carries this work on from the brief, in the same folder, without this chat's history. Only when the user asks to start fresh. Bring the brief up to date first, then end your turn: this chat settles and the fresh one works on.",
+    "Start a fresh chat that carries this work on from the brief, in the same folder, without this chat's history. Only when the user asks to start fresh. Bring the brief up to date first, in the same turn, with nothing of yours left running and no question open. Waiting messages, schedules, held jobs, open pull requests and issues move along. Then end your turn: this chat settles and the fresh one works on.",
   parameters: Tool.EmptyParams,
-  success: Schema.Struct({ threadId: Schema.String }),
+  success: Schema.Struct({
+    threadId: Schema.String,
+    /** Only when something could not move. */
+    stayedBehind: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
 })
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -103,9 +107,13 @@ export const layerHandlers = McpToolAccess.toLayer(O8BriefToolkit, {
       Effect.gen(function* () {
         const threadId = yield* callingThread;
         const service = yield* BriefService.BriefService;
-        return yield* service
+        const fresh = yield* service
           .carryOn({ threadId, byOwnAgent: true })
           .pipe(Effect.mapError(asFailure));
+        return {
+          threadId: fresh.threadId,
+          ...(fresh.stayed.length === 0 ? {} : { stayedBehind: fresh.stayed }),
+        };
       }),
     { refused: "start a fresh chat here" },
   ),

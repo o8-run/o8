@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { getQuestionAnswerText } from "@oper8/shared/questionAnswers";
 
-import { getQuestionAnswerHistory } from "./userInput.js";
+import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.js";
 
 // agy's ask_question submits 1-based option values that differ from the labels shown.
 const numberedQuestion = {
@@ -72,4 +72,19 @@ describe("answers with attached files", () => {
     expect(text(typed, [img])).toBe(typed);
     expect(text(`My note\n${imgLine}`, [img])).toBe(`My note\n${imgLine}`);
   });
+});
+
+it("names an answered card by its title, and any question without its bold marks", () => {
+  const preview = (requestId: string, question: string) =>
+    getQuestionTextPreview({
+      requestId,
+      answers: { ask: "Allow this once" },
+      attachmentsByQuestionId: {},
+      questionTextById: { ask: question },
+    });
+  const card = "**Push to main**\n\nSends two commits.\n\n- **Seen by:** nobody else";
+  expect(preview("runtime-request:o8-ask:ask-1", card)).toBe("Push to main");
+  expect(preview("runtime-request:1", "Which **colour**?\nRed or 2 ** 3")).toBe(
+    "Which colour? Red or 2 ** 3",
+  );
 });

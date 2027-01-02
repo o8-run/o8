@@ -160,7 +160,7 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
-function rgbChannels(color: string): readonly [number, number, number] | null {
+export function rgbChannels(color: string): readonly [number, number, number] | null {
   const match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})(?:[\da-f]{2})?$/i.exec(color);
   if (!match) return null;
   const [, red = "0", green = "0", blue = "0"] = match;
@@ -194,7 +194,7 @@ function srgbToLinear(channel: number): number {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-function srgbToOklab(channels: readonly [number, number, number]) {
+export function srgbToOklab(channels: readonly [number, number, number]) {
   const [red = 0, green = 0, blue = 0] = channels.map(srgbToLinear);
   const l = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
   const m = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);

@@ -77,6 +77,16 @@ describe("resolvePastedPath", () => {
       expect(box).toBe(typed);
     },
   );
+
+  it.each([
+    ["~/", "~/code/shop", "~/code/shop"],
+    ["~/", "/Users/me/shop", "/Users/me/shop"],
+    ["~/work/", "~/code/shop", "~/code/shop"],
+    ["~/", "code/shop", "~/code/shop"],
+  ])("after %s, typing %s means %s", (prefilled, typed, expected) => {
+    const box = [...typed].reduce((text, char) => resolvePastedPath(text, text + char), prefilled);
+    expect(box).toBe(expected);
+  });
 });
 
 describe("workspaceRelativeFilePath", () => {

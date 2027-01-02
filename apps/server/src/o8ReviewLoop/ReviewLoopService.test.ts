@@ -5,7 +5,9 @@ import type { OrchestrationV2DomainEvent } from "@oper8/contracts/orchestrationV
 import { ProviderDriverKind, ProviderInstanceId } from "@oper8/contracts/providerInstance";
 import {
   type PullRequestActionInput,
+  type PullRequestMergeQueueEntry,
   PullRequestOperationError,
+  type PullRequestRefreshEvent,
 } from "@oper8/contracts/pullRequest";
 import type { ServerProvider } from "@oper8/contracts/server";
 import { describe, expect, it } from "@effect/vitest";
@@ -74,7 +76,11 @@ interface World {
   head: string;
   state: "open" | "merged";
   /** What the host says of a merge it does in its own time; without it, it merges at once. */
-  queue?: { autoMergeEnabled: boolean; mergeQueueRemoval?: { reason: string } };
+  queue?: {
+    autoMergeEnabled: boolean;
+    mergeQueue?: PullRequestMergeQueueEntry;
+    mergeQueueRemoval?: { reason: string };
+  };
   /** The copy of the project its code comes from, and who opened it. The owner is "owner". */
   from: string;
   by: string;
@@ -121,6 +127,8 @@ interface World {
     readonly runtimeMode: string;
   }>;
   readonly actions: Array<PullRequestActionInput>;
+  /** What was changed about pull requests outside the loop. */
+  readonly refreshes?: Queue.Queue<PullRequestRefreshEvent>;
   readonly settlementTransitions: Array<{
     readonly threadId: string;
     readonly state: "settled" | "unsettled";
@@ -296,6 +304,8 @@ const testLayer = (
         }),
         Layer.mock(PullRequestService.PullRequestService)({
           pollsChecks: () => false,
+          subscribeRefreshEvents:
+            world.refreshes === undefined ? Stream.never : Stream.fromQueue(world.refreshes),
           detail: () =>
             Effect.sync(
               () =>
@@ -705,6 +715,40 @@ describe("ReviewLoopService", () => {
   });
 
   it.effect(
+    "says when newer commits wait, and has the reviewer read them without its author",
+    () => {
+      const changes = { verdict: "changes", summary: "Still wrong", findings: [finding] };
+      const world = makeWorld({
+        reviews: [changes, { verdict: "pass", summary: "Fixed", findings: [] }],
+      });
+      return run(world, (service, events) =>
+        Effect.gen(function* () {
+          yield* service.setProject({ projectId, enabled: true, maxRounds: 1 });
+          yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+          const ready = yield* loopWhen(service, (loop) => loop.status === "awaiting-approval");
+          expect(ready).toMatchObject({ readyReason: "rounds-ran-out", headSha: "aaaaaaa1" });
+          expect(ready.newerSha).toBeUndefined();
+
+          world.head = "ccccccc3";
+          yield* TestClock.adjust("10 minutes");
+          const moved = yield* loopWhen(service, (loop) => loop.newerSha !== undefined);
+          // The owner waits since the review ended, not since the push.
+          expect(moved).toEqual({ ...ready, newerSha: "ccccccc3" });
+
+          const sent = world.sent.length;
+          const again = yield* service.sendBack({ loopId, toReviewer: true });
+          expect(again).toMatchObject({ status: "reviewing", newerSha: undefined });
+          const passed = yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+          expect(passed.headSha).toBe("ccccccc3");
+          expect(world.sent.slice(sent).map(({ threadId }) => threadId)).toEqual([
+            ready.reviewerThreadId,
+          ]);
+        }),
+      );
+    },
+  );
+
+  it.effect(
     "leaves pull requests alone while the switch is off or linked before it went on",
     () => {
       const world = makeWorld({ reviews: [{ verdict: "pass", summary: "Good", findings: [] }] });
@@ -962,6 +1006,65 @@ describe("ReviewLoopService", () => {
         expect(merged).toMatchObject({ mergedSha: "bbbbbbb2", waitsForHost: false });
       }),
     );
+  });
+
+  it.effect("shows a merge that was queued elsewhere, and takes it out again", () => {
+    const entry = (state: PullRequestMergeQueueEntry["state"], position: number) => ({
+      autoMergeEnabled: false,
+      mergeQueue: { state, position },
+    });
+    return Effect.gen(function* () {
+      const refreshes = yield* Queue.unbounded<PullRequestRefreshEvent>();
+      const world = makeWorld({
+        reviews: [{ verdict: "pass", summary: "Good", findings: [] }],
+        refreshes,
+      });
+      yield* run(world, (service, events) =>
+        Effect.gen(function* () {
+          yield* service.setProject({ projectId, enabled: true });
+          yield* Queue.offer(events, syncedEvent(SWITCHED_ON));
+          yield* loopWhen(service, (loop) => loop.readyReason === "passed");
+
+          // An agent queued it. The yes that comes after must not ask the host a second time.
+          world.queue = entry("queued", 3);
+          expect(yield* service.approve({ loopId, headSha: "aaaaaaa1" })).toMatchObject({
+            status: "merging",
+            waitsForHost: true,
+            error: null,
+            mergeQueue: { state: "queued", position: 3 },
+          });
+          expect(world.actions).toEqual([]);
+
+          // Its place in the line moves on its own, and does not count as news about the review.
+          const before = yield* loopWhen(service, () => true);
+          world.queue = entry("awaiting-checks", 1);
+          yield* TestClock.adjust("1 minute");
+          const moved = yield* loopWhen(service, (loop) => loop.mergeQueue?.position === 1);
+          expect(moved.updatedAt).toBe(before.updatedAt);
+
+          expect(yield* service.leaveQueue({ loopId })).toMatchObject({
+            status: "awaiting-approval",
+            waitsForHost: false,
+            error: null,
+          });
+          expect(world.actions.map(({ action }) => action)).toEqual(["disable-auto-merge"]);
+          world.queue = { autoMergeEnabled: false };
+          const refused = yield* service.leaveQueue({ loopId }).pipe(Effect.flip);
+          expect(refused.message).toContain("not waiting");
+
+          // Queued again outside the loop: the card follows without anyone pressing anything.
+          world.queue = entry("queued", 2);
+          yield* Queue.offer(refreshes, {
+            revision: 1,
+            reason: "mutation",
+            scope: { reference: { projectId, repository: "o8-run/scratch", number: 7 } },
+          });
+          yield* TestClock.adjust("10 seconds");
+          const queued = yield* loopWhen(service, (loop) => loop.mergeQueue?.position === 2);
+          expect(queued).toMatchObject({ status: "merging", waitsForHost: true });
+        }),
+      );
+    });
   });
 
   it.effect("never merges by itself a fix that a customer's report started", () => {
@@ -1615,6 +1718,8 @@ describe("ReviewLoopService", () => {
           yield* loopWhen(service, (loop) => loop.status === "merged");
           expect(Option.getOrThrow(yield* Fiber.join(watching))).toEqual(["merged"]);
 
+          expect(yield* now({ open: true })).toEqual(["merged"]);
+          yield* TestClock.adjust("10 minutes");
           expect(yield* now({ open: true })).toEqual([]);
           expect(yield* now({ threadId: authorId })).toEqual([]);
           expect(yield* now({ threadId: ready.reviewerThreadId! })).toEqual(["merged"]);

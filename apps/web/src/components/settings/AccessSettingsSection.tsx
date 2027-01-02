@@ -126,23 +126,7 @@ export function AccessSettingsSection() {
           title={gt`Settings`}
           description={gt`A change applies to every environment that is connected and allows it.`}
         >
-          {connectIsOffered() && !connectIsTurnedOn() ? (
-            <SettingsRow
-              title={setting(SEARCH_IDS.tunnel).title}
-              description={
-                <T>
-                  Use this computer from your phone or another one, anywhere. Needs a free account,
-                  for up to 3 computers. It keeps your email, computer names and, for phone alerts,
-                  chat titles.
-                </T>
-              }
-              control={
-                <Button size="sm" variant="outline" onClick={() => turnConnect(true)}>
-                  <T>Turn on</T>
-                </Button>
-              }
-            />
-          ) : null}
+          <ConnectOfferRow />
           {ACCESS_SETTINGS.map(({ id }) => {
             const { title } = setting(SEARCH_IDS[id]);
             const presence = accessSettingPresence(id, settings);
@@ -238,8 +222,30 @@ export function AccessSettingsSection() {
   );
 }
 
+/** The way in where the app asks first, for the page of one computer and the page of several. */
+export function ConnectOfferRow() {
+  const setting = useSearchableSetting();
+  if (!connectIsOffered() || connectIsTurnedOn()) return null;
+  return (
+    <SettingsRow
+      title={setting(SEARCH_IDS.tunnel).title}
+      description={
+        <T>
+          Use this computer from your phone or another one, anywhere. Needs a free account, for up
+          to 3 computers. It keeps your email, computer names and, for phone alerts, chat titles.
+        </T>
+      }
+      control={
+        <Button size="sm" variant="outline" onClick={() => turnConnect(true)}>
+          <T>Turn on</T>
+        </Button>
+      }
+    />
+  );
+}
+
 /** On its own, because a build without o8 Connect has no account provider to ask. */
-function SignInButton() {
+export function SignInButton() {
   const { openAuthPrompt } = useOper8ConnectAuthPrompt();
   return (
     <>

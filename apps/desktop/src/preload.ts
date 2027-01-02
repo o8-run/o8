@@ -9,6 +9,7 @@ import type {
   DesktopSnapShotEvent,
 } from "@oper8/contracts/ipc";
 import type { O8DrawTalkEvent } from "@oper8/contracts/o8DrawTalk";
+import type { O8VoiceKeyEvent } from "@oper8/contracts/o8VoiceKeys";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
@@ -159,13 +160,26 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   o8DrawTalk: {
     configure: (config) => ipcRenderer.invoke(IpcChannels.O8_DRAW_TALK_CONFIGURE_CHANNEL, config),
-    start: () => ipcRenderer.invoke(IpcChannels.O8_DRAW_TALK_START_CHANNEL),
+    start: (mode) => ipcRenderer.invoke(IpcChannels.O8_DRAW_TALK_START_CHANNEL, mode),
     hearing: (hearing) => ipcRenderer.invoke(IpcChannels.O8_DRAW_TALK_HEARING_CHANNEL, hearing),
     onEvent: (listener) => {
       const wrapped = (_event: Electron.IpcRendererEvent, event: O8DrawTalkEvent) =>
         listener(event);
       ipcRenderer.on(IpcChannels.O8_DRAW_TALK_EVENT_CHANNEL, wrapped);
       return () => ipcRenderer.removeListener(IpcChannels.O8_DRAW_TALK_EVENT_CHANNEL, wrapped);
+    },
+  },
+  o8VoiceKeys: {
+    configure: (config) => ipcRenderer.invoke(IpcChannels.O8_VOICE_KEYS_CONFIGURE_CHANNEL, config),
+    recording: (recording) =>
+      ipcRenderer.invoke(IpcChannels.O8_VOICE_KEYS_RECORDING_CHANNEL, recording),
+    write: (text) => ipcRenderer.invoke(IpcChannels.O8_VOICE_KEYS_WRITE_CHANNEL, text),
+    selection: () => ipcRenderer.invoke(IpcChannels.O8_VOICE_KEYS_SELECTION_CHANNEL),
+    onKey: (listener) => {
+      const wrapped = (_event: Electron.IpcRendererEvent, event: O8VoiceKeyEvent) =>
+        listener(event);
+      ipcRenderer.on(IpcChannels.O8_VOICE_KEYS_EVENT_CHANNEL, wrapped);
+      return () => ipcRenderer.removeListener(IpcChannels.O8_VOICE_KEYS_EVENT_CHANNEL, wrapped);
     },
   },
   sizeCallPill: (size) => ipcRenderer.invoke(IpcChannels.SIZE_CALL_PILL_CHANNEL, size),

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId } from "@oper8/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
@@ -20,6 +20,7 @@ import {
   type SpeechPlayback,
   type SpokenWord,
 } from "./readAloud.ts";
+import { createO8ReadAloudChats } from "./o8ReadAloudChats.ts";
 import { createReadAloudSettingsAtoms } from "./state/o8ReadAloud.ts";
 
 function deferred<A>() {
@@ -958,4 +959,40 @@ it("skips inside the audio when it can, and otherwise reads on from there", asyn
 
   void controller.skip(1_000);
   expect(controller.getSnapshot().status).toBe("idle");
+});
+
+it("keeps reading when its chat leaves the screen, and says which chat to go back to", async () => {
+  const started = deferred<void>();
+  const finished = deferred<void>();
+  const controller = createReadAloudController(async () => ({
+    play: async () => started.resolve(),
+    pause: () => {},
+    stop: () => finished.resolve(),
+    finished: finished.promise,
+  }));
+  const chats = createO8ReadAloudChats(controller);
+  const environmentId = EnvironmentId.make("host");
+  const read = { environmentId, threadId: ThreadId.make("thread:a") };
+  const fork = { environmentId, threadId: ThreadId.make("thread:a:fork") };
+  const leave = chats.showChat(read);
+  const run = controller.start("host:thread:a:message:1", "reply", {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "system",
+  });
+  await started.promise;
+  expect(chats.getAway()).toBeNull();
+  leave();
+  leave();
+  chats.showChat(fork);
+  expect(controller.isReading("host:thread:a:message:1")).toBe(true);
+  expect(chats.getAway()).toEqual(read);
+  expect(chats.getUnattended()).toEqual(read);
+  chats.showPlayer();
+  expect(chats.getUnattended()).toBeNull();
+  const comeBack = chats.showChat(read);
+  expect(chats.getAway()).toBeNull();
+  comeBack();
+  controller.stop();
+  await run;
+  expect(chats.getAway()).toBeNull();
 });

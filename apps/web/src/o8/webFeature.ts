@@ -24,12 +24,13 @@ export interface O8SettingsProjectSummary {
   readonly scripts: ReadonlyArray<ProjectScript>;
 }
 
-/** The settings pages with oper8 sections: two of its own, and three it shares. */
+/** The settings pages with oper8 sections: three of its own, and two it shares. */
 export type O8SettingsPagePath = Extract<
   SettingsPath,
   | "/settings/review-loop"
   | "/settings/inbox"
   | "/settings/chat"
+  | "/settings/symon"
   | "/settings/voice"
   | "/settings/tools"
 >;

@@ -48,6 +48,7 @@ import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+import { O8EdgeBar } from "./o8EdgeBar/O8EdgeBar";
 import { o8StageBackdropVariant as useSidebarStageBackdropVariant } from "./o8/O8HeaderArt";
 import {
   clampThreadSidebarWidth,
@@ -518,6 +519,7 @@ export function AppSidebarLayout({
               {threadSidebar}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
+            <O8EdgeBar />
           </>
         ) : null}
         {children}

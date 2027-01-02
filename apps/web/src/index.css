@@ -313,6 +313,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(oper8-mo
   --color-placeholder: var(--contrast-placeholder);
   --color-secondary-label: var(--contrast-secondary-label);
   --color-icon-muted: var(--contrast-icon-muted);
+  --color-pop: var(--o8-pop, var(--foreground));
+  --color-pop-glow: var(--o8-pop-glow, var(--foreground));
   --color-secondary-foreground: var(--contrast-secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
@@ -2340,6 +2342,29 @@ code {
   vertical-align: middle;
 }
 
+/* A reply's boxes can't be ticked, and the browser greys those out until they can't be read. */
+.chat-markdown li.task-list-item input[type="checkbox"]:disabled {
+  appearance: none;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid color-mix(in srgb, var(--contrast-muted-foreground) 70%, transparent);
+  border-radius: 0.25em;
+}
+
+.chat-markdown li.task-list-item input[type="checkbox"]:disabled:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.chat-markdown li.task-list-item input[type="checkbox"]:disabled:checked::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  clip-path: polygon(17% 48%, 28% 37%, 43% 52%, 72% 21%, 83% 32%, 43% 74%);
+}
+
 /* Markdown assumes inline images — GitHub comments lay button images out in a row — and the
    Tailwind preflight's block-level img would stack them one per line. */
 .chat-markdown img {
@@ -2485,6 +2510,15 @@ code {
   background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
   padding: 0.1em 0.35em;
   color: var(--contrast-foreground);
+  font-size: 0.85em;
+}
+
+.chat-markdown kbd {
+  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 22%, transparent);
+  border-bottom-width: 2px;
+  border-radius: 0.25rem;
+  padding: 0.05em 0.4em;
+  font-family: var(--font-sans);
   font-size: 0.85em;
 }
 
@@ -2844,6 +2878,38 @@ code {
   animation: sidebar-drag-label-reveal 200ms step-end;
 }
 
+/* Menus sit on two shadows: a tight one draws the edge and a wide one lifts them. */
+:is(.dropdown-glass[class*="shadow-[0_16px_40px"], [data-context-menu]) {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 7%),
+    0 4px 12px -4px rgb(0 0 0 / 14%),
+    0 16px 40px -18px rgb(0 0 0 / 45%);
+}
+
+.dark :is(.dropdown-glass[class*="shadow-[0_16px_40px"], [data-context-menu]) {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 24%),
+    0 4px 12px -4px rgb(0 0 0 / 40%),
+    0 18px 44px -18px rgb(0 0 0 / 80%);
+}
+
+/* A switch that is off must still read as a switch on a light page. */
+:root:not(.dark) [data-slot="switch"]:is([data-unchecked], [data-mixed]) {
+  background-color: color-mix(in oklab, var(--input), var(--muted-foreground) 30%);
+}
+
+@keyframes o8-bot-blink {
+  50% {
+    transform: scaleY(0.1);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(button:hover, [data-o8-bot-face]:hover) [data-o8-bot-eye] {
+    animation: o8-bot-blink 220ms ease-out;
+  }
+}
+
 @keyframes sidebar-drag-label-reveal {
   from {
     visibility: hidden;
@@ -3139,6 +3205,10 @@ code {
   border-radius: calc(var(--radius-lg) - 5px);
   corner-shape: var(--o8-corner-shape);
 }
+/* Its rows carry their corners inline. */
+[data-context-menu] [role="menuitem"] {
+  border-radius: calc(var(--radius-lg) - 5px) !important;
+}
 [class^="rounded-[inherit]"],
 [class*=" rounded-[inherit]"],
 [class*="before:rounded-["]::before,
@@ -3302,6 +3372,10 @@ html[data-o8-look="glass"] [data-slot="sidebar-inset"] {
 /* A switch's knob is cut out of the page colour, so it needs that colour back to be seen. */
 html[data-o8-look="glass"] [data-slot="switch-thumb"] {
   --background: var(--app-chrome-background);
+}
+/* A diagram clears its lines behind their words, and writes on filled bars, in the page colour. */
+html[data-o8-look="glass"] .pele {
+  --pele-bg: var(--app-chrome-background);
 }
 /* The composer is as see-through as Glass opacity says. On a see-through window a blur is laid over
    what is behind it, not in place of it, so text there would stay sharp under a thin fill: the

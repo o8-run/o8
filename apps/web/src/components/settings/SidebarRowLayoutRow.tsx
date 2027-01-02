@@ -75,6 +75,7 @@ import {
   insertSidebarRowSpacer,
   isDefaultSidebarRowLayout,
   moveSidebarRowToken,
+  previewRowLayout,
   resolveSidebarRowLayout,
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
@@ -555,11 +556,15 @@ function useFormLabel() {
   return (form: SidebarRowItemForm) =>
     form === "compact"
       ? gt`Icon only`
-      : form === "wide"
-        ? gt`Icon and name`
-        : form === "truncate"
-          ? gt({ context: "thread title stays on one line" })`One line`
-          : gt({ context: "thread title may wrap" })`Wrap to two lines`;
+      : form === "other"
+        ? gt({
+            context: "shows a thread's computer or AI provider only when most threads use another",
+          })`Only when different`
+        : form === "wide"
+          ? gt`Icon and name`
+          : form === "truncate"
+            ? gt({ context: "thread title stays on one line" })`One line`
+            : gt({ context: "thread title may wrap" })`Wrap to two lines`;
 }
 
 /** Icon only keeps a name, such as a computer's, off the sidebar; hover still shows it. */
@@ -788,7 +793,11 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 preview
                 thread={sample.thread}
                 variant="card"
-                layout={layout}
+                layout={previewRowLayout(
+                  layout,
+                  showsEnvironments && sample.remote,
+                  sample.thread.modelSelection.instanceId,
+                )}
                 variantAction="settle"
                 settlementSupported
                 snoozeSupported

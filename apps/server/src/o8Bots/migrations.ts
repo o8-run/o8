@@ -78,4 +78,13 @@ export const O8_BOTS_MIGRATIONS: ReadonlyArray<O8FeatureMigration> = [
       yield* sql`ALTER TABLE o8_bot_runs ADD COLUMN started_from TEXT`;
     }),
   },
+  {
+    owner: "o8.bots",
+    id: 3,
+    name: "bot_face",
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE o8_bots ADD COLUMN avatar_face TEXT`;
+    }),
+  },
 ];

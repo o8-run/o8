@@ -171,24 +171,28 @@ async function openEars(
 /** A call that costs nothing: dictation hears, his own brain answers, and Kokoro speaks. */
 export async function openSymonKokoroLine(input: {
   readonly prepared: PreparedConnection;
-  /** Turns speech into words where the person lets it; null when nothing here can. */
-  readonly transcriber: VoiceTranscriber | null;
+  /** The key's own recordings, or what turns speech into words; null when nothing here can. */
+  readonly hears: SymonCallEars | VoiceTranscriber | null;
   readonly onOpen: () => void;
   readonly onEvent: (event: Record<string, unknown>) => void;
   readonly onPhase: (phase: SymonLocalCallPhase) => void;
   readonly onFail: (reason: SymonCallFailure) => void;
 }): Promise<SymonCallLine> {
-  const { prepared, transcriber } = input;
-  if (!transcriber) throw new SymonCallFailed({ reason: "no-words" });
+  const { prepared, hears } = input;
+  if (!hears) throw new SymonCallFailed({ reason: "no-words" });
   // Loading the model takes a second or two, which his first words should not wait for.
   void runEnvironmentSpeech(prepareSpeechSynthesis(prepared, SYMON_KOKORO.model)).catch(
     () => undefined,
   );
-  const ears = await openEars(transcriber, () => input.onFail("microphone"));
+  const byKey = "finish" in hears;
+  const ears = byKey
+    ? { ...hears, setEnabled: () => {}, close: () => {} }
+    : await openEars(hears, () => input.onFail("microphone"));
   input.onOpen();
   const callId = randomUUID();
   const call = createSymonLocalCall({
     ears,
+    pushToTalk: byKey,
     mouth: kokoroMouth(prepared),
     talk: (lines) => runEnvironmentSpeech(requestSymonTalk(prepared, callId, lines)),
     newId: randomUUID,

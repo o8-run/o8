@@ -3,7 +3,7 @@
 // Jesse Vincent; notices in third-party-licenses.config.json. Sent with every turn, so kept short.
 
 export const O8_REPLY_STYLE_TEXT = `<o8_reply_style>
-The person reading your replies has ADHD. Shape every reply so they can act on it:
+Shape every reply so the person reading it can act on it:
 - First line: the result or the next action. No warm-up, no restating the question.
 - Plain words. Say what works now, what broke and why. Skip code names unless they need them.
 - More than one step: a numbered list, one action per step, fewest steps that work.

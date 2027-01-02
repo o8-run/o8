@@ -13,7 +13,6 @@ import {
 } from "@oper8/contracts/providerRuntime";
 import type { ToolCallVisibility } from "@oper8/contracts/settings";
 import {
-  resolveOper8McpSummaryAction,
   resolveOper8McpToolDefinition,
   type Oper8McpToolDefinition,
   type Oper8McpToolSummaryAction,
@@ -34,6 +33,7 @@ import {
 import { toolOutputIndicatesFailure } from "@oper8/shared/toolOutput";
 
 import {
+  summarizeOwnToolCalls,
   summarizeOper8ToolCalls,
   oper8ToolOutcomeLabel,
   oper8ToolResultIndicatesFailure,
@@ -1145,35 +1145,40 @@ export function summarizeToolGroup(
   }
   entries = summarizedSteps(toolEntries);
   const groups = new Map<
-    ToolGroupAction | Oper8McpToolSummaryAction,
+    string,
     {
       action: ToolGroupAction;
       oper8Action: Oper8McpToolSummaryAction | null;
+      ownWords: Oper8McpToolDefinition | null;
       entries: WorkLogPresentationEntry[];
     }
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const oper8Action = resolveOper8McpSummaryAction(
+    const definition = resolveOper8McpToolDefinition(
       workEntryToolName(entry),
       oper8ToolSummaryCall(entry).input,
     );
+    const oper8Action = definition?.summaryAction ?? null;
+    const ownWords = definition?.ownWords ? definition : null;
     if (entry.toolSource && oper8Action === null) {
       sources.set(entry.toolSource.key, entry.toolSource);
       continue;
     }
     const action = toolGroupAction(entry);
-    const key = oper8Action ?? action;
+    const key = ownWords?.displayName ?? oper8Action ?? action;
     const group = groups.get(key);
     if (group) group.entries.push(entry);
-    else groups.set(key, { action, oper8Action, entries: [entry] });
+    else groups.set(key, { action, oper8Action, ownWords, entries: [entry] });
   }
   const hasFailure = entries.some(workEntryDisplayIndicatesToolFailure);
   // A delegate, a thread or a queued message is news of its own, so a group with one keeps its list.
   const outcome =
     sources.size === 0 &&
-    [...groups.keys()].every(
-      (action) => action === "edit" || action === "command" || summaryActionPriority(action) > 0,
+    [...groups.values()].every(
+      ({ action, oper8Action }) =>
+        (oper8Action === null && (action === "edit" || action === "command")) ||
+        summaryActionPriority(oper8Action ?? action) > 0,
     )
       ? toolGroupOutcome(entries, resolve, locale)
       : null;
@@ -1185,16 +1190,22 @@ export function summarizeToolGroup(
       outcome,
     };
   }
-  const summaries = [...groups].map(([action, group], index) => ({
+  const summaries = [...groups.values()].map((group, index) => ({
     index,
     count: group.entries.length,
-    priority: summaryActionPriority(action),
-    ...(group.oper8Action
-      ? summarizeOper8ToolCalls(group.oper8Action, group.entries.map(oper8ToolSummaryCall), resolve)
-      : {
-          label: summarizeToolGroupAction(group.action, group.entries, resolve),
-          failedCount: group.entries.filter(workEntryDisplayIndicatesToolFailure).length,
-        }),
+    priority: summaryActionPriority(group.oper8Action ?? group.action),
+    ...(group.ownWords
+      ? summarizeOwnToolCalls(group.ownWords, group.entries.map(oper8ToolSummaryCall))
+      : group.oper8Action
+        ? summarizeOper8ToolCalls(
+            group.oper8Action,
+            group.entries.map(oper8ToolSummaryCall),
+            resolve,
+          )
+        : {
+            label: summarizeToolGroupAction(group.action, group.entries, resolve),
+            failedCount: group.entries.filter(workEntryDisplayIndicatesToolFailure).length,
+          }),
   }));
   const selected =
     summaries.length <= 3

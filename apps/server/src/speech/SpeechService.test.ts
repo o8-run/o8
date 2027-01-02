@@ -590,6 +590,22 @@ it.effect("a streamed dictation without dictionary terms is decoded once", () =>
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
 
+it.effect("dictionary terms wait for no second decode when cleanup follows", () => {
+  const { native, layer } = makeHarness();
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    native.supportsVocabulary = true;
+    const stream = yield* speech.startStream({
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      speechCustomWords: [{ term: "DeepSeek", aliases: [] }],
+      speechCleanupFollows: true,
+    });
+    yield* stream.feed(pcm());
+    expect(yield* stream.finish).toBe("hello");
+    expect(native.transcribe).not.toHaveBeenCalled();
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
 it.effect("matches straight and curly apostrophes in exact dictionary entries", () => {
   const { native, layer } = makeHarness();
   return Effect.gen(function* () {

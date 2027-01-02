@@ -2,8 +2,8 @@ import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type { ClientSettings } from "@oper8/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
-import completionUrl from "./assets/notification-completion.mp3";
-import inputUrl from "./assets/notification-input.mp3";
+import { getClientSettings } from "./hooks/useSettings";
+import { NOTIFICATION_SOUNDS } from "./lib/notificationSounds";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
@@ -110,7 +110,8 @@ export function unlockNotificationAudio() {
   void audioContext.resume().catch(() => undefined);
   if (!firstUnlock) return;
   // Fetch and decode during interaction so the first alert is ready when the thread finishes.
-  for (const url of [completionUrl, inputUrl]) {
+  const { completion, input } = NOTIFICATION_SOUNDS[getClientSettings().notificationSound];
+  for (const url of [completion, input]) {
     void loadNotificationBuffer(audioContext, url).catch(() => undefined);
   }
 }
@@ -121,7 +122,7 @@ export async function playNotificationSound(
 ) {
   if (!audioContext || audioContext.state !== "running") return;
   const context = audioContext;
-  const url = kind === "completion" ? completionUrl : inputUrl;
+  const url = NOTIFICATION_SOUNDS[getClientSettings().notificationSound][kind];
   try {
     const decoded = await loadNotificationBuffer(context, url);
     if (!shouldPlay() || context.state !== "running") return;

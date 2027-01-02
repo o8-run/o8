@@ -46,6 +46,7 @@ export type SettingsPath =
   | "/settings/labs"
   | "/settings/review-loop"
   | "/settings/inbox"
+  | "/settings/symon"
   | "/settings/about"
   | "/settings/archived";
 
@@ -133,6 +134,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/labs": msg("Labs"),
   "/settings/review-loop": msg("Review loop"),
   "/settings/inbox": msg("Mail & reports"),
+  "/settings/symon": msg("Symon"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg({
@@ -941,6 +943,12 @@ const SETTINGS_ROWS = [
     title: msg("Thread notifications"),
     to: "/settings/general",
     searchTerms: [msg("notification sound alert completion input approval desktop")],
+  },
+  {
+    id: "notification-sound",
+    title: msg("Notification sound"),
+    to: "/settings/general",
+    searchTerms: [msg("chime ding tone alert finished turn marimba piano bell")],
   },
   {
     id: "notifications-only-when-needed",
@@ -1853,6 +1861,7 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("Notifications"),
     rows: [
       "thread-notifications",
+      "notification-sound",
       "notifications-only-when-needed",
       "in-app-notifications",
       "host-request-notifications",
@@ -2103,6 +2112,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/labs": null,
   "/settings/review-loop": null,
   "/settings/inbox": null,
+  "/settings/symon": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
 };
@@ -2118,6 +2128,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/source-control",
   "/settings/connections",
+  "/settings/voice", // oper8
   ...RENAMED_SETTINGS_PATHS.keys(),
 ]);
 // Section anchors that moved but are not search results themselves.

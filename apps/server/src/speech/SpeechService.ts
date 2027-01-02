@@ -930,7 +930,10 @@ const make = Effect.gen(function* () {
     // the finished recording once more the way a batch transcription would. Hints alone
     // (sent with nearly every recording) are not worth a second decode.
     const finalPass = () =>
-      streamModel.supportsStreaming && streamModel.supportsVocabulary && customWords.length > 0;
+      !options.speechCleanupFollows &&
+      streamModel.supportsStreaming &&
+      streamModel.supportsVocabulary &&
+      customWords.length > 0;
     const finalVadPath = finalPass()
       ? yield* silenceModelPath(streamModel, options, false)
       : undefined;
@@ -953,7 +956,12 @@ const make = Effect.gen(function* () {
         ...(translateToEnglish ? { task: "translate", targetLanguage: "en" } : {}),
         ...(vocabulary ? { vocabulary } : {}),
       };
-      await streamModel.begin(nativeOptions, options.speechSilenceFiltering, vadPath);
+      await streamModel.begin(
+        nativeOptions,
+        options.speechSilenceFiltering,
+        vadPath,
+        ...(options.speechCleanupFollows ? [true] : []),
+      );
       correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, options.speechCustomWords);
       started = true;
     };

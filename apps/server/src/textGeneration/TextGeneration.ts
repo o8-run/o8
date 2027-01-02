@@ -174,6 +174,29 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    openTranscriptionPolisher: Effect.fn("TextGeneration.openTranscriptionPolisher")(
+      function (input) {
+        return installationGate.execute(
+          input.modelSelection.instanceId,
+          resolveInstance(
+            registry,
+            "generateTranscriptionPostProcessing",
+            input.modelSelection.instanceId,
+          ).pipe(
+            Effect.flatMap((service) =>
+              service.openTranscriptionPolisher === undefined
+                ? Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateTranscriptionPostProcessing",
+                      detail: "This provider cannot polish transcript pieces while recording.",
+                    }),
+                  )
+                : service.openTranscriptionPolisher(input),
+            ),
+          ),
+        );
+      },
+    ),
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

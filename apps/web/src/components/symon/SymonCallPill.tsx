@@ -20,6 +20,7 @@ import {
   stylesLoaded,
 } from "../../threadPopoutStore";
 import { SymonMark } from "../o8/O8Wordmark";
+import { useDictation } from "../o8VoiceKeys/dictateKey";
 import { useSymonCallStatus } from "./SymonCallBar";
 import {
   answerSymon,
@@ -32,8 +33,10 @@ import {
 } from "./symonCall";
 import { useSymonOnScreen } from "./symonOnScreen";
 
-const REST = { width: 256, height: 42 };
+export const REST = { width: 256, height: 42 };
 const OPEN_WIDTH = 400;
+/** The least space after the title, with the pill's two edges. */
+const TITLE_ROOM = 8;
 /** Passing by his page on the way elsewhere does not flash the pill. */
 const SHOW_MS = 400;
 const RESIZE_MS = 300;
@@ -52,9 +55,15 @@ html,body{background:transparent!important;overflow:hidden;user-select:none;curs
 [data-pill=body]{padding:0 20px 16px 42px;font-size:15px;line-height:21px}
 [data-pill=words]{max-height:126px}
 [data-pill=yes]{color:var(--pill)}
+[data-pill=reading]{--above:0px;--below:0px;margin:0 20px;max-height:88px;overflow:hidden;font-size:15px;line-height:22px;color:rgb(255 255 255/.5);mask-image:linear-gradient(transparent,#000 var(--above),#000 calc(100% - var(--below)),transparent)}
+[data-pill=reading]>div{transition:translate .4s cubic-bezier(.32,.72,0,1)}
+[data-pill=reading] p{overflow-wrap:anywhere;text-wrap:pretty}
+[data-pill=reading] p+p{margin-top:8px}
+[data-pill=reading] [data-said]{color:#fff}
+[data-pill=lit]{color:color-mix(in oklab,var(--primary) 55%,white)}
 [data-pill=wave]{gap:2.5px}
 [data-pill=wave]>span{width:2.5px;background:color-mix(in oklab,var(--primary) 55%,white);transition:scale .1s}
-@media (prefers-reduced-motion:reduce){[data-symon-pill],[data-pill=wave]>span{transition:none}}
+@media (prefers-reduced-motion:reduce){[data-symon-pill],[data-pill=wave]>span,[data-pill=reading]>div{transition:none}}
 `;
 
 const watchFocus = (changed: () => void) => {
@@ -75,26 +84,35 @@ export function SymonCallPill() {
     ({ state }) => state !== null && (state.phase !== "ended" || state.failure !== null),
   );
   const onPage = useSymonOnScreen();
+  const byKey = useSymonCall((call) => call.byKey);
+  // There is one small window, and a dictation needs it now.
+  const isTaken = useDictation(({ phase }) => phase.kind !== "off");
   const inFront = useSyncExternalStore(watchFocus, isInFront);
   const wanted =
     isElectron &&
     typeof window.desktopBridge?.sizeCallPill === "function" &&
     goesOn &&
+    !isTaken &&
     !(inFront && onPage);
   const [shown, setShown] = useState(false);
   if (shown && !wanted) setShown(false);
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- waits a moment before a window opens
   useEffect(() => {
     if (!wanted) return;
-    const timer = setTimeout(() => setShown(true), SHOW_MS);
+    const timer = setTimeout(() => setShown(true), byKey ? 0 : SHOW_MS);
     return () => clearTimeout(timer);
-  }, [wanted]);
-  return shown ? <PillWindow /> : null;
+  }, [wanted, byKey]);
+  return shown ? (
+    <PillWindow>
+      <Pill />
+    </PillWindow>
+  ) : null;
 }
 
 let opened = 0;
 
-function PillWindow() {
+/** The small window over every app that says who is being heard. One at a time. */
+export function PillWindow({ children }: { readonly children: ReactNode }) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- the pill is a desktop window, open for as long as this is mounted
   useEffect(() => {
@@ -125,7 +143,7 @@ function PillWindow() {
       child?.close();
     };
   }, []);
-  return root ? createPortal(<Pill />, root) : null;
+  return root ? createPortal(children, root) : null;
 }
 
 /** True while he talks, and for a moment after. */
@@ -142,7 +160,7 @@ function useTalking(speaking: boolean) {
 }
 
 /** Grows the window before the pill does, and shrinks it after. */
-function useWindowSize(width: number, height: number) {
+export function useWindowSize(width: number, height: number) {
   const last = useRef(REST);
   const size = useEffectEvent((next: { width: number; height: number }) => {
     last.current = next;
@@ -161,36 +179,54 @@ function useWindowSize(width: number, height: number) {
   }, [width, height]);
 }
 
+/** The pill's width with its title whole, which is longer in some languages. */
+export function useTitleWidth() {
+  const [width, setWidth] = useState(REST.width);
+  const label = useRef<HTMLSpanElement>(null);
+  const gap = useRef<HTMLSpanElement>(null);
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- measures the words before the pill opens around them
+  useLayoutEffect(() => {
+    const row = gap.current?.parentElement;
+    if (!row || !gap.current) return;
+    const rest = row.offsetWidth - gap.current.offsetWidth - (label.current?.offsetWidth ?? 0);
+    setWidth(Math.max(REST.width, rest + (label.current?.scrollWidth ?? 0) + TITLE_ROOM));
+  });
+  return [label, gap, width] as const;
+}
+
 function Pill() {
   const gt = useGT();
   const navigate = useNavigate();
-  const call = useSymonCall(({ state }) => state);
+  const { state: call, byKey } = useSymonCall();
   const status = useSymonCallStatus();
   const talking = useTalking(call?.speaking === true);
   const [bodyHeight, setBodyHeight] = useState(0);
   const body = useRef<HTMLDivElement>(null);
+  const [label, gap, restWidth] = useTitleWidth();
   const ended = call?.phase === "ended";
   const words = call?.turns.findLast(({ reply }) => reply !== "")?.reply ?? "";
   const question = call?.question ?? null;
   const trouble = ended || call?.hiccup ? status : null;
-  const open = question !== null || trouble !== null || (talking && words !== "");
+  const held = byKey && !ended && call?.muted === false;
+  const open = question !== null || trouble !== null || (talking && !held && words !== "");
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- measures the words before the pill opens around them
   useLayoutEffect(() => {
     if (open && body.current) setBodyHeight(body.current.offsetHeight);
   });
-  const width = open ? OPEN_WIDTH : REST.width;
+  const width = open ? OPEN_WIDTH : restWidth;
   const height = open ? REST.height + bodyHeight : REST.height;
   useWindowSize(width, height);
   if (!call) return null;
 
   // The wave says enough while anyone talks or he waits; what he is busy with is said in words.
   const waiting =
+    !byKey &&
     !call.asking &&
     !call.working &&
     !call.muted &&
     (call.localPhase === null || call.localPhase === "listening");
   const waves =
-    call.phase === "live" && (call.speaking || call.localPhase === "hearing" || waiting);
+    held || (call.phase === "live" && (call.speaking || call.localPhase === "hearing" || waiting));
   const busy = call.localPhase === "words" ? gt`Working on it` : (status ?? "");
   const title = question !== null ? gt`Needs your yes` : open ? gt`Symon` : waves ? null : busy;
 
@@ -211,10 +247,16 @@ function Pill() {
           className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-full px-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
         >
           <SymonMark aria-hidden className="size-5 shrink-0" />
-          {title === null ? <Wave /> : <span className="truncate">{title}</span>}
+          {title === null ? (
+            <Wave read={readSymonCallLevels} />
+          ) : (
+            <span ref={label} className="truncate">
+              {title}
+            </span>
+          )}
         </button>
-        <span className="min-w-1 flex-1" />
-        {call.startedAt && !ended ? <Elapsed since={call.startedAt} /> : null}
+        <span ref={gap} className="min-w-1 flex-1" />
+        {call.startedAt && !ended && !byKey ? <Elapsed since={call.startedAt} /> : null}
         {ended ? (
           <PillIcon label={gt`Dismiss`} onClick={() => clearSymonCall()}>
             <XIcon aria-hidden />
@@ -226,12 +268,14 @@ function Pill() {
                 <SquareIcon aria-hidden />
               </PillIcon>
             ) : null}
-            <PillIcon
-              label={call.muted ? gt`Unmute` : gt`Mute`}
-              onClick={() => muteSymonCall(!call.muted)}
-            >
-              {call.muted ? <MicOffIcon aria-hidden /> : <MicIcon aria-hidden />}
-            </PillIcon>
+            {byKey ? null : (
+              <PillIcon
+                label={call.muted ? gt`Unmute` : gt`Mute`}
+                onClick={() => muteSymonCall(!call.muted)}
+              >
+                {call.muted ? <MicOffIcon aria-hidden /> : <MicIcon aria-hidden />}
+              </PillIcon>
+            )}
             <PillIcon label={gt`End the call`} onClick={() => endSymonCall()}>
               <PhoneOffIcon aria-hidden />
             </PillIcon>
@@ -282,7 +326,7 @@ function Pill() {
   );
 }
 
-function PillIcon(props: {
+export function PillIcon(props: {
   readonly label: string;
   readonly onClick: () => void;
   readonly children: ReactNode;
@@ -300,13 +344,16 @@ function PillIcon(props: {
 }
 
 /** Moves with whoever is talking, and lies still when nobody is. */
-function Wave() {
+export function Wave(props: {
+  readonly read: () => Promise<{ readonly mic: number; readonly symon: number } | null>;
+}) {
+  const read = useEffectEvent(props.read);
   const bars = useRef<HTMLSpanElement>(null);
   // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- follows the call's loudness, which lives outside React
   useEffect(() => {
     let last = -1;
     const timer = setInterval(() => {
-      void readSymonCallLevels().then((levels) => {
+      void read().then((levels) => {
         const level =
           Math.round(Math.min(1, Math.max(levels?.mic ?? 0, levels?.symon ?? 0) * 1.6) * 20) / 20;
         if (level === last || !bars.current) return;

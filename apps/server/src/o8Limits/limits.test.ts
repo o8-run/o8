@@ -51,7 +51,9 @@ it.each([
   ["an even pace", { week: 50, weekLeftHours: 84 }, "normal"],
   ["most of the week used early", { week: 80, weekLeftHours: 84 }, "low"],
   ["a full session", { week: 50, weekLeftHours: 84, session: 90 }, "low"],
-  ["91% used with the reset in 8 hours", { week: 91, weekLeftHours: 8 }, "normal"],
+  ["97% used with the reset in under 3 hours", { week: 97, weekLeftHours: 2.7 }, "normal"],
+  ["97% used with the reset in 2 days", { week: 97, weekLeftHours: 48 }, "low"],
+  ["80% used with the reset in 20 hours", { week: 80, weekLeftHours: 20 }, "spare"],
   ["half left with the reset in 8 hours", { week: 50, weekLeftHours: 8 }, "spare"],
   ["half left with the reset days away", { week: 50, weekLeftHours: 60 }, "normal"],
 ] as const)("reads %s", (_name, input, level) => {
@@ -80,6 +82,7 @@ it("tells an agent to hold heavy work only when it is low, and nothing without l
   expect(text({ week: 80, weekLeftHours: 84 })).toContain("o8_hold_job");
   expect(text({ week: 50, weekLeftHours: 84 })).not.toContain("o8_hold_job");
   expect(text({ week: 50, weekLeftHours: 8 })).toContain("Do heavy work now");
+  expect(text({ week: 97, weekLeftHours: 2.7 })).toContain("Don't hold or trim work");
   expect(
     limitsText({
       provider: "Cursor",

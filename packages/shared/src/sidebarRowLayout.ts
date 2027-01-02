@@ -18,18 +18,20 @@ const SIDEBAR_ROW_ITEM_IDS = [
   "spacer",
 ] as const;
 export type SidebarRowItemId = (typeof SIDEBAR_ROW_ITEM_IDS)[number];
-export type SidebarRowItemForm = "wide" | "compact" | "truncate" | "wrap";
+export type SidebarRowItemForm = "wide" | "compact" | "other" | "truncate" | "wrap";
 
 /**
  * Items with more than one look; the first form is the default. Environment and branch show as
- * icon and name ("wide") or icon only ("compact"); the title stays on one line ("truncate") or
+ * icon and name ("wide") or icon only ("compact"); environment and agents can also show only on
+ * threads that run elsewhere than most do ("other"); the title stays on one line ("truncate") or
  * wraps onto a second ("wrap").
  */
 export const SIDEBAR_ROW_ITEM_FORMS: Partial<
   Record<SidebarRowItemId, ReadonlyArray<SidebarRowItemForm>>
 > = {
-  environment: ["wide", "compact"],
+  environment: ["wide", "compact", "other"],
   branch: ["wide", "compact"],
+  agents: ["compact", "other"],
   title: ["truncate", "wrap"],
 };
 
@@ -44,19 +46,19 @@ export type DefaultStoredSidebarRowLayout = Readonly<
 };
 
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
-// it. Running subagents is new; it only shows while a thread runs some.
+// The card as it looked before rows could be arranged, except that it leaves out the computer and
+// the provider most threads share. Running subagents only shows while a thread runs some.
 export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "projectName", "spacer", "time"],
   middle: ["title"],
   bottom: [
-    "environment:wide",
+    "environment:other",
     "spacer",
     "terminals",
     "subagents",
     "pullRequest",
     "issues",
-    "agents",
+    "agents:other",
   ],
   hidden: ["branch:wide"],
 };
@@ -117,7 +119,7 @@ export const SIDEBAR_ROW_LAYOUT_GUIDE = [
   "Sidebar rows: `sidebarRowLayout` arranges each thread row in the sidebar and the mobile thread list. `oper8_theme_read` returns the layout last set here, or the stock layout; a device's own edits may differ.",
   `Lines: top, middle, bottom, and hidden. List each line's items left to right. Items: ${SIDEBAR_ROW_ITEM_IDS.join(", ")}.`,
   "Place every item once, except spacer, which may repeat and fills free space. The title cannot be hidden.",
-  'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). title takes truncate (one line) or wrap.',
+  'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). environment and agents also take other: shown only on threads that run on another computer or provider than most do. title takes truncate (one line) or wrap.',
   '`keep: ["middle", "bottom"]` gives every row the same height. Without it, a line with nothing to show for a thread folds away.',
   "`agents` is the provider's logo. `time` shows how long ago a thread was active, or its status such as Working.",
   "Each client applies a set once; a later change in that client's Settings wins. `{}` sets the stock layout.",

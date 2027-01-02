@@ -1,8 +1,14 @@
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
+import { o8BotFaceForJob, o8BotPickedFace } from "@oper8/client-runtime/o8-bot-face";
 import { isAtomCommandInterrupted } from "@oper8/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId } from "@oper8/contracts/baseSchemas";
 import type { RuntimeMode } from "@oper8/contracts/providerPolicy";
-import { normalizeBotHandle, type O8Bot, type O8BotMemoryMode } from "@oper8/contracts/o8Bots";
+import {
+  normalizeBotHandle,
+  type O8Bot,
+  O8BotId,
+  type O8BotMemoryMode,
+} from "@oper8/contracts/o8Bots";
 import { resolveProjectSettings } from "@oper8/shared/projectSettings";
 import { scopeThreadRef } from "@oper8/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
@@ -30,6 +36,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { BotFacePicker } from "./BotFace";
 import { BotPermissionSelect } from "./BotPermissionSelect";
 import { useShownBotId } from "./useBots";
 
@@ -72,6 +79,10 @@ export function BotDialog(props: {
   );
   const [pickedPermission, setPickedPermission] = useState<RuntimeMode | null>(null);
   const [saving, setSaving] = useState(false);
+  const pickedFace = props.bot && o8BotPickedFace(props.bot);
+  const [face, setFace] = useState(pickedFace);
+  // A server that sends no face can't keep one.
+  const keepsFace = props.bot === null || props.bot.avatar.face !== undefined;
 
   const isEdit = props.bot !== null;
   const modelProject = props.bot?.projectId ?? projectId;
@@ -107,6 +118,7 @@ export function BotDialog(props: {
           modelSelection: model,
           ...(pickedPermission === null ? {} : { runtimeMode: pickedPermission }),
           memoryMode,
+          ...(face === pickedFace ? {} : { face }),
         },
       });
       if (result._tag === "Failure") {
@@ -137,6 +149,7 @@ export function BotDialog(props: {
           modelSelection: model,
           runtimeMode: permission,
           memoryMode,
+          ...(face === null ? {} : { face }),
         },
       });
       if (result._tag === "Failure") {
@@ -251,6 +264,31 @@ export function BotDialog(props: {
                 placeholder={gt`Writes the release notes every Friday.`}
               />
             </label>
+
+            {keepsFace ? (
+              <div className="space-y-1 text-xs">
+                <div className="flex h-4 items-center justify-between gap-2 text-muted-foreground">
+                  <T>Face</T>
+                  {face === null ? null : (
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      className="-me-2"
+                      onClick={() => setFace(null)}
+                    >
+                      <T>Match its job</T>
+                    </Button>
+                  )}
+                </div>
+                <BotFacePicker
+                  shown={
+                    face ??
+                    o8BotFaceForJob({ id: props.bot?.id ?? O8BotId.make("new"), name, about })
+                  }
+                  onPick={setFace}
+                />
+              </div>
+            ) : null}
 
             <label className="block space-y-1 text-xs">
               <span className="text-muted-foreground">

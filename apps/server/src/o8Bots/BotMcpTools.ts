@@ -1,5 +1,5 @@
 import { ProjectId, ThreadId } from "@oper8/contracts/baseSchemas";
-import type { O8Bot } from "@oper8/contracts/o8Bots";
+import { type O8Bot, O8BotFace } from "@oper8/contracts/o8Bots";
 import { OrchestratorMcpFailure } from "@oper8/contracts/orchestratorMcp";
 import { RuntimeMode } from "@oper8/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
@@ -10,6 +10,8 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import { resolveRuntimeMode } from "../mcp/delegatedTaskModes.ts";
+import { DispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as BotService from "./BotService.ts";
 
@@ -123,6 +125,10 @@ const BotAbout = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2
 });
 const BotInstructions = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(20_000));
 
+const BotFace = Schema.optional(O8BotFace).annotate({
+  description: "The shape of its face, when the user names one. Left out, its job picks it.",
+});
+
 const O8BotCreateTool = Tool.make("o8_bot_create", {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -139,6 +145,7 @@ const O8BotCreateTool = Tool.make("o8_bot_create", {
     }),
     projectId: Schema.optional(ProjectId),
     runtimeMode: Schema.optional(RuntimeMode),
+    face: BotFace,
   }),
   success: Schema.Struct({
     botId: Schema.String,
@@ -154,7 +161,7 @@ const O8BotUpdateTool = Tool.make("o8_bot_update", {
   failureMode: "return" as const,
   dependencies: botDependencies,
   description:
-    "Rename a bot or change what it is for, when the user asks. Only the fields given change.",
+    "Rename a bot, or change what it is for or what it may do, when the user asks. Only the fields given change.",
   parameters: Schema.Struct({
     chatId: Schema.optional(ThreadId).annotate({
       description: "The bot's own chat. Omit in that chat.",
@@ -164,6 +171,10 @@ const O8BotUpdateTool = Tool.make("o8_bot_update", {
     instructions: Schema.optional(BotInstructions).annotate({
       description: "Replaces all of them. A bot can't change its own.",
     }),
+    runtimeMode: Schema.optional(RuntimeMode).annotate({
+      description: "Its access, never above yours. A bot can't change its own.",
+    }),
+    face: BotFace,
   }),
   success: Schema.Struct({ name: Schema.String, handle: Schema.String }),
 })
@@ -230,7 +241,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
     // What a bot is told reaches its chat on every turn, so this needs what writing to it needs.
     McpToolAccess.writesThreads(
       ({ chatId }) => [chatId],
-      ({ name, about, instructions, chatId }) =>
+      ({ name, about, instructions, chatId, face }) =>
         Effect.gen(function* () {
           const bots = yield* BotService.BotService;
           const chat = yield* readChat(chatId);
@@ -242,6 +253,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
                 instructions,
                 projectId: chat.projectId,
                 existingThreadId: chat.id,
+                ...(face === undefined ? {} : { face }),
               }),
             ),
           );
@@ -250,7 +262,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
     // A bot is a chat that works on its own, so making one needs what starting a chat needs.
     McpToolAccess.startsThreads(
       ({ runtimeMode }) => ({ runtimeMode, interactionMode: "default" as const }),
-      ({ name, about, instructions, projectId }, { runtimeMode }) =>
+      ({ name, about, instructions, projectId, face }, { runtimeMode }) =>
         Effect.gen(function* () {
           const { thread } = yield* McpInvocationContext.McpInvocationContext;
           const bots = yield* BotService.BotService;
@@ -264,6 +276,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
                 projectId: projectId ?? chat.projectId,
                 modelSelection: chat.modelSelection,
                 runtimeMode,
+                ...(face === undefined ? {} : { face }),
               }),
             ),
           );
@@ -273,7 +286,7 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
   ),
   o8_bot_update: McpToolAccess.writesThreads(
     ({ chatId }) => [chatId],
-    ({ chatId, name, about, instructions }) =>
+    ({ chatId, name, about, instructions, runtimeMode, face }) =>
       Effect.gen(function* () {
         const { thread } = yield* McpInvocationContext.McpInvocationContext;
         const bots = yield* BotService.BotService;
@@ -292,12 +305,25 @@ export const layerHandlers = McpToolAccess.toLayer(O8BotToolkit, {
               "A bot can't change its own instructions. Keep what the user said with o8_bot_remember, or ask them to change it in Bot settings.",
           });
         }
+        if (runtimeMode !== undefined) {
+          if (target === thread?.threadId) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "A bot can't change its own access. The user changes it in Bot settings, or asks another chat to.",
+            });
+          }
+          const limit = yield* DispatchModeLimit;
+          yield* resolveRuntimeMode(limit?.runtimeMode ?? "approval-required", runtimeMode);
+        }
         const { name: called, handle } = yield* mapBotError(
           bots.update({
             botId: bot.id,
             ...(name === undefined ? {} : { name, handle: name }),
             ...(about === undefined ? {} : { about }),
             ...(instructions === undefined ? {} : { instructions }),
+            ...(runtimeMode === undefined ? {} : { runtimeMode }),
+            ...(face === undefined ? {} : { face }),
           }),
         );
         return { name: called, handle };

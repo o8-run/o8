@@ -608,6 +608,8 @@ export const SpeechTranscriptionOptions = Schema.Struct({
   speechRemoveFillerWords: Schema.Boolean,
   /** Preserve this cue for separately consented transcript cleanup. */
   speechCorrectionWord: Schema.optionalKey(SpeechCorrectionCue),
+  /** Cleanup spells the custom words, so a finished recording is not decoded a second time for them. */
+  speechCleanupFollows: Schema.optionalKey(Schema.Boolean),
   speechSilenceFiltering: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type SpeechTranscriptionOptions = typeof SpeechTranscriptionOptions.Type;
@@ -628,17 +630,38 @@ export const SpeechPostProcessingOptions = Schema.Struct({
 });
 export type SpeechPostProcessingOptions = typeof SpeechPostProcessingOptions.Type;
 
+export const SpeechPostProcessingPreparationId = Schema.String.check(Schema.isMaxLength(128));
+
+const EnvironmentSpeechPostProcessingDraft = Schema.Struct({
+  text: Schema.String.check(Schema.isMaxLength(100_000)),
+  selection: Schema.Struct({ start: Schema.Number, end: Schema.Number }),
+});
+
 export const EnvironmentSpeechPostProcessingRequest = Schema.Struct({
   options: SpeechPostProcessingOptions,
   transcript: Schema.String.check(Schema.isMaxLength(100_000)),
-  draft: Schema.Struct({
-    text: Schema.String.check(Schema.isMaxLength(100_000)),
-    selection: Schema.Struct({ start: Schema.Number, end: Schema.Number }),
-  }),
+  draft: EnvironmentSpeechPostProcessingDraft,
+  preparedId: Schema.optionalKey(SpeechPostProcessingPreparationId),
 });
 export type EnvironmentSpeechPostProcessingRequest =
   typeof EnvironmentSpeechPostProcessingRequest.Type;
 export const EnvironmentSpeechPostProcessingResult = Schema.Struct({ text: Schema.String });
+
+export const EnvironmentSpeechPostProcessingPrepareRequest = Schema.Struct({
+  id: SpeechPostProcessingPreparationId,
+  options: SpeechPostProcessingOptions,
+  draft: EnvironmentSpeechPostProcessingDraft,
+});
+export const EnvironmentSpeechPostProcessingPrepareResult = Schema.Struct({
+  isReady: Schema.Boolean,
+});
+export const EnvironmentSpeechPostProcessingHearRequest = Schema.Struct({
+  id: SpeechPostProcessingPreparationId,
+  committed: Schema.String.check(Schema.isMaxLength(100_000)),
+});
+export const EnvironmentSpeechPostProcessingDiscardRequest = Schema.Struct({
+  id: SpeechPostProcessingPreparationId,
+});
 
 export const DEFAULT_SPEECH_POST_PROCESSING_PROMPT = `Clean this speech-to-text transcript. Fix punctuation, capitalization, and obvious spelling errors. Convert spoken numbers and punctuation where appropriate. Remove hesitation sounds and filler words, except when they contribute to the speaker's meaning. For example, keep words such as "like" when they serve a purpose in the sentence, and keep repetition used for emphasis.
 

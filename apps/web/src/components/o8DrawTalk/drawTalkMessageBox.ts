@@ -11,6 +11,47 @@ import { dispatchSnapShotComposerFocus } from "../../lib/desktopSnapShot";
 import { randomUUID } from "../../lib/utils";
 import type { CaptureTarget } from "../desktop/SnapShotCoordinator";
 
+/** Adds the movie, which uploads from the message box, and the words behind what is already there. */
+export async function putMovieInMessageBox(
+  target: CaptureTarget,
+  movie: Blob,
+  name: string,
+  text: string,
+): Promise<void> {
+  const m = await getMessages();
+  const file = new File([movie], `${name}.mp4`, { type: "video/mp4" });
+  const addition = beginAttachmentAddition();
+  try {
+    const store = useComposerDraftStore.getState();
+    const { addedIds } = store.addFiles(
+      target,
+      [
+        {
+          type: "file",
+          id: randomUUID(),
+          name: file.name,
+          mimeType: file.type,
+          sizeBytes: file.size,
+          file,
+        },
+      ],
+      { addition, appendReference: true },
+    );
+    if (addedIds.length === 0) throw new Error(m(msg("Remove an attachment, then try again.")));
+    addWords(target, text);
+  } finally {
+    endAttachmentAddition(addition);
+  }
+  dispatchSnapShotComposerFocus();
+}
+
+function addWords(target: CaptureTarget, text: string) {
+  if (!text) return;
+  const store = useComposerDraftStore.getState();
+  const before = store.getComposerDraft(target)?.prompt.trimEnd();
+  store.setPrompt(target, before ? `${before}\n\n${text}` : text);
+}
+
 /** Adds the pictures and the words behind whatever is already in the chat's message box. */
 export async function putInMessageBox(
   target: CaptureTarget,
@@ -45,8 +86,7 @@ export async function putInMessageBox(
     const accepted = store.addImages(target, images, { addition });
     if (accepted.length < images.length)
       throw new Error(m(msg("Remove an attachment, then try again.")));
-    const before = useComposerDraftStore.getState().getComposerDraft(target)?.prompt.trimEnd();
-    if (text) store.setPrompt(target, before ? `${before}\n\n${text}` : text);
+    addWords(target, text);
     await store.appendPersistedAttachments(
       target,
       images,

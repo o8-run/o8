@@ -190,6 +190,17 @@ export function O8LookSettings() {
       <MoodRow />
       <EdgeRow />
       <SettingsRow
+        title={gt`Bar at the left edge`}
+        description={gt`While the chat list is hidden, go to the window's left edge to bring out Symon, your bots and your working chats.`}
+        control={
+          <Switch
+            aria-label={gt`Bar at the left edge`}
+            checked={look.bar}
+            onCheckedChange={(checked) => setO8Look({ bar: Boolean(checked) })}
+          />
+        }
+      />
+      <SettingsRow
         title={gt`Light type`}
         description={gt`Thinner text throughout, with nothing heavier than medium.`}
         control={

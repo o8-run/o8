@@ -21,7 +21,7 @@ const LEVEL_MS = 100;
 /** How the call is going, in a few words; null without one. */
 export function useSymonCallStatus(): string | null {
   const gt = useGT();
-  const call = useSymonCall(({ state }) => state);
+  const { state: call, byKey } = useSymonCall();
   const hearing = useSymonHearing(({ missing }) => missing);
   if (!call) return null;
   if (call.failure === "no-words" && hearing) {
@@ -42,9 +42,10 @@ export function useSymonCallStatus(): string | null {
           "no-answer": gt`Symon couldn't answer, so the call ended.`,
           dropped: gt`The call dropped.`,
         }[call.failure];
-  if (call.phase === "connecting") return gt`Calling Symon`;
+  if (byKey && !call.muted) return gt`Listening`;
+  if (call.phase === "connecting") return byKey ? gt`Working on it` : gt`Calling Symon`;
   if (call.localPhase === "words") return gt`Writing down what you said`;
-  if (call.muted && call.localPhase !== "thinking" && !call.speaking) return gt`Muted`;
+  if (!byKey && call.muted && call.localPhase !== "thinking" && !call.speaking) return gt`Muted`;
   if (call.hiccup === "no-words") return gt`He couldn't make out the words. Say it again.`;
   if (call.hiccup === "no-answer") return gt`He didn't answer that. Say it again.`;
   if (call.hiccup === "no-voice") return gt`Kokoro couldn't say that, so it's written here.`;
@@ -53,6 +54,7 @@ export function useSymonCallStatus(): string | null {
   if (call.localPhase === "hearing-long") return gt`Still listening. Mute when you're done.`;
   if (call.asking || call.working) return gt`Working on it`;
   if (call.localPhase === "thinking") return gt`Thinking`;
+  if (byKey) return gt`Hold right Option to go on`;
   return call.turns.length === 0 ? gt`Start talking` : gt`Your turn`;
 }
 
@@ -85,7 +87,7 @@ function CallLevel(props: { readonly state: SymonCallState }) {
 export function SymonCallBar() {
   const gt = useGT();
   const navigate = useNavigate();
-  const call = useSymonCall(({ state }) => state);
+  const { state: call, byKey } = useSymonCall();
   const status = useSymonCallStatus();
   const hearing = useSymonHearing(({ missing }) => missing?.phase ?? null);
   if (!call || status === null) return null;
@@ -156,14 +158,16 @@ export function SymonCallBar() {
                 {gt`Interrupt`}
               </Button>
             ) : null}
-            <Button
-              variant="outline"
-              aria-pressed={call.muted}
-              onClick={() => muteSymonCall(!call.muted)}
-            >
-              {call.muted ? <MicOffIcon aria-hidden /> : <MicIcon aria-hidden />}
-              {call.muted ? gt`Unmute` : gt`Mute`}
-            </Button>
+            {byKey ? null : (
+              <Button
+                variant="outline"
+                aria-pressed={call.muted}
+                onClick={() => muteSymonCall(!call.muted)}
+              >
+                {call.muted ? <MicOffIcon aria-hidden /> : <MicIcon aria-hidden />}
+                {call.muted ? gt`Unmute` : gt`Mute`}
+              </Button>
+            )}
             <Button onClick={() => endSymonCall()}>
               <PhoneOffIcon aria-hidden />
               {gt`End`}

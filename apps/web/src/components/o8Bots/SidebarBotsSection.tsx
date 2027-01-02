@@ -1,7 +1,7 @@
 import { isScratchProject } from "@oper8/client-runtime/state/projects";
 import type { O8Bot } from "@oper8/contracts/o8Bots";
 import { T, useGT, useMessages } from "gt-react";
-import { BotIcon, ChevronDownIcon, PlusIcon, Settings2Icon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -11,6 +11,7 @@ import { o8Bots } from "../../state/o8Bots";
 import { useEnvironmentQuery } from "../../state/query";
 import { SidebarGroup, useSidebar } from "../ui/sidebar";
 import { BotDialog } from "./BotDialog";
+import { LiveBotFace } from "./BotFace";
 import { openBotDialog, setBotDialogOpen, useBotDialog } from "./botDialogStore";
 import { useOpenBotPage, useShownBotId, useShownThreadId } from "./useBots";
 
@@ -108,13 +109,15 @@ export function SidebarBotsSection() {
                     openBotPage(primaryEnvironmentId, bot.id);
                   }}
                 >
-                  <span
-                    className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-3xs font-semibold text-primary"
-                    aria-hidden
-                  >
-                    {bot.avatar.glyph.slice(0, 2) || <BotIcon className="size-3" />}
+                  <LiveBotFace environmentId={primaryEnvironmentId} bot={bot} className="size-6" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{bot.name}</span>
+                    {bot.about ? (
+                      <span className="block truncate text-2xs text-muted-foreground">
+                        {bot.about}
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                   {isRunning ? (
                     <span
                       className="size-1.5 shrink-0 rounded-full bg-primary"

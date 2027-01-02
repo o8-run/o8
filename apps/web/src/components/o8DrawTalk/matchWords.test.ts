@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { drawTalkMessage, SAMPLE_RATE, soundPerMark } from "./matchWords";
+import { drawTalkMessage, momentsOf, movieMessage, SAMPLE_RATE, soundPerMark } from "./matchWords";
 
 const START = 1_000_000;
 
@@ -76,6 +76,28 @@ describe("soundPerMark", () => {
     },
   ] as const)("$what", ({ talk, marks, want }) => {
     expect(heard(soundPerMark(talking(8, talk), START, marks))).toEqual(want);
+  });
+});
+
+describe("movieMessage", () => {
+  it("gives a new thought its own time, and leaves a breath and a mark's words where they are", () => {
+    const samples = talking(20, [
+      [1, 3, 0.3],
+      [3.4, 5, 0.3],
+      [9, 10, 0.4],
+      [15.5, 17, 0.5],
+    ]);
+    const marks = [{ number: 1, picture: 0, ...mark(15, 15.4) }];
+    const moments = momentsOf(samples, START, marks);
+    const paused = 6_000;
+    expect(
+      movieMessage(
+        moments,
+        ["It jumps.", "", "This line."],
+        (time) => time - START - (time - START > 12_000 ? paused : 0),
+        { intro: "Recorded.", mark: (number) => `(mark ${number})` },
+      ),
+    ).toBe("Recorded.\n\n0:01 It jumps.\n0:09 (mark 1) This line.");
   });
 });
 

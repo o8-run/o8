@@ -10,9 +10,10 @@ import {
 } from "@oper8/client-runtime/voice-input";
 import type { EnvironmentId } from "@oper8/contracts/baseSchemas";
 import type { EnvironmentSymonAttachment, EnvironmentSymonErrand } from "@oper8/contracts/speech";
+import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { part, plural, T, useGT } from "gt-react";
-import { ArrowUpIcon, ImageIcon, PhoneIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ImageIcon, PhoneIcon, SettingsIcon, XIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
@@ -25,7 +26,6 @@ import {
 import { cn, randomUUID } from "../../lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "../../speech/useTextFieldSpeech";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
-import { useVoiceTranscriptionDestination } from "../../speech/useEnvironmentSpeechInput";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8Symon } from "../../state/o8Symon";
 import { useEnvironmentQuery } from "../../state/query";
@@ -40,20 +40,15 @@ import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
-import { useShowMainApp } from "../sidebar/mainAppLocation";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SymonBriefing } from "./SymonBriefing";
 import { SymonDecisions } from "./SymonDecisions";
 import { SymonErrandBack, SymonErrandsOut } from "./SymonErrands";
 import { SymonCallBar } from "./SymonCallBar";
 import { keepBriefing, markAnswered, stillWaiting, useLastBriefing } from "./lastBriefing";
-import {
-  isSymonCallRequest,
-  startSymonCall,
-  SYMON_CALL_AVAILABLE,
-  useSymonCall,
-} from "./symonCall";
+import { isSymonCallRequest, SYMON_CALL_AVAILABLE, useSymonCall } from "./symonCall";
 import { countSymonOnScreen } from "./symonOnScreen";
+import { useCallSymon } from "./useCallSymon";
 
 interface SymonMessage {
   readonly id: string;
@@ -156,6 +151,7 @@ export function SymonStatusDot({ reachable, thinking }: SymonStatus) {
 
 /** Symon's own page. */
 export function SymonPage() {
+  const gt = useGT();
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
@@ -171,6 +167,15 @@ export function SymonPage() {
                   <T>Can't be reached right now</T>
                 </span>
               )}
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="ml-auto"
+                aria-label={gt`Symon's settings`}
+                render={<Link to="/settings/voice" />}
+              >
+                <SettingsIcon />
+              </Button>
             </WorkspacePageHeader>
           )}
         </SymonConversation>
@@ -372,18 +377,7 @@ export function SymonConversation(props: {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a pushed change reads at once
   }, [prepared, pollMs, latestSeq]);
 
-  const destination = useVoiceTranscriptionDestination();
-  const showCanvas = useShowMainApp();
-  const callSymon = () => {
-    if (!prepared || environmentId === null) return;
-    startSymonCall({
-      prepared,
-      voice: symon?.voice ?? "live",
-      destination,
-      showCanvas,
-      onRead: (seq) => void markRead({ environmentId, input: { seq } }),
-    });
-  };
+  const callSymon = useCallSymon();
 
   const send = async (
     text: string,
@@ -614,8 +608,9 @@ export function SymonConversation(props: {
               return sent;
             }}
             onCall={
-              SYMON_CALL_AVAILABLE && (call.state === null || call.state.phase === "ended")
-                ? callSymon
+              SYMON_CALL_AVAILABLE &&
+              (call.state === null || call.state.phase === "ended" || call.byKey)
+                ? () => callSymon()
                 : undefined
             }
           />

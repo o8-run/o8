@@ -13,6 +13,7 @@ type Answer = { text: string; calls: { id: string; name: string; arguments: stri
 function place(
   answers: ReadonlyArray<Answer>,
   button?: { readonly earlier?: ReadonlyArray<{ ms: number; level: number }> },
+  pushToTalk = false,
 ) {
   let handlers: Parameters<SymonCallEars["start"]>[0] | null = null;
   let level = 0;
@@ -60,6 +61,7 @@ function place(
     onEvent: (event) => void events.push(event),
     onPhase: (phase) => void phases.push(phase),
     onFail: () => {},
+    pushToTalk,
     handsFree: button && {
       goodbye: "Bye.",
       quiet: "I'll hang up now.",
@@ -215,6 +217,28 @@ it("takes muting in the middle of talking as being done, and answers while muted
   expect(line.ears.start).toHaveBeenCalledTimes(1);
   line.call.setMicEnabled(true);
   expect(line.ears.start).toHaveBeenCalledTimes(2);
+  line.call.close();
+});
+
+it("lets only the key end a sentence, and answers two presses together", async () => {
+  const line = place([{ text: "Both are on Friday now.", calls: [] }], undefined, true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(line.ears.finish).not.toHaveBeenCalled();
+  line.call.setMicEnabled(false);
+  expect(line.ears.finish).toHaveBeenCalledTimes(1);
+  line.call.setMicEnabled(true);
+  await line.hear("What is due?");
+  expect(line.asked).toEqual([]);
+  line.call.setMicEnabled(false);
+  expect(line.ears.finish).toHaveBeenCalledTimes(2);
+  await line.hear("Move both to Friday");
+  expect(line.asked).toEqual([
+    [
+      { role: "user", text: "What is due?" },
+      { role: "user", text: "Move both to Friday" },
+    ],
+  ]);
+  expect(line.spoken).toEqual(["Both are on Friday now."]);
   line.call.close();
 });
 

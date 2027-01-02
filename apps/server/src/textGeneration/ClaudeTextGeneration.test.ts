@@ -67,6 +67,7 @@ function withFakeClaudeEnv<A, E, R>(
     configDirMustBe?: string;
     cwdMustNotBe?: string;
     settingsLog?: string;
+    interactive?: boolean;
     claudeConfig?: Partial<ClaudeSettings>;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
@@ -92,6 +93,7 @@ function withFakeClaudeEnv<A, E, R>(
       OPER8_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
       OPER8_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       OPER8_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
+      OPER8_FAKE_CLAUDE_INTERACTIVE: input.interactive ? "1" : undefined,
     };
     const environment: NodeJS.ProcessEnv = {
       ...Object.fromEntries(
@@ -376,6 +378,41 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           });
 
           expect(generated.title).toBe("Refresh ev-stg APP ASG Instances");
+        }),
+    ),
+  );
+
+  it.effect("answers transcript polisher asks in order after its wake-up", () =>
+    withFakeClaudeEnv(
+      {
+        output: "",
+        interactive: true,
+        argsMustContain: "--input-format stream-json --output-format stream-json",
+        argsMustNotContain: "--json-schema",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const open = textGeneration.openTranscriptionPolisher;
+          if (open === undefined) throw new Error("Claude transcript polisher is missing");
+          const answers = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const fileSystem = yield* FileSystem.FileSystem;
+              const polisher = yield* open({
+                cwd: yield* fileSystem.makeTempDirectoryScoped({ prefix: "oper8-polisher-" }),
+                instructions: DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claudeAgent"),
+                  model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                },
+              });
+              return yield* Effect.all(
+                [polisher.ask("first words"), polisher.ask("second words")],
+                { concurrency: 2 },
+              );
+            }),
+          );
+
+          expect(answers).toEqual(["polished:first words", "polished:second words"]);
         }),
     ),
   );

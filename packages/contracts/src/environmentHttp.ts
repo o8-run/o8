@@ -96,6 +96,10 @@ import {
   EnvironmentSpeechModelDownload,
   EnvironmentSpeechModels,
   EnvironmentSpeechModelUnloadTimeoutRequest,
+  EnvironmentSpeechPostProcessingDiscardRequest,
+  EnvironmentSpeechPostProcessingHearRequest,
+  EnvironmentSpeechPostProcessingPrepareRequest,
+  EnvironmentSpeechPostProcessingPrepareResult,
   EnvironmentSpeechPostProcessingRequest,
   EnvironmentSpeechPostProcessingResult,
   EnvironmentSymonAskBotRequest,
@@ -1216,6 +1220,30 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
       headers: OptionalBearerHeaders,
       payload: EnvironmentSpeechPostProcessingRequest,
       success: EnvironmentSpeechPostProcessingResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("preparePostProcess", "/api/voice/post-process/prepare", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentSpeechPostProcessingPrepareRequest,
+      success: EnvironmentSpeechPostProcessingPrepareResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("hearPostProcess", "/api/voice/post-process/hear", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentSpeechPostProcessingHearRequest,
+      success: Schema.Void,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("discardPostProcess", "/api/voice/post-process/discard", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentSpeechPostProcessingDiscardRequest,
+      success: Schema.Void,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

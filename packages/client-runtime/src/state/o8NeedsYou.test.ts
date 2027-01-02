@@ -12,6 +12,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { dismissedO8ReviewsAtom, withO8ReviewDismissed } from "../o8Reviews.ts";
 import { threadKey } from "./entities.ts";
 import { presentThreadShell } from "./models.ts";
+import { o8MergeQueuesOf } from "./o8MergeQueue.ts";
 import { createO8NeedsAtom, createO8NeedsKnownAtom } from "./o8NeedsYou.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import type { PendingThreadRequests } from "./threadRequests.ts";
@@ -245,4 +246,48 @@ it("knows that nothing waits only once every computer and chat has answered", ()
   expect(registry.get(known)).toBe(false);
   unmount();
   registry.dispose();
+});
+
+it("puts what is on its way in in the host's own order, below what just went in", () => {
+  const onItsWay = (
+    id: string,
+    number: number,
+    mergeQueue: O8ReviewLoop["mergeQueue"],
+    patch: Partial<O8ReviewLoop> = {},
+  ) =>
+    review(id, {
+      number,
+      status: "merging",
+      waitsForHost: true,
+      baseBranch: "main",
+      ...(mergeQueue === undefined ? {} : { mergeQueue }),
+      ...patch,
+    });
+  const merged = { status: "merged", waitsForHost: false } as const;
+  const loops = [
+    onItsWay("third", 1, { state: "queued", position: 3 }, { statusSince: at(1) }),
+    onItsWay("its checks", 2, undefined, { statusSince: at(0) }),
+    onItsWay("first", 3, { state: "awaiting-checks", position: 1 }, { statusSince: at(4) }),
+    onItsWay("just in", 4, undefined, { ...merged, statusSince: at(5) }),
+    onItsWay("long in", 5, undefined, { ...merged, statusSince: "2026-12-28T09:00:00.000Z" }),
+    onItsWay("elsewhere", 6, { state: "queued", position: 1 }, { baseBranch: "next" }),
+    review("waits for the owner", { number: 7 }),
+  ];
+  const second = EnvironmentId.make("second computer");
+  const queues = o8MergeQueuesOf(
+    [
+      ...loops.map((loop) => ({ environmentId: local, loop })),
+      { environmentId: second, loop: loops[0]! },
+    ],
+    Date.parse(at(6)),
+  );
+  expect(
+    queues.map(({ baseBranch, merges }) => [
+      baseBranch,
+      ...merges.map(({ loop, stage }) => `${loop.title}: ${stage}`),
+    ]),
+  ).toEqual([
+    ["main", "just in: merged", "first: testing", "third: waits", "its checks: checks"],
+    ["next", "elsewhere: waits"],
+  ]);
 });

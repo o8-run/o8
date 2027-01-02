@@ -5,6 +5,9 @@ const LIST_ON_SCREEN_ONLY = 1;
 const IMAGE_BOUNDS_IGNORE_FRAMING = 1;
 const NUMBER_SINT64 = 4;
 const UTF8 = 0x08000100;
+const LEFT_BUTTON = 0;
+const LEFT_BUTTON_DOWN = 1;
+const SHIFT_KEY = 0x00020000;
 /** RGBA in memory: premultiplied, last, 32 bit big endian. */
 const BITMAP_RGBA = 1 | (4 << 12);
 /** Smooth enough for less than half size, and six times as fast as the best. */
@@ -31,7 +34,17 @@ export interface ScreenPicture {
   readonly release: () => void;
 }
 
+/** What the person's hands are doing in any app. Reading it takes no permission. */
+export interface Hand {
+  /** The pen. Not Option or Fn: holding those talks to Symon. */
+  readonly shift: boolean;
+  readonly pressed: boolean;
+  /** Counts up, so a click shorter than the time between two looks still shows. */
+  readonly clicks: number;
+}
+
 export interface MacScreen {
+  readonly hand: () => Hand;
   readonly windows: () => ReadonlyArray<ScreenWindow>;
   /** Only the windows named, so the caller decides what may be seen. */
   readonly capture: (area: Rect, windowIds: ReadonlyArray<number>) => Promise<ScreenPicture>;
@@ -95,6 +108,12 @@ export async function openMacScreen(loadKoffi: () => Promise<Koffi>): Promise<Ma
   const smooth = cg.func("CGContextSetInterpolationQuality", "void", ["void *", "int"]);
   const draw = cg.func("CGContextDrawImage", "void", ["void *", rect, "void *"]);
 
+  const keysHeld = cg.func("CGEventSourceFlagsState", "uint64_t", ["int32_t"]);
+  const buttonHeld = cg.func("CGEventSourceButtonState", "bool", ["int32_t", "uint32_t"]);
+  const eventCount = cg.func("CGEventSourceCounterForEventType", "uint32_t", [
+    "int32_t",
+    "uint32_t",
+  ]);
   const mayPostEvents = cg.func("CGPreflightPostEventAccess", "bool", []);
   const scrollEvent = cg.func("CGEventCreateScrollWheelEvent2", "void *", [
     "void *",
@@ -179,6 +198,11 @@ export async function openMacScreen(loadKoffi: () => Promise<Koffi>): Promise<Ma
   };
 
   return {
+    hand: () => ({
+      shift: (Number(keysHeld(0)) & SHIFT_KEY) !== 0,
+      pressed: buttonHeld(0, LEFT_BUTTON),
+      clicks: eventCount(0, LEFT_BUTTON_DOWN),
+    }),
     windows: () => {
       const list: Pointer = windowList(LIST_ON_SCREEN_ONLY, 0);
       if (!list) return [];

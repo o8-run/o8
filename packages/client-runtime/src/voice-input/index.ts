@@ -1,5 +1,6 @@
 export {
   VoiceInputController,
+  resolveTranscriptCommit,
   resolveVoiceInputState,
   MICROPHONE_PERMISSION_ERROR,
   voiceInputBlocksSubmission,
@@ -71,6 +72,8 @@ export {
   installEnvironmentSpeechModel,
   linkEnvironmentSpeechModels,
   postProcessEnvironmentTranscript,
+  leaveToTranscriptCleanup,
+  prepareTranscriptCleanup,
   removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
   prewarmEnvironmentSpeech,

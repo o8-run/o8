@@ -11,6 +11,16 @@ Available in the desktop app on **macOS**.
 
 **Command-Z** takes back the last line, **Delete** clears the marks you can see, and **Escape** leaves and keeps nothing.
 
+## Record a movie instead
+
+Some things only show while they move. Press **Control-Option-R**, or choose **Record the screen…** from the paperclip menu, and use your Mac as usual while you talk.
+
+- Hold **Shift** and drag to draw. The app underneath gets every other click, and your marks fade after a moment.
+- Press the shortcut again, or **Done** in the bar, and the movie is in your message with what you said and when. **Leave** keeps nothing.
+- The agent looks through the movie by itself and picks the moments worth a closer look. On a server that is not a Mac this needs `ffmpeg`.
+- The recording pauses while a password app is on the screen. Everything else you can see is in the movie, so close what you do not want to share.
+- A recording ends by itself after ten minutes.
+
 ## Good to know
 
 - Nothing is captured before you press the shortcut or after you finish. A picture shows the window under your marks, not the whole screen.
@@ -24,4 +34,4 @@ Available in the desktop app on **macOS**.
 
 The answer to a message made this way is read out in the voice you chose in **Settings → Voice → Read aloud**, without its code. Press any key or click to stop it.
 
-Turn that off, change the shortcut, or have the message sent as soon as you finish in **Settings → Voice → Draw and talk**.
+Turn that off, change the shortcuts, or have the message sent as soon as you finish in **Settings → Voice → Draw and talk**.

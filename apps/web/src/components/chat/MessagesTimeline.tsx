@@ -1,7 +1,8 @@
 import type { ProviderMentionSkill } from "@oper8/client-runtime/providerSkills";
-import { readAloudController } from "../../speech/readAloud";
+import { readAloudChats, readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
+import { HiddenThreadContext } from "./backgroundThread"; // oper8
 import { toastReadAloudError } from "./ReadAloudButton";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@oper8/client-runtime/side-thread";
@@ -399,13 +400,13 @@ export interface TimelineTurnNavigation {
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
-  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- Speech follows the displayed thread rather than the lifetime of virtualized message rows.
-  useEffect(
-    () => () => {
-      readAloudController.stopMatching((id) => id.startsWith(`${props.routeThreadKey}:`));
-    },
-    [props.routeThreadKey],
-  );
+  const hiddenThread = use(HiddenThreadContext);
+  // Reading goes on after leaving the thread, and other threads' players lead back to it.
+  // oxlint-disable-next-line oper8/no-unreasoned-state-sync -- Tells those players this thread is on screen.
+  useEffect(() => {
+    const ref = hiddenThread ? null : parseScopedThreadKey(props.routeThreadKey);
+    return ref ? readAloudChats.showChat(ref) : undefined;
+  }, [hiddenThread, props.routeThreadKey]);
   const find = useContext(ThreadFindTimelineContext);
   const findOpen = find?.findOpen ?? props.findOpen;
   return (
@@ -2310,6 +2311,12 @@ function ContextCompactionTimelineRow({
         : row.title
       : row.label;
   const Icon = row.failed ? CircleAlertIcon : Minimize2Icon;
+  const pop = row.active || row.compacted === true;
+  const tone = (highlighted: boolean) => {
+    if (row.failed) return "text-destructive";
+    if (pop) return highlighted ? "text-pop-glow" : "text-pop";
+    return highlighted ? "text-foreground" : undefined;
+  };
   const content = (
     <>
       {row.tokenCounts ? (
@@ -2317,7 +2324,10 @@ function ContextCompactionTimelineRow({
           {row.title ?? <T>Context compacted</T>}{" "}
           <span className="ml-1 text-muted-foreground text-xs tabular-nums">
             <T>
-              (<Var>{row.tokenCounts.before}</Var>
+              (
+              <Var>
+                <span className={pop ? "text-pop" : undefined}>{row.tokenCounts.before}</span>
+              </Var>
               <ArrowRightIcon
                 aria-hidden="true"
                 className="mx-0.5 inline size-3 align-[-0.125em]"
@@ -2342,17 +2352,10 @@ function ContextCompactionTimelineRow({
       icon={
         <Icon
           aria-hidden
-          className={cn(
-            "block size-4 shrink-0 stroke-2",
-            row.failed ? "text-destructive" : highlighted ? "text-foreground" : "text-icon-muted",
-          )}
+          className={cn("block size-4 shrink-0 stroke-2", tone(highlighted) ?? "text-icon-muted")}
         />
       }
-      label={
-        <span className={cn(row.failed && "text-destructive", highlighted && "text-foreground")}>
-          {content}
-        </span>
-      }
+      label={<span className={cn(tone(highlighted), pop && "font-medium")}>{content}</span>}
       wrapLabel
     />
   );

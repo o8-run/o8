@@ -13,6 +13,7 @@ import { forgetUnkept, recheckPages, removePanes, sidePanes } from "./canvasCard
 import { cardOf, isCardPane, isOwnPane, saveCard } from "./canvasCards";
 import { isMediaPane } from "./canvasMedia";
 import { setFreeCanvas, useFreeCanvas } from "./freeCanvasStore";
+import { listOpensInMain } from "./listPane";
 import { setStacks, stacksNow } from "./mediaStacks";
 import { type SavedLayout, dropLayout, findLayout, putLayout } from "./savedLayouts";
 import { MAIN_ONLY, MAIN_PANE, listPanes, removePane } from "./splitLayout";
@@ -80,6 +81,7 @@ function restoreLayout(layout: SavedLayout, mainKey: string | null): void {
   fitToWindow();
   setStacks(layout.stacks ?? {});
   setSplitLayout(root);
+  listOpensInMain();
   forgetUnkept(before);
 }
 

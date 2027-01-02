@@ -9,6 +9,8 @@ let stream;
 let audio;
 let options;
 let nativeStreaming;
+let fallsBehind;
+let atPauses;
 let lowLatency;
 let useVad;
 let scored;
@@ -30,6 +32,7 @@ const newAudio = (filterSilence) =>
     frameSamples: 512,
     filterSilence,
     nativeStreaming,
+    atPauses,
     longForm: model.supports("long_form"),
     maxAudioMs: model.capabilities.maxAudioMs,
   });
@@ -54,7 +57,8 @@ const loadVad = async (vadPath) => {
 const begin = async (message, live) => {
   resetAsr();
   options = message.options;
-  nativeStreaming = live && model.capabilities.supportsStreaming;
+  atPauses = live && message.cleanupFollows === true && Boolean(message.vadPath) && fallsBehind;
+  nativeStreaming = live && model.capabilities.supportsStreaming && !atPauses;
   texts = [];
   scored = revision = 0;
   heardAudio = false;
@@ -69,6 +73,9 @@ const begin = async (message, live) => {
       disposeVad();
       useVad = false;
       warnVad();
+      // Without pauses there is nothing to cut at.
+      nativeStreaming ||= atPauses;
+      atPauses = false;
     }
   }
   audio = newAudio(useVad && message.filterSilence);
@@ -173,6 +180,13 @@ process.on("message", async (message) => {
       // A smaller window finalizes sooner but costs several times the compute, which only a
       // dedicated GPU absorbs; CPUs and integrated GPUs keep the model's own window.
       const buffered = { kind: "parakeet_buffered", chunkMs: 560, rightMs: 560 };
+      // Buffered streaming reads every moment several times over, and a CPU falls behind the
+      // speaker with it. Reading each phrase once, when they pause, keeps up; the cleanup after
+      // it joins sentences that a pause cut in two.
+      fallsBehind =
+        model.capabilities.supportsStreaming &&
+        model.device?.deviceType === "cpu" &&
+        model.accepts?.(buffered) === true;
       lowLatency =
         model.device?.deviceType === "gpu" &&
         model.capabilities.supportsStreaming &&

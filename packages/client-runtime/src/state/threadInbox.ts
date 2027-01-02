@@ -285,7 +285,8 @@ export function createInboxReturnTracker() {
         lastObservedReturns = null;
         schedule();
         version++;
-        for (const listener of listeners) listener();
+        // A copy: a listener that subscribes again from here would be reached again, without end.
+        for (const listener of Array.from(listeners)) listener();
       },
       Math.max(0, next - now()),
     );

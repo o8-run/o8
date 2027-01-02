@@ -32,6 +32,10 @@ const Action = Schema.Struct({
       description: "What you did not check, in one short sentence. Be honest.",
     }),
   ),
+  replyTo: fields.replyTo.annotate({
+    description:
+      "For an action that answers, quotes or forwards what someone wrote: who wrote it, their whole text word for word, and its http(s) link. The card shows it, so the person decides without looking it up.",
+  }),
 });
 
 const Shown = Schema.Struct({

@@ -42,6 +42,7 @@ import {
   runtimeModeRank,
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
+import { o8ThreadInCharge } from "../o8/extensionApi.ts";
 import { describe } from "../o8ReviewLoop/reviewLoopRules.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -308,7 +309,11 @@ const make = Effect.gen(function* () {
     }
     if (job.threadId === null && job.pullRequest === null) return false;
 
-    const thread = job.threadId === null ? null : yield* threads.getThreadShell(job.threadId);
+    // Its chat may have carried on in a fresh one, with the pull request.
+    const thread =
+      job.threadId === null
+        ? null
+        : yield* threads.getThreadShell(yield* o8ThreadInCharge(job.threadId));
     const pulls = yield* readPulls(projectId, job.pullRequest, thread, othersIn(line, job.id)).pipe(
       Effect.tapError((cause) =>
         Effect.logInfo("oper8 job's pull request could not be read", { jobId: job.id, cause }),

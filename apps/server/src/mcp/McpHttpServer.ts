@@ -43,6 +43,7 @@ import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -101,6 +102,7 @@ import * as CanvasMcpTools from "../o8Canvas/CanvasMcpTools.ts";
 import * as ChoicesMcpTools from "../o8Choices/ChoicesMcpTools.ts";
 import * as FableMcpTools from "../o8Fable/FableMcpTools.ts";
 import * as LimitsMcpTools from "../o8Limits/LimitsMcpTools.ts";
+import * as MovieMcpTools from "../o8Movie/MovieMcpTools.ts";
 import * as ComputerUseMcpTools from "../o8ComputerUse/ComputerUseMcpTools.ts";
 import * as CustomerReportsMcpTools from "../o8CustomerReports/CustomerReportsMcpTools.ts";
 import * as JobLineMcpTools from "../o8JobLine/JobLineMcpTools.ts";
@@ -1019,6 +1021,32 @@ interface ImageToolResult {
   readonly [key: string]: unknown;
 }
 
+interface ImageToolContent {
+  readonly metadata: { readonly [key: string]: unknown };
+  readonly content: ReadonlyArray<McpSchema.ContentBlock>;
+}
+
+const imageContent = (image: { readonly mimeType: string; readonly data: string }) => ({
+  type: "image" as const,
+  data: new Uint8Array(Buffer.from(image.data, "base64")),
+  mimeType: image.mimeType,
+});
+
+const screenshotContent = (encodedResult: unknown): ImageToolContent => {
+  const { screenshot, ...rest } = encodedResult as ImageToolResult;
+  return {
+    metadata: {
+      ...rest,
+      screenshot: {
+        mimeType: screenshot.mimeType,
+        width: screenshot.width,
+        height: screenshot.height,
+      },
+    },
+    content: [imageContent(screenshot)],
+  };
+};
+
 /** Expose only undescribed failures' tags; remote messages may contain renderer or device output. */
 const imageToolFailure =
   <E>(toolName: string, operation: string, failureText: string | ((error: E) => string)) =>
@@ -1084,6 +1112,7 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
   >,
   operation: string,
   failureText: string | ((error: E) => string),
+  resultContent: (encodedResult: unknown) => ImageToolContent = screenshotContent,
 ) {
   const server = yield* McpServer.McpServer;
   yield* server.addTool({
@@ -1114,27 +1143,12 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
           Effect.matchCauseEffect({
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
-              const { screenshot, ...rest } = encodedResult as ImageToolResult;
-              const metadata = {
-                ...rest,
-                screenshot: {
-                  mimeType: screenshot.mimeType,
-                  width: screenshot.width,
-                  height: screenshot.height,
-                },
-              };
+              const { metadata, content } = resultContent(encodedResult);
               return Effect.succeed(
                 new McpSchema.CallToolResult({
                   isError: false,
                   structuredContent: metadata,
-                  content: [
-                    { type: "text", text: JSON.stringify(metadata) },
-                    {
-                      type: "image" as const,
-                      data: new Uint8Array(Buffer.from(screenshot.data, "base64")),
-                      mimeType: screenshot.mimeType,
-                    },
-                  ],
+                  content: [{ type: "text", text: JSON.stringify(metadata) }, ...content],
                 }),
               );
             },
@@ -1206,6 +1220,41 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
       isOrchestratorMcpFailure(error) || AiError.isAiError(error)
         ? error.message
         : "HTML preview failed.",
+  );
+});
+
+const registerMoviePictures = Effect.fn("McpHttpServer.registerMoviePictures")(function* () {
+  const services = yield* Effect.context<
+    | ThreadManagementService.ThreadManagementService
+    | ProcessRunner.ProcessRunner
+    | ServerConfig.ServerConfig
+    | FileSystem.FileSystem
+    | Path.Path
+  >();
+  const built = yield* decodeAsAdvertised(MovieMcpTools.O8MovieToolkit);
+  yield* registerImageTool(
+    MovieMcpTools.O8MoviePicturesTool,
+    (payload) =>
+      built
+        .handle("o8_movie_pictures", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) => effect.pipe(Effect.provide(services)),
+    "movie",
+    (error) =>
+      isOrchestratorMcpFailure(error) || AiError.isAiError(error)
+        ? error.message
+        : "The movie could not be read.",
+    (encodedResult) => {
+      const { lengthSeconds, pictures } =
+        encodedResult as typeof MovieMcpTools.O8MoviePicturesTool.successSchema.Type;
+      return {
+        metadata: { lengthSeconds, times: pictures.map(({ atSeconds }) => atSeconds) },
+        content: pictures.flatMap((picture) => [
+          { type: "text" as const, text: `At ${picture.atSeconds} seconds:` },
+          imageContent(picture),
+        ]),
+      };
+    },
   );
 });
 
@@ -1445,6 +1494,7 @@ const SCREENSHOT_TOOLS: ReadonlySet<string> = new Set([
   "preview_snapshot",
   "device_screenshot",
   "html_preview",
+  "o8_movie_pictures",
 ]);
 
 /** A screenshot tool's images and details, in the shape an MCP result takes on a tool item. */
@@ -1762,6 +1812,10 @@ const layerO8LimitsToolkit = toolkitRegistration(
 const layerO8CanvasToolkit = toolkitRegistration(
   CanvasMcpTools.O8CanvasToolkit,
   CanvasMcpTools.layerHandlers,
+);
+const layerO8MovieToolkit = imageToolRegistration(
+  registerMoviePictures(),
+  MovieMcpTools.layerHandlers,
 );
 const layerO8CustomerReportsToolkit = toolkitRegistration(
   CustomerReportsMcpTools.O8CustomerReportsToolkit,
@@ -2194,6 +2248,7 @@ export const layer = layerMcpTransport(
       layerO8ChoicesToolkit,
       layerO8FableToolkit,
       layerO8LimitsToolkit,
+      layerO8MovieToolkit,
       layerO8ComputerUseToolkit,
       layerO8CustomerReportsToolkit,
       layerO8JobLineToolkit,

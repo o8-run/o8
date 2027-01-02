@@ -13,11 +13,12 @@ import {
 import type { ProviderInstanceId } from "@oper8/contracts/providerInstance";
 import { createModelSelection, pickModelSelection } from "@oper8/shared/model";
 import { resolveProjectScripts } from "@oper8/shared/projectScripts";
-import { useGT, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { openCommandPalette } from "../../commandPaletteBus";
 import {
   defineO8WebFeature,
   type O8SettingsProjectSummary,
@@ -461,13 +462,27 @@ function ReviewLoopRows({ project }: { readonly project: O8SettingsProjectSummar
 /** oper8's review loop switch for every project. Off by default. */
 function O8ReviewLoopSettings(props: O8SettingsSectionProps) {
   const gt = useGT();
-  if (props.projects.length === 0) return null;
   return (
     <SettingsSection
       id="review-loop"
       title={gt`Review loop`}
       description={gt`When an agent opens a pull request, another model reviews it and the agent fixes what it finds. You approve the merge, unless you let a project merge on its own.`}
     >
+      {props.projects.length === 0 ? (
+        <SettingsRow
+          title={<T>No projects yet</T>}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openCommandPalette({ open: "add-project" })}
+            >
+              <PlusIcon />
+              <T>Add project</T>
+            </Button>
+          }
+        />
+      ) : null}
       {props.projects.map((project) => (
         <ReviewLoopRows key={`${project.environmentId}:${project.id}`} project={project} />
       ))}

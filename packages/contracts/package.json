@@ -1,6 +1,6 @@
 {
   "name": "@oper8/contracts",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "files": [
     "dist"
@@ -56,6 +56,7 @@
     "./o8ComputerUse": "./src/o8ComputerUse.ts",
     "./o8CustomerReports": "./src/o8CustomerReports.ts",
     "./o8DrawTalk": "./src/o8DrawTalk.ts",
+    "./o8VoiceKeys": "./src/o8VoiceKeys.ts",
     "./o8Extensions": "./src/o8Extensions.ts",
     "./o8Ask": "./src/o8Ask.ts",
     "./o8JobLine": "./src/o8JobLine.ts",

@@ -227,7 +227,7 @@ function ScanTheCode(props: {
   return (
     <Step
       title={gt`Scan this in the app`}
-      description={gt`Tap Add environment, then Scan QR code.`}
+      description={gt`Tap Connect to your computer, or Add environment, then Scan QR code.`}
       footer={
         <>
           <Button

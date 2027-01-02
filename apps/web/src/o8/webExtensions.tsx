@@ -16,6 +16,7 @@ import { O8ReplyStyleWebFeature } from "../components/o8ReplyStyle/O8ReplyStyleS
 import { O8SkillOffersWebFeature } from "../components/o8SkillOffers/O8SkillOffersSettings";
 import { O8PhoneSetupWebFeature } from "../components/o8Phone/PhoneSetup";
 import { O8ShortcutsWebFeature } from "../components/o8Shortcuts/ShortcutSheet";
+import { VoiceKeysWebFeature } from "../components/o8VoiceKeys/VoiceKeysFeature";
 import { SymonWebFeature } from "../components/symon/SymonVoiceSettings";
 import { useSettingsScope } from "../components/settings/SettingsScopeContext";
 import {
@@ -33,6 +34,7 @@ import type { O8ComposerRecipient, O8SettingsPagePath, O8WebFeature } from "./we
 export const O8_WEB_FEATURES: ReadonlyArray<O8WebFeature> = [
   O8ReviewLoopWebFeature,
   SymonWebFeature,
+  VoiceKeysWebFeature,
   NeedsYouWebFeature,
   DrawTalkWebFeature,
   O8ReplyStyleWebFeature,

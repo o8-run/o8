@@ -74,6 +74,7 @@ interface BotRow {
   readonly memory_mode: string;
   readonly avatar_color: string;
   readonly avatar_glyph: string;
+  readonly avatar_face: string | null;
   readonly about: string;
   readonly archived_at: string | null;
   readonly created_at: string;
@@ -103,7 +104,7 @@ interface RunRow {
   readonly updated_at: string;
 }
 
-/** A page shows the last weeks of each bot, and one report in full. */
+/** A page shows the last weeks of each bot, and its newest report and answer in full. */
 const RUNS_PER_BOT = 30;
 const SUMMARY_CHARS = 400;
 const REPORT_CHARS = 20_000;
@@ -141,6 +142,7 @@ function parseBotRow(row: BotRow): O8Bot {
     avatar: {
       color: row.avatar_color,
       glyph: row.avatar_glyph,
+      face: row.avatar_face,
     },
     ...(row.about === "" ? {} : { about: row.about }),
     archivedAt: row.archived_at,
@@ -352,6 +354,7 @@ const make = Effect.gen(function* () {
         WHERE place <= ${RUNS_PER_BOT} OR status = 'running'
         ORDER BY created_at DESC
       `;
+    // Older clients take a bot's first row, so its own report goes before what it answered somebody.
     const reportRows = yield* sql<{
       readonly id: string;
       readonly bot_id: string;
@@ -359,11 +362,15 @@ const make = Effect.gen(function* () {
     }>`
         SELECT id, bot_id, substr(summary, 1, ${REPORT_CHARS}) AS text
         FROM (
-          SELECT *, ROW_NUMBER() OVER (PARTITION BY bot_id ORDER BY updated_at DESC) AS place
-          FROM o8_bot_runs
-          WHERE status = 'completed' AND summary <> ''
+          SELECT *, ROW_NUMBER() OVER (PARTITION BY bot_id, answers ORDER BY updated_at DESC) AS place
+          FROM (
+            SELECT *, started_by IN ('person', 'chat', 'call') AS answers
+            FROM o8_bot_runs
+            WHERE status = 'completed' AND summary <> ''
+          )
         )
         WHERE place = 1
+        ORDER BY answers
       `;
     return {
       bots: botRows.map(parseBotRow),
@@ -761,12 +768,12 @@ const make = Effect.gen(function* () {
       INSERT INTO o8_bots (
         id, name, handle, instructions, project_id, thread_id,
         model_selection_json, runtime_mode, memory_mode,
-        avatar_color, avatar_glyph, about, archived_at, created_at, updated_at
+        avatar_color, avatar_glyph, avatar_face, about, archived_at, created_at, updated_at
       ) VALUES (
         ${id}, ${input.name}, ${handle}, ${input.instructions ?? ""},
         ${projectId}, ${threadId}, ${encodedModel}, ${runtimeMode},
-        ${memoryMode}, ${avatar.color}, ${avatar.glyph}, ${input.about?.trim() ?? ""}, ${null},
-        ${timestamp}, ${timestamp}
+        ${memoryMode}, ${avatar.color}, ${avatar.glyph}, ${input.face ?? null},
+        ${input.about?.trim() ?? ""}, ${null}, ${timestamp}, ${timestamp}
       )
     `.pipe(Effect.mapError(sqlFail));
 
@@ -822,6 +829,7 @@ const make = Effect.gen(function* () {
         memory_mode = ${memoryMode},
         avatar_color = ${avatar.color},
         avatar_glyph = ${avatar.glyph},
+        avatar_face = ${(input.face === undefined ? existing.avatar.face : input.face) ?? null},
         about = ${input.about?.trim() ?? existing.about ?? ""},
         archived_at = ${archivedAt},
         updated_at = ${timestamp}

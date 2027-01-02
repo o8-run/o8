@@ -187,10 +187,14 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
       path === null || !input.resolveExtractedTextPath
         ? undefined
         : yield* input.resolveExtractedTextPath(path);
+    // Few models take a movie, so the agent looks at pictures of it.
+    const look = attachment.mimeType.startsWith("video/")
+      ? " (a movie: o8_movie_pictures shows you what is in it)"
+      : "";
     const context =
       path === null
         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
-        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
+        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}${look}]`;
     text = text ? `${text}\n\n${context}` : context;
   }
 

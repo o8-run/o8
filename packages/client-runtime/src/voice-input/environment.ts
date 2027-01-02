@@ -32,6 +32,8 @@ import {
 } from "@oper8/shared/speech";
 import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
@@ -492,16 +494,65 @@ export const transcribeEnvironmentPcm = (
       }),
   });
 
+type TranscriptCleanupDraft = {
+  readonly text: string;
+  readonly selection: { readonly start: number; readonly end: number };
+};
+
+const prepareEnvironmentTranscriptCleanup = (
+  prepared: PreparedConnection,
+  id: string,
+  draft: TranscriptCleanupDraft,
+  options: SpeechPostProcessingOptions,
+  canSend: () => boolean,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.preparePostProcess(),
+    canSend,
+    run: ({ client, headers }) =>
+      client.preparePostProcess({ headers, payload: { id, draft, options } }),
+  });
+
+const hearEnvironmentTranscriptCleanup = (
+  prepared: PreparedConnection,
+  id: string,
+  committed: string,
+  canSend: () => boolean,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.hearPostProcess(),
+    canSend,
+    run: ({ client, headers }) => client.hearPostProcess({ headers, payload: { id, committed } }),
+  });
+
+const discardEnvironmentTranscriptCleanup = (
+  prepared: PreparedConnection,
+  id: string,
+  canSend: () => boolean,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.discardPostProcess(),
+    canSend,
+    run: ({ client, headers }) => client.discardPostProcess({ headers, payload: { id } }),
+  });
+
 /** Sends the transcript and draft context to a provider on `prepared`; a separate opt-in. */
 export const postProcessEnvironmentTranscript = (
   prepared: PreparedConnection,
   transcript: string,
-  draft: {
-    readonly text: string;
-    readonly selection: { readonly start: number; readonly end: number };
-  },
+  draft: TranscriptCleanupDraft,
   options: SpeechPostProcessingOptions,
   canSend: () => boolean,
+  preparedId?: string,
 ) =>
   request({
     group: "voice",
@@ -511,7 +562,15 @@ export const postProcessEnvironmentTranscript = (
     canSend,
     timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
     run: ({ client, headers }) =>
-      client.postProcess({ headers, payload: { transcript, draft, options } }),
+      client.postProcess({
+        headers,
+        payload: {
+          transcript,
+          draft,
+          options,
+          ...(preparedId === undefined ? {} : { preparedId }),
+        },
+      }),
   });
 
 export const updateEnvironmentSpeechAcceleration = (
@@ -617,6 +676,124 @@ export function prewarmEnvironmentSpeech(
     .then((settled) => {
       if (!settled && isCurrent()) prewarms.delete(prepared);
     });
+}
+
+type RunTranscriptCleanupEffect = <A, E>(
+  effect: Effect.Effect<A, E, HttpClient.HttpClient>,
+  options?: Effect.RunOptions,
+) => Promise<A>;
+
+// `crypto.randomUUID` is missing over plain-HTTP LAN origins.
+const transcriptCleanupId = () =>
+  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+
+const transcriptWordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+const PREPARED_CLEANUP_TIMEOUT_MS = 2_500;
+const CLEANUP_HEAR_WORDS = 10;
+
+/**
+ * Starts transcript cleanup while speech is still arriving. `process` resolves to null when a
+ * prepared answer misses its short deadline; the caller then uses the raw transcript.
+ */
+/**
+ * What a recording leaves to the cleanup after it. The words are then there as soon as they stop
+ * talking, and they start with the live words that were cleaned up meanwhile.
+ */
+export const leaveToTranscriptCleanup = (
+  speechRemoveFillerWords: boolean,
+  cleanup: SpeechPostProcessingOptions | null,
+) =>
+  cleanup === null
+    ? { speechRemoveFillerWords }
+    : {
+        speechCleanupFollows: true,
+        // Their own instructions may say nothing about filler words.
+        speechRemoveFillerWords:
+          speechRemoveFillerWords && cleanup.speechPostProcessingPrompt.mode === "custom",
+      };
+
+export function prepareTranscriptCleanup(
+  prepared: PreparedConnection,
+  draft: TranscriptCleanupDraft,
+  options: SpeechPostProcessingOptions,
+  run: RunTranscriptCleanupEffect,
+  canSend: () => boolean = () => true,
+) {
+  const id = transcriptCleanupId();
+  let state: "preparing" | "ready" | "failed" | "discarded" | "used" = "preparing";
+  let heardWords = 0;
+  const active = () => state !== "discarded" && canSend();
+  const preparation = Promise.resolve()
+    .then(() => run(prepareEnvironmentTranscriptCleanup(prepared, id, draft, options, active)))
+    .then(
+      ({ isReady }) => {
+        if (state === "preparing") state = isReady ? "ready" : "failed";
+        return isReady;
+      },
+      () => {
+        if (state === "preparing") state = "failed";
+        return false;
+      },
+    );
+  const sendDiscard = () => {
+    void preparation.then((isReady) => {
+      if (!isReady) return;
+      void run(discardEnvironmentTranscriptCleanup(prepared, id, canSend)).catch(() => {});
+    });
+  };
+
+  return {
+    hear(committed: string) {
+      if (state !== "preparing" && state !== "ready") return;
+      const words = transcriptWordCount(committed);
+      if (words - heardWords < CLEANUP_HEAR_WORDS) return;
+      heardWords = words;
+      void preparation.then((isReady) => {
+        if (!isReady || (state !== "preparing" && state !== "ready")) return;
+        void run(hearEnvironmentTranscriptCleanup(prepared, id, committed, active)).catch(() => {});
+      });
+    },
+    async process(
+      transcript: string,
+      processDraft: TranscriptCleanupDraft,
+      processOptions: SpeechPostProcessingOptions,
+      processCanSend: () => boolean,
+      signal?: AbortSignal,
+    ): Promise<string | null> {
+      const isReady = await preparation;
+      const preparedId = isReady && state === "ready" ? id : undefined;
+      if (preparedId !== undefined) state = "used";
+      const send = () =>
+        postProcessEnvironmentTranscript(
+          prepared,
+          transcript,
+          processDraft,
+          processOptions,
+          () => state !== "discarded" && processCanSend(),
+          preparedId,
+        );
+      if (preparedId === undefined) return (await run(send(), { signal })).text;
+
+      try {
+        const answer = await run(send().pipe(Effect.timeoutOption(PREPARED_CLEANUP_TIMEOUT_MS)), {
+          signal,
+        });
+        if (Option.isSome(answer)) return answer.value.text;
+        sendDiscard();
+        return null;
+      } catch (error) {
+        sendDiscard();
+        throw error;
+      }
+    },
+    discard() {
+      if (state === "discarded" || state === "used") return;
+      state = "discarded";
+      sendDiscard();
+    },
+  };
 }
 
 export const unloadEnvironmentSpeechModel = (prepared: PreparedConnection) =>

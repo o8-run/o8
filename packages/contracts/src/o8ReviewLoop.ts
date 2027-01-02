@@ -23,6 +23,7 @@ import {
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { PullRequestMergeQueueEntry } from "./pullRequest.ts";
 
 export const O8_REVIEW_LOOP_DEFAULT_MAX_ROUNDS = 3;
 const O8_REVIEW_LOOP_MAX_ROUNDS_LIMIT = 10;
@@ -279,6 +280,8 @@ export const O8ReviewLoop = Schema.Struct({
   readyReason: Schema.NullOr(O8ReviewLoopReadyReason),
   /** The commit the card shows; Approve merges only this one. */
   headSha: Schema.NullOr(TrimmedNonEmptyString),
+  /** While it waits for the owner: the newest commit, once that is not the one the card shows. */
+  newerSha: Schema.optional(TrimmedNonEmptyString),
   rounds: Schema.Array(O8ReviewRound),
   repairs: Schema.optional(Schema.Array(O8ReviewRepair)),
   test: Schema.optional(O8ReviewTest),
@@ -293,6 +296,8 @@ export const O8ReviewLoop = Schema.Struct({
   mergesItself: Schema.optional(Schema.Boolean),
   /** While "merging": the host has the merge and does it once its queue or its checks let it. */
   waitsForHost: Schema.optional(Schema.Boolean),
+  /** Its place in the host's merge queue at the last look, while it waits there. */
+  mergeQueue: Schema.optional(PullRequestMergeQueueEntry),
   /** The owner put this stopped review away. Starting it again brings it back. */
   putAway: Schema.optional(Schema.Boolean),
   /** Since when it is the owner's move, or the loop's. `updatedAt` moves with every small step. */
@@ -313,6 +318,14 @@ export const o8ReviewRepairNow = (
 /** Whether the project's own test of a passed pull request is running now. */
 export const o8ReviewTestRuns = ({ status, test }: Pick<O8ReviewLoop, "status" | "test">) =>
   status === "awaiting-approval" && test?.outcome === null;
+
+const JUST_MERGED_MS = 10 * 60_000;
+
+/** Whether it went in so lately that the owner may still be looking for it. */
+export const o8ReviewJustMerged = (
+  { status, statusSince, updatedAt }: Pick<O8ReviewLoop, "status" | "statusSince" | "updatedAt">,
+  nowMs: number,
+) => status === "merged" && nowMs - Date.parse(statusSince ?? updatedAt) < JUST_MERGED_MS;
 
 /** The pictures of the commit the card shows; older ones say nothing about it. */
 export const o8ReviewPicturesNow = ({
@@ -383,7 +396,7 @@ export class O8ReviewLoopError extends Schema.TaggedError<O8ReviewLoopError>()(
 
 /** Which reviews a client follows. Without either, all of them: every one that ever ended too. */
 export const O8ReviewLoopFollowInput = Schema.Struct({
-  /** Only those that have not merged or closed. */
+  /** Only those that have not merged or closed, and what merged a moment ago. */
   open: Schema.optional(Schema.Boolean),
   /** Only a chat's own: what it reviews, and what it wrote that had not ended when this began. */
   threadId: Schema.optional(ThreadId),
@@ -430,11 +443,16 @@ export type O8ReviewLoopApproveInput = typeof O8ReviewLoopApproveInput.Type;
 export const O8ReviewLoopSendBackInput = Schema.Struct({
   loopId: TrimmedNonEmptyString,
   note: Schema.optional(Schema.String.check(Schema.isMaxLength(8_000))),
+  /** Has the reviewer read the newer commits, and asks its author for nothing. */
+  toReviewer: Schema.optional(Schema.Boolean),
 });
 export type O8ReviewLoopSendBackInput = typeof O8ReviewLoopSendBackInput.Type;
 
 export const O8ReviewLoopPutAwayInput = Schema.Struct({ loopId: TrimmedNonEmptyString });
 export type O8ReviewLoopPutAwayInput = typeof O8ReviewLoopPutAwayInput.Type;
+
+export const O8ReviewLoopLeaveQueueInput = Schema.Struct({ loopId: TrimmedNonEmptyString });
+export type O8ReviewLoopLeaveQueueInput = typeof O8ReviewLoopLeaveQueueInput.Type;
 
 export const O8ReviewLoopAnswerRuleInput = Schema.Struct({
   offerId: TrimmedNonEmptyString,
@@ -450,6 +468,7 @@ export const O8_REVIEW_LOOP_WS_METHODS = {
   approve: "o8ReviewLoop.approve",
   sendBack: "o8ReviewLoop.sendBack",
   putAway: "o8ReviewLoop.putAway",
+  leaveQueue: "o8ReviewLoop.leaveQueue",
   answerRule: "o8ReviewLoop.answerRule",
 } as const;
 
@@ -487,6 +506,11 @@ export const O8ReviewLoopRpcs = [
     success: O8ReviewLoop,
     error: RpcError,
   }),
+  Rpc.make(O8_REVIEW_LOOP_WS_METHODS.leaveQueue, {
+    payload: O8ReviewLoopLeaveQueueInput,
+    success: O8ReviewLoop,
+    error: RpcError,
+  }),
   /** Starts the answer and returns; the offer's status says how it went. */
   Rpc.make(O8_REVIEW_LOOP_WS_METHODS.answerRule, {
     payload: O8ReviewLoopAnswerRuleInput,
@@ -502,6 +526,7 @@ export const O8_REVIEW_LOOP_CLIENT_GUARDED_RPC_SCOPES = {
   [O8_REVIEW_LOOP_WS_METHODS.approve]: AuthSourceControlWriteScope,
   [O8_REVIEW_LOOP_WS_METHODS.sendBack]: AuthOrchestrationOperateScope,
   [O8_REVIEW_LOOP_WS_METHODS.putAway]: AuthOrchestrationOperateScope,
+  [O8_REVIEW_LOOP_WS_METHODS.leaveQueue]: AuthSourceControlWriteScope,
   // A yes pushes a branch and opens a pull request.
   [O8_REVIEW_LOOP_WS_METHODS.answerRule]: AuthSourceControlWriteScope,
 } as const;

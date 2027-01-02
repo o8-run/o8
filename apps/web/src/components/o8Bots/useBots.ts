@@ -1,8 +1,8 @@
 import { o8BotChatIds } from "@oper8/client-runtime/state/o8-bot-page";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
-import type { O8BotId } from "@oper8/contracts/o8Bots";
+import type { O8BotId, O8BotRun } from "@oper8/contracts/o8Bots";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { o8Bots } from "../../state/o8Bots";
@@ -24,6 +24,17 @@ export function useWithoutBotChats() {
   const botChats = o8BotChatIds(useBotState(environmentId));
   return (thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId }) =>
     thread.environmentId !== environmentId || !botChats.has(thread.id);
+}
+
+/** Why a run ended without a result. */
+export function useWhyStuck() {
+  const gt = useGT();
+  return ({ status }: O8BotRun) =>
+    status === "needs_you"
+      ? gt`It needs something from you`
+      : status === "blocked"
+        ? gt`Something outside stops it`
+        : gt`It stopped before it was done`;
 }
 
 export function useOpenBotPage() {

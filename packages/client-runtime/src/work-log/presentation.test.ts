@@ -253,6 +253,27 @@ describe("workEntriesViewedImages", () => {
   });
 });
 
+it("says what an oper8 tool did in its own words, one clause for each tool", () => {
+  const call = (id: string, tool: string, failed = false): WorkLogPresentationEntry => ({
+    id,
+    createdAt: "2026-12-30T00:00:00.000Z",
+    label: `mcp__oper8-app__${tool}`,
+    tone: "tool",
+    toolLifecycleStatus: failed ? "failed" : "completed",
+  });
+  expect(
+    summarizeToolGroup([
+      call("1", "o8_brief"),
+      call("2", "o8_ask_report"),
+      call("3", "o8_brief"),
+      call("4", "o8_brief", true),
+    ]).summary,
+  ).toBe("Wrote the brief 2 times and reported on an ask");
+  expect(summarizeToolGroup([call("1", "o8_brief", true)]).summary).toBe(
+    "Tried to write the brief",
+  );
+});
+
 describe("summarizeToolGroup read counts", () => {
   const read = (id: string, filePath: string, offset?: number): WorkLogPresentationEntry => ({
     id,

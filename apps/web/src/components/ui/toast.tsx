@@ -1,6 +1,7 @@
 import { Spinner } from "~/components/ui/spinner";
 
 import { Toast } from "@base-ui/react/toast";
+import { useLocation } from "@tanstack/react-router";
 import { msg, useGT } from "gt-react";
 import {
   useEffect,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { isAppModalPage } from "~/components/sidebar/mainAppLocation";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -651,13 +653,16 @@ function ToastWindowPortal({
   );
 }
 
-function Toasts({ position }: { position: ToastPosition }) {
+function Toasts({ position: usualPosition }: { position: ToastPosition }) {
   const { toasts } = Toast.useToastManager<ThreadToastData>();
   // Toasts show in the window the user is working in, for the thread that window shows.
   const workingPopout = useWorkingThreadPopout();
   const routeThreadRef = useActiveThreadRefFromRoute();
   const activeThreadRef = workingPopout?.threadRef ?? routeThreadRef;
   const gt = useGT();
+  // At the top, a toast would cover the first row's buttons, which can't be scrolled clear of it.
+  const overModal = useLocation({ select: ({ pathname }) => isAppModalPage(pathname) });
+  const position = overModal && workingPopout === undefined ? "bottom-right" : usualPosition;
   const isTop = position.startsWith("top");
   const visibleToasts = toasts.filter((toast) =>
     shouldRenderThreadScopedToast(toast.data, activeThreadRef),

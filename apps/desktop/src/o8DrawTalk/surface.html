@@ -110,21 +110,81 @@
         font: inherit;
         font-weight: 400;
       }
+      canvas {
+        transition: opacity 180ms ease-out;
+      }
+      body[data-fading] canvas {
+        opacity: 0;
+      }
+      body:not([data-fading]) canvas {
+        transition: none;
+      }
+      [data-mode="draw"] .record-only,
+      [data-mode="record"] .draw-only,
+      [data-paused] #capturing,
+      [data-paused] #hearing,
+      body:not([data-paused]) #paused {
+        display: none;
+      }
+      #hint {
+        padding: 0 10px 0 4px;
+        color: var(--quiet);
+        white-space: nowrap;
+      }
+      #hint kbd {
+        padding: 2px 5px;
+        border-radius: 5px;
+        background: var(--press);
+        color: var(--words);
+      }
+      [data-pen] #hint kbd {
+        background: var(--pen);
+        color: white;
+      }
+      #hearing {
+        font-variant-numeric: tabular-nums;
+      }
+      .click {
+        position: fixed;
+        width: 34px;
+        height: 34px;
+        margin: -17px 0 0 -17px;
+        box-sizing: border-box;
+        border: 3px solid var(--pen);
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px white;
+        pointer-events: none;
+        animation: click 420ms ease-out forwards;
+      }
+      @keyframes click {
+        from {
+          transform: scale(0.35);
+        }
+        60% {
+          opacity: 1;
+        }
+        to {
+          transform: scale(1);
+          opacity: 0;
+        }
+      }
     </style>
   </head>
-  <body>
+  <body data-mode="__mode__">
     <canvas id="edge"></canvas>
     <canvas id="ink"></canvas>
     <div id="bar" role="toolbar">
       <div id="state">
         <div id="ears" data-state="starting" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <span>__capturing__</span>
+        <span id="capturing">__capturing__</span>
         <span id="hearing">__starting__</span>
+        <span id="paused" class="record-only">__paused__</span>
       </div>
-      <button data-do="undo">__undo__ <kbd>⌘Z</kbd></button>
-      <button data-do="clear">__clear__ <kbd>⌫</kbd></button>
-      <button data-do="leave">__leave__ <kbd>esc</kbd></button>
-      <button data-do="finish">__done__ <kbd>⏎</kbd></button>
+      <span id="hint" class="record-only">__hold__</span>
+      <button data-do="undo" class="draw-only">__undo__ <kbd>⌘Z</kbd></button>
+      <button data-do="clear" class="draw-only">__clear__ <kbd>⌫</kbd></button>
+      <button data-do="leave">__leave__ <kbd class="draw-only">esc</kbd></button>
+      <button data-do="finish">__done__ <kbd class="draw-only">⏎</kbd></button>
     </div>
     <script>
       "use strict";
@@ -142,6 +202,8 @@
       const ink = document.getElementById("ink").getContext("2d", { desynchronized: true });
       const ears = document.getElementById("ears");
       const { send, onMessage } = window.drawTalk;
+      const recording = document.body.dataset.mode === "record";
+      const held = document.body.dataset;
 
       let marks = [];
       let live = null;
@@ -209,6 +271,20 @@
         }
       };
 
+      /** Marks that go away fade first, unless the pen is already back. */
+      const showMarks = (next) => {
+        clearTimeout(showMarks.later);
+        const settle = () => {
+          delete held.fading;
+          marks = next;
+          redraw();
+        };
+        if (next.length >= marks.length || live) return settle();
+        held.fading = "";
+        showMarks.later = setTimeout(settle, 180);
+        showMarks.settle = settle;
+      };
+
       const fit = () => {
         for (const context of [edge, ink]) {
           context.canvas.width = Math.round(innerWidth * devicePixelRatio);
@@ -240,7 +316,12 @@
 
       addEventListener("pointerdown", (event) => {
         if (event.button !== 0 || live || event.target.closest("#bar")) return;
+        if (recording && held.pen === undefined) return;
         event.preventDefault();
+        if (held.fading !== undefined) {
+          clearTimeout(showMarks.later);
+          showMarks.settle();
+        }
         document.body.dataset.drawing = "";
         document.documentElement.setPointerCapture(event.pointerId);
         live = {
@@ -264,6 +345,7 @@
         "wheel",
         (event) => {
           event.preventDefault();
+          if (recording) return;
           // The tail of a swipe must not take the pen away again.
           const tail = !through && event.timeStamp - lastWheel < 150;
           lastWheel = event.timeStamp;
@@ -273,6 +355,13 @@
         },
         { passive: false },
       );
+      // While clicks go to the app underneath only movement still arrives here.
+      let onBar = false;
+      if (recording)
+        addEventListener("mousemove", ({ target }) => {
+          const on = target instanceof Element && target.closest("#bar") !== null;
+          if (on !== onBar) send({ type: "on-bar", on: (onBar = on) });
+        });
       addEventListener("mousemove", ({ clientX, clientY }) => {
         if (!through || Math.hypot(clientX - through.x, clientY - through.y) < 6) return;
         through = null;
@@ -296,13 +385,41 @@
         return new Uint8Array(await blob.arrayBuffer());
       };
 
+      let seconds = null;
+      const showSeconds = () => {
+        document.getElementById("hearing").textContent =
+          `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      };
+      const startClock = () => {
+        seconds = 0;
+        showSeconds();
+        setInterval(() => {
+          if (held.paused !== undefined) return;
+          seconds += 1;
+          showSeconds();
+        }, 1_000);
+      };
+
       onMessage(async (message) => {
         if (message.type === "scene") {
-          marks = message.marks;
-          redraw();
+          showMarks(message.marks);
+        } else if (message.type === "pen") {
+          if (message.down) held.pen = "";
+          else delete held.pen;
+        } else if (message.type === "paused") {
+          if (message.paused) held.paused = "";
+          else delete held.paused;
+        } else if (message.type === "click") {
+          const ring = document.createElement("div");
+          ring.className = "click";
+          ring.style.left = `${message.x}px`;
+          ring.style.top = `${message.y}px`;
+          ring.addEventListener("animationend", () => ring.remove());
+          document.body.append(ring);
         } else if (message.type === "hearing") {
           ears.dataset.state = message.state;
-          document.getElementById("hearing").textContent = HEARING[message.state];
+          if (!recording) document.getElementById("hearing").textContent = HEARING[message.state];
+          else if (message.recording && seconds === null) startClock();
           const loud = message.state === "listening" ? message.level : 0;
           [0.7, 1, 0.85, 0.6].forEach((share, at) => {
             ears.children[at].style.transform =

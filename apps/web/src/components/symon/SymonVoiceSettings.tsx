@@ -26,11 +26,18 @@ function SymonVoiceSettingsSection() {
     m,
   );
   const setVoice = useAtomCommand(o8Symon.setVoice, { label: "Symon's voice" });
-  if (environmentId === null || (state === null && error !== null)) return null;
+  if (environmentId === null) return null;
+  if (state === null && error !== null) {
+    return (
+      <SettingsSection id="symon" title={gt`Calls`}>
+        <SettingsRow title={gt`Symon can't be reached on this computer right now`} />
+      </SettingsSection>
+    );
+  }
   // First in the page, so its place is kept until the server says how he sounds.
   if (state === null) {
     return (
-      <SettingsSection id="symon" title={gt`Symon`}>
+      <SettingsSection id="symon" title={gt`Calls`}>
         <SettingsRow
           title={gt`Symon's voice on calls`}
           description={<Skeleton className="my-1 h-7 w-full max-w-md" />}
@@ -62,7 +69,7 @@ function SymonVoiceSettingsSection() {
     }).format(new Date(state.liveSignInExpiresAt));
 
   return (
-    <SettingsSection id="symon" title={gt`Symon`}>
+    <SettingsSection id="symon" title={gt`Calls`}>
       <SettingsRow
         title={gt`Symon's voice on calls`}
         description={

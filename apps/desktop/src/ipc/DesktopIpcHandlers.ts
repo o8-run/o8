@@ -91,6 +91,7 @@ import {
   setSnapShotShortcutSuppressed,
 } from "./methods/snapShot.ts";
 import { installDrawTalk } from "../o8DrawTalk/installDrawTalk.ts";
+import { installVoiceKeys } from "../o8VoiceKeys/installVoiceKeys.ts";
 import * as PreviewIpc from "./methods/preview.ts";
 import * as AppActivationIpc from "./methods/appActivation.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
@@ -198,6 +199,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(setCallPillSize);
   yield* installDrawTalk();
+  yield* installVoiceKeys();
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

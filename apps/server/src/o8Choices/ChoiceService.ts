@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { o8ThreadInCharge } from "../o8/extensionApi.ts";
 import { makeJsonStore } from "../o8/jsonStore.ts";
 import { describe } from "../o8ReviewLoop/reviewLoopRules.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -83,7 +84,8 @@ const make = Effect.gen(function* () {
 
   const switchChoices: ChoiceService["Service"]["switch"] = Effect.fn("O8Choices.switch")(
     function* ({ threadId, runId, switches }) {
-      const { projectId } = yield* chatOf(threadId);
+      // The work may have gone on in a fresh chat, whose agent is the one to redo it.
+      const { id: inCharge, projectId } = yield* chatOf(yield* o8ThreadInCharge(threadId));
       const key = `o8-choices:${yield* randomUuidV4}`;
       yield* store.modify((state) =>
         Effect.gen(function* () {
@@ -95,7 +97,7 @@ const make = Effect.gen(function* () {
           // Told first: a choice must never show as switched when nobody was asked to redo it.
           yield* threads.sendToThread({
             projectId,
-            threadId,
+            threadId: inCharge,
             commandId: CommandId.make(`command:${key}`),
             messageId: MessageId.make(`message:${key}`),
             text: switchMessage(set, switches),

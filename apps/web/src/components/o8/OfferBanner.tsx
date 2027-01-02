@@ -18,6 +18,10 @@ export function OfferBanner(props: {
   readonly detail: string;
   /** What a yes agrees to, in full. */
   readonly quote?: string;
+  /** What the yes says when it does more than agree. */
+  readonly yesLabel?: string;
+  /** Where a finished one leads. */
+  readonly open?: (() => void) | undefined;
   readonly onYes: () => void;
   readonly onNo: () => void;
 }) {
@@ -54,9 +58,13 @@ export function OfferBanner(props: {
                 {gt`Not now`}
               </Button>
               <Button size="compact" onClick={props.onYes}>
-                {gt`Yes`}
+                {props.yesLabel ?? gt`Yes`}
               </Button>
             </div>
+          ) : state === "saved" && props.open !== undefined ? (
+            <Button size="compact" className="ms-auto" onClick={props.open}>
+              {gt`Open`}
+            </Button>
           ) : state === "failed" ? (
             <div className="ms-auto flex gap-1.5">
               <Button size="compact" variant="outline" onClick={props.onYes}>

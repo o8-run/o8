@@ -61,6 +61,8 @@ export const O8_BRIEF_WS_METHODS = {
   strike: "o8Brief.strike",
   request: "o8Brief.request",
   carryOn: "o8Brief.carryOn",
+  fresh: "o8Brief.fresh",
+  notNow: "o8Brief.notNow",
 } as const;
 
 export const O8BriefThreadInput = Schema.Struct({ threadId: ThreadId });
@@ -73,8 +75,20 @@ export const O8BriefStrikeInput = Schema.Struct({
 });
 export type O8BriefStrikeInput = typeof O8BriefStrikeInput.Type;
 
+/**
+ * Where a chat is on its way to a fresh one: worth offering because it costs too much to go on in,
+ * being handed over by its agent, stopped before the fresh chat started, or moved to
+ * `brief.carriedTo`, for as long as the person writes nothing here.
+ */
+export const O8FreshStart = Schema.Literals(["offered", "working", "failed", "moved"]);
+export type O8FreshStart = typeof O8FreshStart.Type;
+
 /** One chat's brief; null until its agent has written one. */
-export const O8BriefView = Schema.Struct({ brief: Schema.NullOr(O8Brief) });
+export const O8BriefView = Schema.Struct({
+  brief: Schema.NullOr(O8Brief),
+  /** Absent in almost every chat, and from older servers. */
+  fresh: Schema.optionalKey(O8FreshStart),
+});
 export type O8BriefView = typeof O8BriefView.Type;
 
 const RpcError = Schema.Union([O8BriefError, EnvironmentAuthorizationError]);
@@ -103,6 +117,18 @@ export const O8BriefRpcs = [
     success: Schema.Struct({ threadId: ThreadId }),
     error: RpcError,
   }),
+  /** Asks the chat's agent to write everything down and to start the fresh chat itself. */
+  Rpc.make(O8_BRIEF_WS_METHODS.fresh, {
+    payload: O8BriefThreadInput,
+    success: Schema.Struct({}),
+    error: RpcError,
+  }),
+  /** Puts the offer of a fresh chat away for a week, also after one that did not start. */
+  Rpc.make(O8_BRIEF_WS_METHODS.notNow, {
+    payload: O8BriefThreadInput,
+    success: Schema.Struct({}),
+    error: RpcError,
+  }),
 ] as const;
 
 /** Clients check these before offering the action; the server checks every request. */
@@ -110,6 +136,8 @@ export const O8_BRIEF_CLIENT_GUARDED_RPC_SCOPES = {
   [O8_BRIEF_WS_METHODS.strike]: AuthOrchestrationOperateScope,
   [O8_BRIEF_WS_METHODS.request]: AuthOrchestrationOperateScope,
   [O8_BRIEF_WS_METHODS.carryOn]: AuthOrchestrationOperateScope,
+  [O8_BRIEF_WS_METHODS.fresh]: AuthOrchestrationOperateScope,
+  [O8_BRIEF_WS_METHODS.notNow]: AuthOrchestrationOperateScope,
 } as const;
 
 export const O8_BRIEF_RPC_SCOPES = {

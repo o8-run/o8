@@ -14,6 +14,11 @@ import type { O8Need } from "./o8NeedsYou.ts";
 import { unseenEndAt } from "./o8StartPage.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 
+export interface O8BotSaid {
+  readonly run: O8BotRun;
+  readonly text: string;
+}
+
 /** Everything a bot's page shows, in the order the person needs it. */
 export interface O8BotPage {
   readonly bot: O8Bot;
@@ -24,7 +29,9 @@ export interface O8BotPage {
   readonly working: ReadonlyArray<O8BotRun>;
   /** Busy in its own chat with something that is no run, such as talking with the person. */
   readonly talking: boolean;
-  readonly report: { readonly run: O8BotRun; readonly text: string } | null;
+  readonly report: O8BotSaid | null;
+  /** What it answered somebody after that report, until its chat goes on. */
+  readonly answer: O8BotSaid | null;
   /** What else ended in the last seven days, the newest first. */
   readonly earlier: ReadonlyArray<O8BotRun>;
   readonly schedule: ReadonlyArray<ScheduledTask>;
@@ -40,6 +47,9 @@ type Shell = Pick<EnvironmentThreadShell, "latestUserMessageAt" | "latestUserAut
 
 const spokeAt = (shell: Shell | null) =>
   shell === null ? null : (shell.latestUserAuthoredMessageAt ?? shell.latestUserMessageAt);
+
+const isAnswer = ({ run }: O8BotSaid) =>
+  run.startedBy === "person" || run.startedBy === "chat" || run.startedBy === "call";
 
 const chatOf = (need: O8Need): ThreadId | null =>
   "thread" in need
@@ -68,19 +78,34 @@ export function o8BotPage(input: {
 
   const since = DateTime.formatIso(DateTime.subtract(DateTime.makeUnsafe(input.now), { days: 7 }));
   const ended = runs.filter(({ status, updatedAt }) => status !== "running" && updatedAt >= since);
-  const answered = (run: O8BotRun) =>
+  const replied = (run: O8BotRun) =>
     // A newer run in the same chat replaces it, and a word from the person means they saw it.
     runs.some(
       (other) => other.runThreadId === run.runThreadId && other.createdAt > run.createdAt,
     ) || [bot.threadId, run.runThreadId].some((id) => (spokeAt(shellOf(id)) ?? "") > run.updatedAt);
   const stuck = ended.filter(
-    (run) => run.status !== "completed" && run.stopped !== true && !answered(run),
+    (run) => run.status !== "completed" && run.stopped !== true && !replied(run),
   );
 
   const working = runs.filter(({ status }) => status === "running");
   const chat = shellOf(bot.threadId);
-  const said = state.reports?.find((report) => report.botId === botId);
-  const reported = said && runs.find(({ id }) => id === said.runId);
+  const said = (state.reports ?? []).flatMap(({ runId, text }): O8BotSaid[] => {
+    const run = runs.find(({ id }) => id === runId);
+    return run === undefined ? [] : [{ run, text }];
+  });
+  const answered = said.find(isAnswer) ?? null;
+  // A bot that only ever answered has nothing else to show.
+  const report = said.find((one) => !isAnswer(one)) ?? answered;
+  const last = chat?.latestRun;
+  const wentOn = (run: O8BotRun) =>
+    last != null && last.completedAt !== null && (last.requestedAt ?? "") > run.createdAt;
+  const answer =
+    answered !== null &&
+    report !== null &&
+    answered.run.updatedAt > report.run.updatedAt &&
+    !wentOn(answered.run)
+      ? answered
+      : null;
 
   const told = ended.reduce((last, { updatedAt }) => (updatedAt > last ? updatedAt : last), "");
   // What it answered the person after its last run is only in its chat.
@@ -102,8 +127,11 @@ export function o8BotPage(input: {
       chat !== null &&
       isThreadWorking(chat) &&
       !working.some(({ runThreadId }) => runThreadId === bot.threadId),
-    report: said && reported ? { run: reported, text: said.text } : null,
-    earlier: ended.filter((run) => run !== reported && !stuck.includes(run)),
+    report,
+    answer,
+    earlier: ended.filter(
+      (run) => run !== report?.run && run !== answer?.run && !stuck.includes(run),
+    ),
     schedule: input.tasks.filter(({ threadId }) => threadId === bot.threadId),
     memories: state.memories
       .filter((memory) => memory.botId === botId)

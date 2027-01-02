@@ -853,6 +853,23 @@ it.effect("lets an agent instruct only the bots and chats it could write to", ()
       yield* call(supervised, fullAccessThreadId);
       yield* call(supervised, supervisedThreadId);
       yield* call(fullAccess, supervisedThreadId);
+
+      const access = (
+        scope: McpInvocationContext.McpInvocationScope,
+        chatId: ThreadId,
+        runtimeMode: RuntimeMode,
+      ) =>
+        server
+          .callTool({ name: "o8_bot_update", arguments: { chatId, name: "access", runtimeMode } })
+          .pipe(
+            Effect.exit,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          );
+      yield* access(supervised, supervisedThreadId, "full-access");
+      yield* access(fullAccess, fullAccessThreadId, "auto");
+      yield* access(supervised, planThreadId, "full-access");
+      yield* access(fullAccess, supervisedThreadId, "full-access");
     }).pipe(
       Effect.provide(
         McpHttpServer.toolkitRegistration(BotMcpTools.O8BotToolkit, BotMcpTools.layerHandlers).pipe(
@@ -867,9 +884,9 @@ it.effect("lets an agent instruct only the bots and chats it could write to", ()
                   told.push(`${name} ${existingThreadId}`);
                   return { id: "bot", handle: "bot", threadId: existingThreadId } as never;
                 }),
-              update: ({ botId, name }) =>
+              update: ({ botId, name, runtimeMode }) =>
                 Effect.sync(() => {
-                  told.push(`${name} ${botId}`);
+                  told.push([name, botId, runtimeMode].filter(Boolean).join(" "));
                   return { name, handle: "bot" } as never;
                 }),
             }),
@@ -877,11 +894,13 @@ it.effect("lets an agent instruct only the bots and chats it could write to", ()
         ),
       ),
     );
-    // The supervised chat may become a bot itself, but a bot can't rewrite what it was told.
+    // The supervised chat may become a bot itself, but a bot can't rewrite what it was told, and
+    // nobody widens its own access or another bot's beyond its own.
     expect(told).toEqual([
       `o8_bot_create ${supervisedThreadId}`,
       `o8_bot_create ${supervisedThreadId}`,
       `o8_bot_update ${supervisedThreadId}`,
+      `access ${supervisedThreadId} full-access`,
     ]);
   }),
 );
@@ -930,7 +949,7 @@ it.effect("lets no linked chat start a fresh one from its brief, which would not
               carryOn: ({ threadId }) =>
                 Effect.sync(() => {
                   carried.push(threadId);
-                  return { threadId: ThreadId.make("thread:fresh") };
+                  return { threadId: ThreadId.make("thread:fresh"), stayed: [] };
                 }),
             }),
           ),

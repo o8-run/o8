@@ -11,6 +11,7 @@ import {
 } from "@oper8/shared/sidebarRowLayout";
 import type { ServerSettings } from "@oper8/contracts/settings";
 import { msg } from "gt-i18n";
+import * as Atom from "effect/reactivity/Atom";
 
 export type {
   SidebarRowCollapsibleLine,
@@ -77,13 +78,12 @@ function parseToken(stored: string): Omit<SidebarRowToken, "key"> | null {
   };
 }
 
-/** Mobile's thread list keeps its two-line look until someone edits the layout. */
+/** Mobile's rows are one line, plus a second one when there is a computer or pull request to show. */
 export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "title:wrap", "time"],
   middle: [],
-  bottom: ["environment:wide", "spacer", "pullRequest", "agents"],
+  bottom: ["environment:other", "spacer", "pullRequest", "agents:other"],
   hidden: ["projectName", "branch:wide", "terminals", "subagents", "issues"],
-  keep: ["middle", "bottom"],
 };
 
 export function resolveSidebarRowLayout(
@@ -302,6 +302,93 @@ export function resolveSidebarRowLines(input: {
         : input.lines[line];
   return { top: resolve("top"), middle: resolve("middle"), bottom: resolve("bottom") };
 }
+
+/** The computer and the provider most threads run on. */
+export interface UsualThreadSetup {
+  readonly environmentId: string | null;
+  readonly providerInstanceId: string | null;
+}
+
+interface ThreadSetup {
+  readonly environmentId: string;
+  readonly modelSelection: { readonly instanceId: string };
+}
+
+type RowSetup = Pick<ThreadSetup, "environmentId"> & Partial<ThreadSetup>;
+
+function mostCommon(values: Iterable<string>): string | null {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  let common: string | null = null;
+  let most = 0;
+  for (const [value, count] of counts) {
+    // A tie goes by name, so a list in another order does not change every row.
+    if (count > most || (count === most && common !== null && value < common)) {
+      common = value;
+      most = count;
+    }
+  }
+  return common;
+}
+
+const usualThreadSetup = (threads: ReadonlyArray<ThreadSetup>): UsualThreadSetup => ({
+  environmentId: mostCommon(threads.map((thread) => thread.environmentId)),
+  providerInstanceId: mostCommon(threads.map((thread) => thread.modelSelection.instanceId)),
+});
+
+export function createUsualThreadSetupAtom(
+  threadShellsAtom: Atom.Atom<ReadonlyArray<ThreadSetup>>,
+) {
+  let previous = usualThreadSetup([]);
+  return Atom.make((get) => {
+    const next = usualThreadSetup(get(threadShellsAtom));
+    if (
+      next.environmentId !== previous.environmentId ||
+      next.providerInstanceId !== previous.providerInstanceId
+    )
+      previous = next;
+    return previous;
+  }).pipe(Atom.withLabel("usual-thread-setup"));
+}
+
+const LAYOUTS_WITHOUT_USUAL = new WeakMap<SidebarRowLayout, Map<string, SidebarRowLayout>>();
+
+/** One thread's layout: items that show "other" setups are hidden when it has the usual one. */
+export function threadRowLayoutFor(
+  layout: SidebarRowLayout,
+  thread: RowSetup,
+  usual: UsualThreadSetup,
+): SidebarRowLayout {
+  const usualItems = [
+    ...(thread.environmentId === usual.environmentId ? (["environment"] as const) : []),
+    ...(thread.modelSelection?.instanceId === usual.providerInstanceId
+      ? (["agents"] as const)
+      : []),
+  ].filter((id) => findSidebarRowToken(layout, id)?.token.form === "other");
+  if (usualItems.length === 0) return layout;
+  // Shared between rows, which render again only when they get another layout.
+  const known = LAYOUTS_WITHOUT_USUAL.get(layout) ?? new Map<string, SidebarRowLayout>();
+  LAYOUTS_WITHOUT_USUAL.set(layout, known);
+  const key = usualItems.join();
+  const resolved = known.get(key) ?? usualItems.reduce(withoutSidebarRowItem, layout);
+  known.set(key, resolved);
+  return resolved;
+}
+
+/** The layout of a sample row in Settings, where one computer and one provider are the usual ones. */
+export const previewRowLayout = (
+  layout: SidebarRowLayout,
+  remote: boolean,
+  providerInstanceId: string,
+) =>
+  threadRowLayoutFor(
+    layout,
+    {
+      environmentId: remote ? "remote" : "local",
+      modelSelection: { instanceId: providerInstanceId },
+    },
+    { environmentId: "local", providerInstanceId },
+  );
 
 /**
  * The newest layout an agent set on any connected server after `localSetAt`, when this device's

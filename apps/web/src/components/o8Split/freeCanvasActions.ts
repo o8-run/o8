@@ -280,8 +280,11 @@ export function bringChatBack(): void {
   reveal(MAIN_PANE);
 }
 
-/** The main chat, just opened: in front, and slid into view when less than half of it is on screen. */
-export function showOpenedChat(): void {
+/**
+ * The main chat, just opened: in front, and slid into view when less than half of it is on screen.
+ * A new one comes all the way in, since its message box is what it was opened for.
+ */
+export function showOpenedChat(isNew: boolean): void {
   const { free, boxes, view, away, cornered } = state();
   if (!free) return;
   if (away) return bringChatBack();
@@ -290,7 +293,9 @@ export function showOpenedChat(): void {
   raise(MAIN_PANE);
   const area = areaInView(view);
   const most = Math.min(box.w, area.w) * Math.min(box.h, area.h);
-  if (overlapOf(box, area) < most / 2) glideTo({ view: revealBox(view, box, canvasSize(), DOCK) });
+  if (!isNew && overlapOf(box, area) >= most / 2) return;
+  const next = revealBox(view, box, canvasSize(), DOCK);
+  if (next !== view) glideTo({ view: next });
 }
 
 /** Full size, so it can be read, and cut down to fit the corner. A photo keeps its shape. */
@@ -388,17 +393,17 @@ export function slideTo(point: Point): void {
 
 export const pointOnCanvas = (point: Point): Point => toCanvas(state().view, point);
 
-/** The main pane takes the box of a thread that was beside it, and leaves its own to `left`. */
-export function followMain(mainKey: string, left: string | null): void {
+/** The main pane takes the box of `from`, or none yet, and leaves its own to `left`. */
+export function followMain(from: string | null, left: string | null): void {
   const { boxes, order, cornered } = state();
   const rename = (id: string) =>
-    id === mainKey ? [MAIN_PANE] : id !== MAIN_PANE ? [id] : left === null ? [] : [left];
+    id === from ? [MAIN_PANE] : id !== MAIN_PANE ? [id] : left === null ? [] : [left];
   setFreeCanvas({
     boxes: Object.fromEntries(
       Object.entries(boxes).flatMap(([id, box]) => rename(id).map((to) => [to, box] as const)),
     ),
     order: order.flatMap(rename),
-    ...(cornered === mainKey ? { cornered: null } : {}),
+    ...(cornered === from ? { cornered: null } : {}),
     labels: Object.fromEntries(
       Object.entries(labelsOf(state())).map(([id, label]) => [
         id,

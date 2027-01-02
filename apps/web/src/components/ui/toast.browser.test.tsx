@@ -13,6 +13,19 @@ describe("toastManager", () => {
     await expect.element(page.getByText("Raised before the first render")).toBeVisible();
   });
 
+  it("leaves the buttons at the top of Settings free", async () => {
+    toastManager.add({ type: "info", title: "Raised over Settings" });
+
+    await using screen = await render(<ToastProvider>{null}</ToastProvider>, {
+      router: "/settings/access",
+    });
+
+    const area = page.getByRole("region", { name: "Notifications" });
+    await expect.element(area).toHaveAttribute("data-position", "bottom-right");
+    await screen.router!.navigate({ to: "/" });
+    await expect.element(area).toHaveAttribute("data-position", "top-right");
+  });
+
   it("clamps a long error description unless the toast asks for all of it", async () => {
     const clamped = "Clamped: the peer said no. ".repeat(8);
     const whole = "Whole: the peer said no. ".repeat(8);

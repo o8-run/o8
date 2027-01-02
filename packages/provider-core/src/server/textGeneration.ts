@@ -6,6 +6,7 @@ import type { PullRequestReviewGuide } from "@oper8/contracts/pullRequestReviewG
 import type { BranchNamingOptions } from "@oper8/contracts/settings";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -126,6 +127,16 @@ export interface TranscriptionPostProcessingResult {
 }
 
 export interface ProviderTextGeneration {
+  readonly openTranscriptionPolisher?: (input: {
+    cwd: string;
+    instructions: string;
+    modelSelection: ModelSelection;
+  }) => Effect.Effect<
+    { readonly ask: (text: string) => Effect.Effect<string, TextGenerationError> },
+    TextGenerationError,
+    Scope.Scope
+  >;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

@@ -725,6 +725,33 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
               ),
             );
         }),
+      )
+      .handle(
+        "preparePostProcess",
+        Effect.fn("environment.voice.preparePostProcess")(function* (args) {
+          yield* guard(args.endpoint.identifier);
+          return yield* postProcessing
+            .prepare(args.payload)
+            .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));
+        }),
+      )
+      .handle(
+        "hearPostProcess",
+        Effect.fn("environment.voice.hearPostProcess")(function* (args) {
+          yield* guard(args.endpoint.identifier);
+          return yield* postProcessing
+            .hear(args.payload)
+            .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));
+        }),
+      )
+      .handle(
+        "discardPostProcess",
+        Effect.fn("environment.voice.discardPostProcess")(function* (args) {
+          yield* guard(args.endpoint.identifier);
+          return yield* postProcessing
+            .discard(args.payload)
+            .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));
+        }),
       );
   }),
 ).pipe(Layer.provide(bodyLimit), Layer.provide(SpeechPostProcessing.layer));

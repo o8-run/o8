@@ -119,7 +119,7 @@ export function HtmlRenderFrame(props: {
             threadRef={props.threadRef}
             onAskInSideChat={props.onAskInSideChat}
             onCite={props.onCite}
-            className="block size-full"
+            className="block size-full rounded-xl"
             containScroll
             awaitingHeight={knownHeight === undefined}
             onContentHeight={(displayHeight, measured) => {

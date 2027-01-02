@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@oper8/client-runtime/environment";
-import type { O8BotPage } from "@oper8/client-runtime/state/o8-bot-page";
+import { o8BotFace, o8BotMood } from "@oper8/client-runtime/o8-bot-face";
+import type { O8BotPage, O8BotSaid } from "@oper8/client-runtime/state/o8-bot-page";
 import type { O8Need } from "@oper8/client-runtime/state/o8-needs-you";
 import type { EnvironmentId, ThreadId } from "@oper8/contracts/baseSchemas";
 import type { O8Bot, O8BotId, O8BotMemory, O8BotRun } from "@oper8/contracts/o8Bots";
@@ -42,7 +43,10 @@ import { SidebarInset } from "../ui/sidebar";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { BotFace } from "./BotFace";
 import { openBotDialog } from "./botDialogStore";
+import { useAskBot } from "./useAskBot";
+import { useWhyStuck } from "./useBots";
 
 type OpenThread = (threadId: ThreadId) => void;
 
@@ -99,19 +103,10 @@ function NeedCard(props: { readonly need: O8Need }) {
 
 /** What a run ended with when it has no result: what it says is missing, and its chat. */
 function StuckCard(props: { readonly run: O8BotRun; readonly onOpenThread: OpenThread }) {
-  const gt = useGT();
+  const whyStuck = useWhyStuck();
   const { run } = props;
   return (
-    <Card
-      title={run.title}
-      why={
-        run.status === "needs_you"
-          ? gt`It needs something from you`
-          : run.status === "blocked"
-            ? gt`Something outside stops it`
-            : gt`It stopped before it was done`
-      }
-    >
+    <Card title={run.title} why={whyStuck(run)}>
       {run.summary ? (
         <ChatMarkdown
           text={run.summary.replace(/^(needs you|blocked):\s*/i, "")}
@@ -396,22 +391,10 @@ function Memories(props: {
 }
 
 function AskBox(props: { readonly environmentId: EnvironmentId; readonly bot: O8Bot }) {
-  const { environmentId, bot } = props;
-  const gt = useGT();
-  const worked = useWorked();
-  const allowed = useAtomValue(o8Bots.ask.permissionAtom(environmentId));
-  const ask = useAtomCommand(o8Bots.ask, { reportFailure: false });
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const words = text.trim();
-  const label = gt`Give ${{ name: bot.name }} something to do`;
-  const send = async () => {
-    if (words === "" || sending || !allowed) return;
-    setSending(true);
-    const result = await ask({ environmentId, input: { botId: bot.id, text: words } });
-    setSending(false);
-    if (worked(gt`Could not send it to ${{ name: bot.name }}`, result)) setText("");
-  };
+  const { label, text, write, send, allowed, sending, ready } = useAskBot(
+    props.environmentId,
+    props.bot,
+  );
   return (
     <form
       className="flex items-end gap-2"
@@ -428,17 +411,59 @@ function AskBox(props: { readonly environmentId: EnvironmentId; readonly bot: O8
         value={text}
         disabled={!allowed}
         readOnly={sending}
-        onChange={(event) => setText(event.currentTarget.value)}
+        onChange={(event) => write(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           void send();
         }}
       />
-      <Button type="submit" disabled={!allowed || sending || words === ""}>
+      <Button type="submit" disabled={!ready}>
         <T>Send</T>
       </Button>
     </form>
+  );
+}
+
+/** What a bot said at the end of a run, in full. */
+function Said(props: {
+  readonly title: string;
+  readonly said: O8BotSaid;
+  readonly environmentId: EnvironmentId;
+  readonly onOpenThread: OpenThread;
+}) {
+  const { said, environmentId } = props;
+  const { title, updatedAt, runThreadId } = said.run;
+  return (
+    <Section
+      title={props.title}
+      aside={
+        <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
+          <span className="truncate" dir="auto">
+            {title}
+          </span>
+          <span className="shrink-0">
+            {" · "}
+            <RelativeTimeLabel timestamp={updatedAt} />
+          </span>
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+        <ChatMarkdown
+          text={said.text}
+          cwd={undefined}
+          environmentId={environmentId}
+          imageThreadRef={{ environmentId, threadId: runThreadId }}
+          className="text-sm"
+        />
+        <div className="-mb-1.5 -ml-2.5">
+          <Button size="sm" variant="ghost-muted" onClick={() => props.onOpenThread(runThreadId)}>
+            <T>See how it got there</T>
+          </Button>
+        </div>
+      </div>
+    </Section>
   );
 }
 
@@ -456,7 +481,7 @@ function useCountsAsSeen(environmentId: EnvironmentId, { unseen }: O8BotPage) {
 
 function Shown(props: { readonly environmentId: EnvironmentId; readonly page: O8BotPage }) {
   const { environmentId, page } = props;
-  const { bot, needs, stuck, working, talking, report, earlier } = page;
+  const { bot, needs, stuck, working, talking, report, answer, earlier } = page;
   useCountsAsSeen(environmentId, page);
   const gt = useGT();
   const { onOpenThread } = useNeedOpens();
@@ -468,12 +493,7 @@ function Shown(props: { readonly environmentId: EnvironmentId; readonly page: O8
       <ScrollArea scrollFade className="min-h-0 flex-1">
         <div className="@container mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 pt-6 pb-8">
           <header className="flex items-start gap-3">
-            <span
-              aria-hidden
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground"
-            >
-              {bot.avatar.glyph.slice(0, 2)}
-            </span>
+            <BotFace face={o8BotFace(bot)} mood={o8BotMood(page)} className="size-11" />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <h1 className="text-xl leading-6 tracking-tight" dir="auto">
                 {bot.name}
@@ -548,40 +568,21 @@ function Shown(props: { readonly environmentId: EnvironmentId; readonly page: O8
                   </ul>
                 )}
               </Section>
+              {answer === null ? null : (
+                <Said
+                  title={gt`Latest answer`}
+                  said={answer}
+                  environmentId={environmentId}
+                  onOpenThread={openThread}
+                />
+              )}
               {report === null ? null : (
-                <Section
+                <Said
                   title={gt`Latest report`}
-                  aside={
-                    <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
-                      <span className="truncate" dir="auto">
-                        {report.run.title}
-                      </span>
-                      <span className="shrink-0">
-                        {" · "}
-                        <RelativeTimeLabel timestamp={report.run.updatedAt} />
-                      </span>
-                    </span>
-                  }
-                >
-                  <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-                    <ChatMarkdown
-                      text={report.text}
-                      cwd={undefined}
-                      environmentId={environmentId}
-                      imageThreadRef={{ environmentId, threadId: report.run.runThreadId }}
-                      className="text-sm"
-                    />
-                    <div className="-mb-1.5 -ml-2.5">
-                      <Button
-                        size="sm"
-                        variant="ghost-muted"
-                        onClick={() => openThread(report.run.runThreadId)}
-                      >
-                        <T>See how it got there</T>
-                      </Button>
-                    </div>
-                  </div>
-                </Section>
+                  said={report}
+                  environmentId={environmentId}
+                  onOpenThread={openThread}
+                />
               )}
               {earlier.length === 0 ? null : (
                 <section className="flex flex-col gap-1">

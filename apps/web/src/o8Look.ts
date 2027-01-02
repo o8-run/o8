@@ -11,6 +11,8 @@ export type O8Look = {
   readonly lightType: boolean;
   /** The other open chats, as a small deck after the chat's title. */
   readonly deck: boolean;
+  /** A bar at the window's left edge while the chat list is away, for the pointer to bring out. */
+  readonly bar: boolean;
   /** The moving background shows how the agents are doing. */
   readonly mood: boolean;
   /** How cards on the open canvas leave it on the left, where the chat list is. */
@@ -31,6 +33,7 @@ export const DEFAULT_O8_LOOK: O8Look = {
   float: true,
   lightType: true,
   deck: true,
+  bar: true,
   mood: true,
   edge: "fade",
   veil: 100,
@@ -58,6 +61,7 @@ function read(): O8Look {
       float: stored.float !== false,
       lightType: stored.lightType !== false,
       deck: stored.deck !== false,
+      bar: stored.bar !== false,
       mood: stored.mood !== false,
       edge: CANVAS_EDGES.find((edge) => edge === stored.edge) ?? DEFAULT_O8_LOOK.edge,
       veil: within(stored.veil, "veil", DEFAULT_O8_LOOK.veil),

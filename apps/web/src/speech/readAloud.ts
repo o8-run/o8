@@ -8,6 +8,7 @@ import {
   isAppleWebKit,
   type SpeechPlayback,
 } from "@oper8/client-runtime/read-aloud";
+import { createO8ReadAloudChats } from "@oper8/client-runtime/o8-read-aloud-chats"; // oper8
 import { readPreparedConnection } from "../state/session";
 import { canCapturePlayback, playbackLevels } from "./playbackLevels";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
@@ -202,6 +203,8 @@ export const readAloudController = createReadAloudController(
   prepareReadAloudMath,
   { primeAudio },
 );
+
+export const readAloudChats = createO8ReadAloudChats(readAloudController); // oper8
 
 function seekable(audio: HTMLAudioElement, seconds: number) {
   for (let index = 0; index < audio.seekable.length; index++)

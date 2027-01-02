@@ -239,13 +239,20 @@ function isPastedFolderPath(value: string): boolean {
 
 /**
  * What a folder box holds after a change. A full path pasted into it replaces the box, even after
- * the text already there, because `~/'/a b'` would create that nested folder.
+ * the text already there, because `~/'/a b'` would create that nested folder. The same goes for one
+ * typed after the prefilled `~/`: `~/~/code` would create a folder named `~`.
  */
 export function resolvePastedPath(previous: string, next: string): string {
   const isTyping = next.startsWith(previous)
     ? next.length === previous.length + 1
     : previous.startsWith(next);
-  if (isTyping) return next;
+  if (isTyping) {
+    if (next === `${previous}/`) {
+      if (previous === "~/") return "/";
+      if (/[/\\]~$/.test(previous)) return "~/";
+    }
+    return next;
+  }
 
   const match = QUOTED_PATH_AT_END.exec(next);
   // Text before the quote that wasn't in the box is a search, not a folder to paste after.

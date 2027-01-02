@@ -12,7 +12,11 @@ A bot is a named agent that stays: it has one chat of its own, remembers what ma
 
 A chat that already does the job can become the bot: open its menu and choose **Turn into bot**. It keeps everything it knows, along with its schedules, model and permissions. On the phone, hold the chat in the list to get that menu.
 
+Each bot has a face: a shape that goes with its job, such as a magnifying glass for one that searches. Its eyes tell how it is doing. They look down while it works, open wide when it needs you, and close when its schedules are off. Pick another shape in **Bot settings**, or on the phone by tapping the face on the bot's page.
+
 A new bot uses the project's usual model. Pick another in **Bot settings** when the job is simpler or harder than your normal work.
+
+On the phone, tap the robot beside the name at the top to open your bots above the chats, and tap it again to put them away. A dot on the robot means one is working.
 
 ## Its page
 
@@ -23,6 +27,8 @@ Choose a bot to open its page. It answers five questions, in this order:
 - **Latest report**: how the last run ended. **See how it got there** opens the whole run.
 - **On a schedule**: switch a job off, or run it now without waiting.
 - **What it remembers**: what you told it and what it noticed itself. **Forget** takes a line out.
+
+The line under a bot's name in the list says what it is for. Change it in **Bot settings**.
 
 A bot's chats stay out of the chat list, since its page leads to them. Search still finds them.
 

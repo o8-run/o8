@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
-import { threadGroupEditTargets } from "./threadGroups.ts";
+import { threadGroupEditTargets, threadGroupRows } from "./threadGroups.ts";
 import { sortActiveThreadsByOrderKey } from "./threadSort.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
 import {
@@ -397,6 +397,17 @@ describe("buildThreadListRowItems time labels", () => {
     expect(labels([row(thread)])).toEqual(["6m"]);
     expect(labels([row(thread)], ((message) => `x${mSource(message)}`) as M)).toEqual(["x6m"]);
     expect(labels([row({ ...thread, hasPendingApprovals: true })])).toEqual([""]);
+
+    // In a group the status stands beside the time instead of taking its place.
+    const grouped = { ...thread, group: { id: "g", name: "Group" } } as ThreadListItem["thread"];
+    const outline = threadGroupRows([grouped], new Map()).get(grouped);
+    expect(outline).toBeDefined();
+    expect(
+      labels([
+        row({ ...thread, hasPendingApprovals: true }, { outline }),
+        row(thread, { wokeAt: ago("23:59"), outline }),
+      ]),
+    ).toEqual(["6m", "6m"]);
   });
 
   const tickRows = (minute: number, threads: ReadonlyArray<ThreadListItem["thread"]>) => {

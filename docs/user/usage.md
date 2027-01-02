@@ -96,7 +96,8 @@ Open **Settings → Providers → Usage sources → Add source → HTTP quota so
 
 Before each turn an agent hears how much of the plan is left and when it resets.
 
-- **Running low**: helpers get the smallest model that can do the work, and heavy jobs wait until the reset. A held job is a normal entry on the **Scheduled** page: start it early, or stop it.
+- **The aim**: the week is used up right at its reset. A high share near the reset is fine and holds nothing back.
+- **Running out early**: helpers get the smallest model that can do the work, and heavy jobs wait until the reset. A held job is a normal entry on the **Scheduled** page: start it early, or stop it.
 - **Plenty left near the reset**: held jobs start by themselves, one at a time.
 - Your own word wins. Say "do it now" and it runs.
 - Turn it off under **Settings → Messages → Plan limits**.

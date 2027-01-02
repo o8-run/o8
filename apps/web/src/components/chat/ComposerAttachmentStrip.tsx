@@ -51,7 +51,7 @@ import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { DrawTalkMenuItem, useCanDrawTalk } from "../o8DrawTalk/drawTalkMenu";
+import { DrawTalkMenuItems, useCanDrawTalk } from "../o8DrawTalk/drawTalkMenu";
 import { type ComposerLine, ComposerLineDialog, ComposerLineItem } from "../o8JobLine/ComposerLine";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
@@ -945,7 +945,7 @@ export function ComposerAttachButton({
               </T>
             </MenuItem>
           ) : null}
-          <DrawTalkMenuItem />
+          <DrawTalkMenuItems />
           {line ? <ComposerLineItem line={line} onClick={() => setLiningUp(true)} /> : null}
         </MenuPopup>
       </Menu>

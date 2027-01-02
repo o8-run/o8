@@ -2,7 +2,7 @@ import { scopedIdleCompaction } from "@oper8/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@oper8/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
-import { NotificationSettings } from "./NotificationSettings";
+import { NotificationSettings, NotificationSoundSettings } from "./NotificationSettings";
 import { O8SettingsSections } from "../../o8/webExtensions"; // oper8
 import { O8NothingCollected } from "./O8NothingCollected";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
@@ -524,6 +524,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
       ? [gt`Thread notifications`]
       : []),
+    ...(settings.notificationSound !== DEFAULT_UNIFIED_SETTINGS.notificationSound
+      ? [gt`Notification sound`]
+      : []),
     ...(settings.notificationsOnlyWhenNeeded !==
     DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded
       ? [gt`Only when a thread needs you`]
@@ -733,6 +736,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
+      notificationSound: DEFAULT_UNIFIED_SETTINGS.notificationSound,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
@@ -891,6 +895,7 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection {...subsection("notifications")}>
         <NotificationSettings />
+        <NotificationSoundSettings />
         <SettingsRow
           {...setting("notifications-only-when-needed")}
           description={<T>Approvals, questions and failures. Finished turns stay quiet.</T>}
