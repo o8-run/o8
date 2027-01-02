@@ -1,0 +1,435 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#fdfcf9, #232220);
+        --words: light-dark(#26241f, #f1efe9);
+        --quiet: light-dark(#79756b, #a19d92);
+        --press: light-dark(#efece4, #35332f);
+        --pen: #ff2e4c;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        user-select: none;
+        /* Alpha 0 would let macOS hand the click to the app underneath. */
+        background-color: rgb(0 0 0 / 0.004);
+        cursor:
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='4' fill='%23ff2e4c' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E")
+            8 8,
+          crosshair;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #bar {
+        position: fixed;
+        left: 50%;
+        bottom: __barBottom__px;
+        translate: -50% 0;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 5px;
+        border-radius: 14px;
+        background: var(--paper);
+        color: var(--words);
+        box-shadow: 0 4px 18px rgb(0 0 0 / 0.16);
+        font:
+          500 12.5px/1 system-ui,
+          sans-serif;
+        cursor: default;
+        transition: opacity 120ms ease-out;
+      }
+      body[data-drawing] #bar {
+        opacity: 0.25;
+        pointer-events: none;
+      }
+      #state {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px 0 9px;
+        white-space: nowrap;
+      }
+      #ears {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 14px;
+      }
+      #ears i {
+        width: 3px;
+        height: 14px;
+        border-radius: 2px;
+        background: var(--pen);
+        transform: scaleY(0.22);
+        transition: transform 90ms ease-out;
+      }
+      #ears[data-state="off"] i,
+      #ears[data-state="starting"] i {
+        background: var(--quiet);
+      }
+      #hearing {
+        color: var(--quiet);
+      }
+      button {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 9px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: default;
+      }
+      button:hover {
+        background: var(--press);
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      kbd {
+        color: var(--quiet);
+        font: inherit;
+        font-weight: 400;
+      }
+      canvas {
+        transition: opacity 180ms ease-out;
+      }
+      body[data-fading] canvas {
+        opacity: 0;
+      }
+      body:not([data-fading]) canvas {
+        transition: none;
+      }
+      [data-mode="draw"] .record-only,
+      [data-mode="record"] .draw-only,
+      [data-paused] #capturing,
+      [data-paused] #hearing,
+      body:not([data-paused]) #paused {
+        display: none;
+      }
+      #hint {
+        padding: 0 10px 0 4px;
+        color: var(--quiet);
+        white-space: nowrap;
+      }
+      #hint kbd {
+        padding: 2px 5px;
+        border-radius: 5px;
+        background: var(--press);
+        color: var(--words);
+      }
+      [data-pen] #hint kbd {
+        background: var(--pen);
+        color: white;
+      }
+      #hearing {
+        font-variant-numeric: tabular-nums;
+      }
+      .click {
+        position: fixed;
+        width: 34px;
+        height: 34px;
+        margin: -17px 0 0 -17px;
+        box-sizing: border-box;
+        border: 3px solid var(--pen);
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px white;
+        pointer-events: none;
+        animation: click 420ms ease-out forwards;
+      }
+      @keyframes click {
+        from {
+          transform: scale(0.35);
+        }
+        60% {
+          opacity: 1;
+        }
+        to {
+          transform: scale(1);
+          opacity: 0;
+        }
+      }
+    </style>
+  </head>
+  <body data-mode="__mode__">
+    <canvas id="edge"></canvas>
+    <canvas id="ink"></canvas>
+    <div id="bar" role="toolbar">
+      <div id="state">
+        <div id="ears" data-state="starting" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <span id="capturing">__capturing__</span>
+        <span id="hearing">__starting__</span>
+        <span id="paused" class="record-only">__paused__</span>
+      </div>
+      <span id="hint" class="record-only">__hold__</span>
+      <button data-do="undo" class="draw-only">__undo__ <kbd>⌘Z</kbd></button>
+      <button data-do="clear" class="draw-only">__clear__ <kbd>⌫</kbd></button>
+      <button data-do="leave">__leave__ <kbd class="draw-only">esc</kbd></button>
+      <button data-do="finish">__done__ <kbd class="draw-only">⏎</kbd></button>
+    </div>
+    <script>
+      "use strict";
+      const PEN = "#ff2e4c";
+      const PEN_WIDTH = 4;
+      const EDGE_WIDTH = 7.5;
+      const BADGE = 11;
+      const HEARING = {
+        listening: "__listening__",
+        off: "__notListening__",
+        starting: "__starting__",
+      };
+
+      const edge = document.getElementById("edge").getContext("2d", { desynchronized: true });
+      const ink = document.getElementById("ink").getContext("2d", { desynchronized: true });
+      const ears = document.getElementById("ears");
+      const { send, onMessage } = window.drawTalk;
+      const recording = document.body.dataset.mode === "record";
+      const held = document.body.dataset;
+
+      let marks = [];
+      let live = null;
+
+      const setUp = (context, scale) => {
+        context.setTransform(scale, 0, 0, scale, 0, 0);
+        context.lineCap = "round";
+        context.lineJoin = "round";
+      };
+
+      const line = (context, points, colour, width, from = 0) => {
+        context.strokeStyle = colour;
+        context.lineWidth = width;
+        context.beginPath();
+        context.moveTo(points[from], points[from + 1]);
+        for (let at = from + 2; at < points.length; at += 2)
+          context.lineTo(points[at], points[at + 1]);
+        // A dot is a line to where it already is.
+        if (points.length - from === 2) context.lineTo(points[from], points[from + 1]);
+        context.stroke();
+      };
+
+      const badge = (context, { number, strokes }, area) => {
+        // Against the line, at its upper left.
+        let left = Infinity;
+        let top = Infinity;
+        for (const { points } of strokes)
+          for (let at = 0; at < points.length; at += 2)
+            if (points[at] + points[at + 1] < left + top)
+              [left, top] = [points[at], points[at + 1]];
+        const within = (value, start, length) =>
+          Math.max(start + BADGE + 2, Math.min(value, start + length - BADGE - 2));
+        const x = within(left - BADGE, area.x, area.width);
+        const y = within(top - BADGE, area.y, area.height);
+        context.beginPath();
+        context.arc(x, y, BADGE, 0, Math.PI * 2);
+        context.fillStyle = PEN;
+        context.fill();
+        context.strokeStyle = "white";
+        context.lineWidth = 2;
+        context.stroke();
+        context.fillStyle = "white";
+        context.font = `700 ${number > 9 ? 12 : 14}px system-ui, sans-serif`;
+        context.textAlign = "center";
+        context.textBaseline = "alphabetic";
+        context.fillText(String(number), x, y + (number > 9 ? 4.3 : 5));
+      };
+
+      const drawMarks = (under, over, list, area) => {
+        for (const { strokes } of list)
+          for (const { points } of strokes) line(under, points, "white", EDGE_WIDTH);
+        for (const { strokes } of list)
+          for (const { points } of strokes) line(over, points, PEN, PEN_WIDTH);
+        for (const mark of list) badge(over, mark, area);
+      };
+
+      const screenArea = () => ({ x: 0, y: 0, width: innerWidth, height: innerHeight });
+
+      const redraw = () => {
+        for (const context of [edge, ink]) context.clearRect(0, 0, innerWidth, innerHeight);
+        drawMarks(edge, ink, marks, screenArea());
+        if (live) {
+          line(edge, live.points, "white", EDGE_WIDTH);
+          line(ink, live.points, PEN, PEN_WIDTH);
+        }
+      };
+
+      /** Marks that go away fade first, unless the pen is already back. */
+      const showMarks = (next) => {
+        clearTimeout(showMarks.later);
+        const settle = () => {
+          delete held.fading;
+          marks = next;
+          redraw();
+        };
+        if (next.length >= marks.length || live) return settle();
+        held.fading = "";
+        showMarks.later = setTimeout(settle, 180);
+        showMarks.settle = settle;
+      };
+
+      const fit = () => {
+        for (const context of [edge, ink]) {
+          context.canvas.width = Math.round(innerWidth * devicePixelRatio);
+          context.canvas.height = Math.round(innerHeight * devicePixelRatio);
+          setUp(context, devicePixelRatio);
+        }
+        redraw();
+      };
+      addEventListener("resize", fit);
+      fit();
+
+      const extend = (event) => {
+        if (!live || event.pointerId !== live.pointer) return;
+        const from = live.points.length - 2;
+        const steps = event.getCoalescedEvents?.() ?? [];
+        for (const { clientX, clientY } of steps.length > 0 ? steps : [event])
+          live.points.push(Math.round(clientX * 10) / 10, Math.round(clientY * 10) / 10);
+        line(edge, live.points, "white", EDGE_WIDTH, from);
+        line(ink, live.points, PEN, PEN_WIDTH, from);
+      };
+
+      const lift = (event) => {
+        if (!live || event.pointerId !== live.pointer) return;
+        const { points, startedAt } = live;
+        live = null;
+        delete document.body.dataset.drawing;
+        send({ type: "stroke", stroke: { points, startedAt, endedAt: Date.now() } });
+      };
+
+      addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || live || event.target.closest("#bar")) return;
+        if (recording && held.pen === undefined) return;
+        event.preventDefault();
+        if (held.fading !== undefined) {
+          clearTimeout(showMarks.later);
+          showMarks.settle();
+        }
+        document.body.dataset.drawing = "";
+        document.documentElement.setPointerCapture(event.pointerId);
+        live = {
+          pointer: event.pointerId,
+          points: [event.clientX, event.clientY],
+          startedAt: Date.now(),
+        };
+        line(edge, live.points, "white", EDGE_WIDTH);
+        line(ink, live.points, PEN, PEN_WIDTH);
+        send({ type: "pen-down", at: live.startedAt });
+      });
+      // Raw updates come as the hand moves; pointermove waits for the next frame.
+      addEventListener("pointerrawupdate", extend);
+      addEventListener("pointerup", lift);
+      addEventListener("pointercancel", lift);
+      addEventListener("contextmenu", (event) => event.preventDefault());
+
+      let through = null;
+      let lastWheel = -Infinity;
+      addEventListener(
+        "wheel",
+        (event) => {
+          event.preventDefault();
+          if (recording) return;
+          // The tail of a swipe must not take the pen away again.
+          const tail = !through && event.timeStamp - lastWheel < 150;
+          lastWheel = event.timeStamp;
+          if (live || tail) return;
+          through ??= { x: event.clientX, y: event.clientY };
+          send({ type: "scroll", right: event.deltaX, down: event.deltaY });
+        },
+        { passive: false },
+      );
+      // While clicks go to the app underneath only movement still arrives here.
+      let onBar = false;
+      if (recording)
+        addEventListener("mousemove", ({ target }) => {
+          const on = target instanceof Element && target.closest("#bar") !== null;
+          if (on !== onBar) send({ type: "on-bar", on: (onBar = on) });
+        });
+      addEventListener("mousemove", ({ clientX, clientY }) => {
+        if (!through || Math.hypot(clientX - through.x, clientY - through.y) < 6) return;
+        through = null;
+        send({ type: "moved" });
+      });
+
+      document.getElementById("bar").addEventListener("click", (event) => {
+        const action = event.target.closest("[data-do]")?.dataset.do;
+        if (action) send({ type: action });
+      });
+
+      const compose = async ({ pixels, width, height, area, marks: list }) => {
+        const canvas = new OffscreenCanvas(width, height);
+        const context = canvas.getContext("2d");
+        const bytes = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length);
+        context.putImageData(new ImageData(bytes, width, height), 0, 0);
+        setUp(context, width / area.width);
+        context.translate(-area.x, -area.y);
+        drawMarks(context, context, list, area);
+        const blob = await canvas.convertToBlob({ type: "image/png" });
+        return new Uint8Array(await blob.arrayBuffer());
+      };
+
+      let seconds = null;
+      const showSeconds = () => {
+        document.getElementById("hearing").textContent =
+          `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      };
+      const startClock = () => {
+        seconds = 0;
+        showSeconds();
+        setInterval(() => {
+          if (held.paused !== undefined) return;
+          seconds += 1;
+          showSeconds();
+        }, 1_000);
+      };
+
+      onMessage(async (message) => {
+        if (message.type === "scene") {
+          showMarks(message.marks);
+        } else if (message.type === "pen") {
+          if (message.down) held.pen = "";
+          else delete held.pen;
+        } else if (message.type === "paused") {
+          if (message.paused) held.paused = "";
+          else delete held.paused;
+        } else if (message.type === "click") {
+          const ring = document.createElement("div");
+          ring.className = "click";
+          ring.style.left = `${message.x}px`;
+          ring.style.top = `${message.y}px`;
+          ring.addEventListener("animationend", () => ring.remove());
+          document.body.append(ring);
+        } else if (message.type === "hearing") {
+          ears.dataset.state = message.state;
+          if (!recording) document.getElementById("hearing").textContent = HEARING[message.state];
+          else if (message.recording && seconds === null) startClock();
+          const loud = message.state === "listening" ? message.level : 0;
+          [0.7, 1, 0.85, 0.6].forEach((share, at) => {
+            ears.children[at].style.transform =
+              `scaleY(${0.22 + 0.78 * Math.min(1, loud * share)})`;
+          });
+        } else if (message.type === "compose") {
+          send({ type: "composed", picture: await compose(message.picture) });
+        }
+      });
+      send({ type: "ready" });
+    </script>
+  </body>
+</html>

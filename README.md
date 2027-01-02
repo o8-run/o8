@@ -1,173 +1,89 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/o8-ring-dark.png">
-    <img src="./assets/o8-ring-light.png" alt="o8" width="160">
-  </picture>
+  <img src="./assets/o8/o8-repo-icon.svg" width="80" height="80" alt="oper8" />
 </p>
 
-# o8
+<h1 align="center">oper8</h1>
 
-[![CI](https://github.com/o8-run/o8/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/o8-run/o8/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/o8-run/o8)](https://github.com/o8-run/o8/releases) [![License: MIT](https://img.shields.io/github/license/o8-run/o8)](./LICENSE) [![Stars](https://img.shields.io/github/stars/o8-run/o8?style=flat)](https://github.com/o8-run/o8/stargazers) [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/TFK2x9A5WS) [![Follow @marqrainwater on X](https://img.shields.io/badge/follow-%40marqrainwater-000000?logo=x&logoColor=white)](https://x.com/marqrainwater)
+<p align="center">A desktop app where your coding agents review each other's pull requests and merge what passes.</p>
 
-> New: [oper8](https://github.com/o8-run/oper8). A desktop app from the same people, where your coding agents review each other's pull requests and merge what passes. It has a Mac download. On Linux you run it from source, which we haven't tested ourselves yet. o8 Classic and o8 Next stay here.
+https://github.com/user-attachments/assets/14ceb10c-9a00-472f-be42-bbf9a2bd7326
 
-**Your agents write the code. o8 reviews it, sends it back until it's right, and merges it.**
+oper8 drives the agents you already have on your computer: Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot and any [ACP](./docs/user/providers-acp.md) agent. You sign in to them yourself, and oper8 resells nothing.
 
-o8 is a free, open-source review and merge layer for coding agents. Write code wherever you like: T3 Code, Codex, Claude Code, Cursor, or your own editor. o8 takes the work in, and an independent agent, ideally a different model, reviews the actual diff. o8 sends the findings back to the author, re-reviews the fix, and merges the approved commit with a receipt. It runs on one machine, usually your biggest, and serves every tool and machine you connect.
+## What it does
 
-[**Download for macOS**](https://o8.run/classic) · [Linux](#linux) · [Build from source](#from-source) · [Follow @marqrainwater for updates](https://x.com/marqrainwater)
+### Agents review each other
 
-Featured in [Awesome Mac](https://github.com/jaywcjlove/awesome-mac) and [Awesome GPUI](https://github.com/zed-industries/awesome-gpui).
+When an agent opens a pull request, a different model reviews it and the first one fixes what it finds. You approve the merge, or let the project merge on its own.
 
-[![The o8 launch film: a week of commits pours past, a second agent reads the real diff and gives each change a verdict, one change is sent back, and only the approved commit merges](./assets/launch-film.gif)](https://x.com/marqrainwater/status/2121680773774262489)
+<img src="./assets/o8/review-loop.jpg" alt="A thread beside its pull request: the reviewer found a problem, the agent fixed it, and the change is ready to merge" />
 
-[Watch the film with sound](https://x.com/marqrainwater/status/2121680773774262489)
+### See the change before you merge
 
-<details>
-<summary>Play the video here</summary>
+A web change comes with before and after pictures, what the reviewer found, and what nobody checked. Hold the button to merge, or send it back.
 
-https://github.com/user-attachments/assets/4dba20b4-58d6-4f1a-b65d-911e7c4ebfa4
+<img src="./assets/o8/what-needs-you.jpg" alt="A change that passed review, with a before and an after picture, a Hold to merge button and a Send back button" />
 
-</details>
+### One page with everything that waits for you
 
-- **Independent review.** The agent that wrote the code never approves it. A separate reviewer reads the real diff, and its approval is tied to the exact commit it reviewed.
-- **Findings go back to the author.** Rejected work returns to the agent that wrote it, with the saved findings. Each handoff has a receipt, corrections are capped at two rounds, and a stopped worker is never restarted.
-- **Merges you can audit.** The commit that was reviewed is the commit that merges, and every step leaves evidence.
-- **Works with your tools.** Reach o8 from the `o8` CLI or any MCP client. It runs the agent CLIs already on your machine, on your own subscriptions or keys, as reviewers and fixers.
+Open oper8 and see which changes, questions and approvals need you, and what finished while you were away.
 
-**Where this stands.** o8 Classic and o8 Next still get bug and security fixes. New features go into [oper8](https://github.com/o8-run/oper8).
+<img src="./assets/o8/start-page.jpg" alt="The start page: five things need you, the first is an approval with who sees it, whether it can be undone and what was not checked" />
 
-| Platform | Status |
-|---|---|
-| macOS 14+ | Signed, auto-updating universal installer: [download](https://o8.run/classic) |
-| Linux | Preview packages (AppImage, DEB, RPM) from 0.1.810 on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.810), or [run from source](#linux). |
-| Windows | An early x64 preview (0.1.664, August 2026) is on [Releases](https://github.com/o8-run/o8/releases/tag/v0.1.664). |
+### Bots
 
-## The review loop
+An agent with its own page and memory. It works on a schedule and reports back. [How bots work](./docs/user/bots.md)
 
-1. **Work arrives.** It enters as an o8 mission or packet, and a pull request from another tool can be adopted into a review task.
-2. **An independent reviewer reads the diff.** Its findings are saved together with the commit it reviewed.
-3. **Rejected work goes back to its author.** One action sends the saved findings to the agent that wrote the code, with a receipt. Corrections are capped at two rounds.
-4. **The fix is re-reviewed** against those findings, and approval moves to the new commit.
-5. **The approved commit merges.** You approve it from the app, the `o8` CLI or any MCP client.
-6. **Outcomes are recorded.** Reviewers retrieve verified past outcomes in the next relevant task.
+<img src="./assets/o8/bot.jpg" alt="A bot called Finder with its latest answer, its schedule and what it remembers" />
 
-Reviewers keep every tool they need. A reviewer can spawn workers to reproduce a bug, run the tests or try a fix, and each one runs in its own git worktree.
+### Canvas
 
-A merge that fails climbs a five-step ladder that ends at a human card. The long version is [How o8 works](./docs/user/how-o8-works.md).
+Put chats, terminals, browsers and files on one open surface, or tile them. Drag a thread to an edge to split the window. [More about the canvas](./docs/user/canvas.md)
 
-## Runtimes
+<img src="./assets/o8/canvas.jpg" alt="The canvas with a chat, a dashboard the agent made and the list of reviews side by side" />
 
-| Orchestrate or work | Workers (dispatchable) |
-|---|---|
-| Claude Code · Codex · OpenCode 2 | Gemini · Cursor · Grok Build · Pi · GitHub Copilot CLI · Crush |
-| | Aider · Goose · Kimi Code · OpenHands · Qwen Code · Qoder |
-| | 3code · Prime Agent · DeepSeek Harness |
+### On your phone
 
-o8 finds the coding-agent CLIs you already have installed and runs them behind one adapter contract, as reviewers, fixers and workers. The table lists every runtime o8 can detect today, and a test keeps it equal to the registry. Readiness differs by CLI version and platform, so the first-run picker shows what is installed and working on your machine. How o8 talks to each one is written down in the [runtime adapter contract](./docs/internals/runtime-adapter-contract.md). Claude Code can also keep its tools and session behavior while another model supplies inference: [model carriers](./docs/user/claude-code-model-carriers.md).
+Start work, answer questions and merge from an iPhone. It talks straight to your own computer. [Set up your phone](./docs/user/remote-access.md)
 
-## Get it
+<img src="./assets/o8/phones.jpg" alt="Three iPhone screens: an approval, a change with before and after pictures, and a bot" />
 
-### macOS
+### Also in it
 
-Download the signed universal DMG from [o8.run/classic](https://o8.run/classic) or [Releases](https://github.com/o8-run/o8/releases/latest). It runs natively on Apple Silicon and Intel, needs macOS 14 or later, and updates itself.
+- **Your plan's limits.** Agents see how much is left. When it runs low they hold heavy jobs until it resets, and each job shows what it used.
+- **Threads.** One conversation per task, each in its own worktree if you want it. You can change agent or model in the middle of a thread.
+- **Read aloud and voice input.** Hear a reply, or speak instead of typing.
+- **Your own machine.** Threads, settings and history stay in `~/.oper8`. oper8 collects no usage data. [PRIVACY.md](./PRIVACY.md) lists everything it contacts.
 
-Or install it with Homebrew:
+## Download for Mac
 
-```sh
-brew trust o8-run/tap
-brew install --cask o8-run/tap/o8
-```
+Get the newest `.dmg` from [Releases](https://github.com/o8-run/oper8/releases/latest): `oper8-apple-chip.dmg` for a Mac with an Apple chip, `oper8-intel.dmg` for an Intel one. It is signed, approved by Apple, and updates itself.
 
-### Linux
+Then sign in to at least one agent under **Settings → Providers**. For your phone, choose **Set up** next to **Your phone** under **Settings → Sharing & access**, and scan two codes. It needs no account. [Use oper8 from your phone or another computer](./docs/user/remote-access.md) has the details.
 
-The 0.1.810 [preview packages](https://github.com/o8-run/o8/releases/tag/v0.1.810) (AppImage, DEB, RPM, with checksums) are older than the macOS release and use the older WebKit shell. The native app's packages are built on Ubuntu 24.04 in CI ([details](./docs/internals/linux-download-packages.md)) and are not published.
+## Run it from source
 
-From source, o8 has run agent turns on Ubuntu. Use the steps below without the Xcode tools; `npm run dev` serves the app at `http://localhost:47120`. A full install-to-merge run on a mainstream distro is not proven.
-
-### From source
-
-You need Node 22.x (native modules are built against the Node 22 ABI), Rust stable, and on macOS the Xcode Command Line Tools.
-
-Install `nvm` before using the commands below. If Node 22.x is already installed another way, verify it with `node --version` and skip the two `nvm` commands.
+You need [Node 26.15.1](https://nodejs.org), [pnpm 12](https://pnpm.io) and [Rust](https://rustup.rs).
 
 ```bash
-git clone https://github.com/o8-run/o8.git
-cd o8
-nvm install && nvm use   # .nvmrc pins Node 22
-npm install
-npm run dev              # web loop: Next.js :47120 + WS :47125
+git clone https://github.com/o8-run/oper8
+cd oper8
+pnpm install
+pnpm dev:desktop
 ```
 
-The source web loop does not install the global `o8` command. Build the source CLI once, then use `node cli/dist/o8.mjs` wherever [`AGENTS.md`](./AGENTS.md) shows `o8`:
+The [install guide](./docs/user/install.md) covers the Windows tools, the web version and making your own installer.
 
-```bash
-npm run build:cli
-node cli/dist/o8.mjs repo add /absolute/path/to/repo
-node cli/dist/o8.mjs mission create --title "First packet" --body "Add one README line" --repo /absolute/path/to/repo --runtime codex
-```
+## Platforms
 
-Use the returned mission and packet IDs with `mission dispatch`, `mission wait`, `packet diff`, and `packet review --approve --packet <id>`. If review creates an operator card, finish it with `inbox list` and `inbox approve <id>`. The native app installs the global `o8` command after it runs once.
+oper8 is used every day on a Mac. The Windows and Linux code and build scripts are in this repository, but there is no download for them, and we have not tested oper8's own builds there yet. [CONTRIBUTING.md](./CONTRIBUTING.md) says how to help.
 
-Managed source builds register generated output before the compiler runs. The [generated-output lifecycle](docs/operations/generated-output-lifecycle.md) describes preservation, recovery and journaled retirement.
+## The other o8 apps
 
-`npm run tauri:dev` builds the native shell (a much longer first build). After a hard kill, `node scripts/dev.mjs cleanup` recovers the ports. Bring at least one agent CLI you already use (`claude`, `codex`, `grok`, `opencode`, `gemini`); no API keys are needed to start, and [`.env.example`](./.env.example) documents every optional one.
+This repository held o8 Classic and o8 Next until January 2, 2027. Their code is on the [`classic`](https://github.com/o8-run/oper8/tree/classic) branch and still gets bug and security fixes. Releases numbered 0.1 are theirs, and the Mac download is at [o8.run/classic](https://o8.run/classic).
 
-- **Phone:** pair the iPhone app by QR; see below.
-- **Headless:** `o8 serve` runs the control plane on a machine with no screen, same gates. Pair a phone or attach the desktop later.
-- **MCP:** Settings → MCP → Install exposes the operator tools (`create_mission`, `submit_review`, `approve_and_merge`, `cortex_ask`, and the webview controls) to Claude Desktop, Claude Code, or any MCP client.
+They are separate apps. oper8 can be installed beside them and does not touch their data.
 
-### iPhone app
+## License and credit
 
-The iPhone app is a remote control for the desktop: approve work, steer an agent, watch the fleet, and talk to Symon. It is in open beta on [TestFlight](https://testflight.apple.com/join/kp4RQG5Q). Install it, then pair it from the desktop: the phone button in the status bar opens a QR code, and the app scans it.
-
-## Your data
-
-o8 runs on your machine against your own subscriptions and keys; it is not in the path between your agents and their providers. Worktree isolation covers repository changes. On macOS, dispatched workers also run in an OS sandbox by default (`O8_WORKER_SANDBOX=off` turns it off); on Linux they run under your user account and can read what you can read unless you turn the sandbox on. o8 sends no analytics or telemetry; see below. [`SECURITY.md`](./SECURITY.md) covers what dispatched workers can reach and what the sandbox does and does not do today.
-
-### Telemetry
-
-o8 sends no usage analytics, telemetry, crash reports or error reports. Crash logs stay on this machine in `~/.o8/telemetry/crashes.jsonl` and are never uploaded.
-
-o8 still makes the network calls below on its own. Each one is part of updating the app or of a feature you turned on.
-
-| Call | When | What it sends |
-|---|---|---|
-| Update check: `api.o8.run`, with the GitHub release as fallback | At launch, then about once an hour. `O8_NO_PHONE_HOME=1` turns it off. | App version, platform, chip architecture and release channel |
-| Release notes and release status: `api.github.com`, `raw.githubusercontent.com` | When an update is offered | Only the request |
-| Account sign-in: `o8.run` | After you sign in | Your account session and the name you give this computer |
-| Phone relay: `relay.o8.run` | After you pair a phone. `O8_NO_PHONE_HOME=1` turns it off. | Encrypted traffic between your phone and this computer |
-| Live Activity updates: `api.push.apple.com` | When a paired phone has Live Activities on and a push key is set up | Work status, title, counts and repository name for the lock screen |
-| Hosted model: `api.o8.run` | When you use the hosted model | Your request. The first use also sends a random install ID to get a free account token. |
-| GitHub API: `api.github.com` | After you connect GitHub | Requests for the repositories and pull requests you work on |
-| Agent CLI update checks | When setup checks the agent CLIs you have installed | The package names it checks |
-| Model and price lists | When you open model settings or usage history | Only the request |
-| Chart libraries: `cdn.jsdelivr.net` | When a visualization needs a library that is not cached | Only the request |
-
-## Free and open source
-
-o8 is MIT licensed and free, and there is nothing to buy. The agents run on your own subscriptions or API keys, and you can use o8 without an account.
-
-## Sponsor
-
-o8 is free and open source, and we aren't selling anything. If you want to help, you can [sponsor o8](https://github.com/sponsors/hurttlocker).
-
-## Voice
-
-Symon is the voice layer. Ask "what needs me?" without turning around, approve the one thing that is blocking, and dictate anywhere on the Mac. Anything with a side effect goes through a spoken confirm card, so voice never becomes a way around governance. Controls, setup, and tiers: [Voice](./docs/user/voice.md).
-
-## Where it is going
-
-New work happens in [oper8](https://github.com/o8-run/oper8). [ROADMAP.md](./ROADMAP.md) says what still happens here.
-
-## Contributing
-
-o8 takes bug fixes, security fixes and dependency updates. Start with [CONTRIBUTING.md](./CONTRIBUTING.md) and the [open issues](https://github.com/o8-run/o8/issues). UI changes read [`docs/design`](./docs/design/DESIGN.md) first. The full documentation index is [`docs/README.md`](./docs/README.md); the detailed agent and `o8` CLI reference is [`AGENT_REFERENCE.md`](./AGENT_REFERENCE.md).
-
-[![Contributors to o8](https://contrib.rocks/image?repo=o8-run/o8&max=24)](https://github.com/o8-run/o8/graphs/contributors)
-
-Built in public by [@marqrainwater](https://x.com/marqrainwater). Follow there for updates. Community: [Discord](https://discord.gg/TFK2x9A5WS)
-
-## License
-
-MIT © Rainwater. The o8 name and logo are trademarks of Rainwater. Third-party code and adapted works are credited in [`NOTICE.md`](./NOTICE.md).
+[MIT](./LICENSE). oper8 is made by the people behind [o8](https://github.com/o8-run/oper8/tree/classic). It is built on the MIT-licensed source of [T3 Code](https://github.com/pingdotgg/t3code); oper8 is an unofficial project, and T3 Code's authors have no part in it and do not endorse it. The licenses of the other open source parts are in [third-party-licenses](./third-party-licenses).

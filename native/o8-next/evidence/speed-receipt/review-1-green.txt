@@ -1,2 +1,0 @@
- Test Files  1 passed (1)
-      Tests  8 passed (8)

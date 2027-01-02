@@ -1,6 +1,0 @@
-{
-  "note": "Historical Linux exemptions from run 35178955102 (2026-09-17, #2391). All 44 remaining files were reverified and removed in #3754. This list stays empty: every integration failure must fail the gate.",
-  "sourceRun": 35178955102,
-  "count": 0,
-  "files": []
-}

@@ -1,0 +1,79 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
+
+const memoryStorage = (initial: Record<string, string> = {}) => {
+  const items = new Map(Object.entries(initial));
+  return {
+    items,
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+  };
+};
+
+const stash = (...ids: string[]) =>
+  JSON.stringify({
+    version: 2,
+    state: { entries: ids.map((id) => ({ id, prompt: `prompt ${id}` })) },
+  });
+
+const drafts = (version: number, threadKey: string, prompt: string) =>
+  JSON.stringify({
+    version,
+    state: {
+      draftsByThreadKey: { [threadKey]: { prompt } },
+      draftThreadsByThreadKey: {},
+      logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+    },
+  });
+
+describe("mergeLegacyLocalStorage", () => {
+  it("copies V1 keys into an empty profile, except the per-install client id", () => {
+    const storage = memoryStorage();
+    mergeLegacyLocalStorage(storage, {
+      "oper8:theme": "dark",
+      "oper8:prompt-stash:v2": stash("a"),
+      "oper8.backgroundActivity.clientId": "v1-client",
+    });
+    assert.equal(storage.getItem("oper8:theme"), "dark");
+    assert.equal(storage.getItem("oper8:prompt-stash:v2"), stash("a"));
+    assert.equal(storage.getItem("oper8.backgroundActivity.clientId"), null);
+  });
+
+  it("keeps V2 values for plain keys", () => {
+    const storage = memoryStorage({ "oper8:theme": "light" });
+    mergeLegacyLocalStorage(storage, { "oper8:theme": "dark" });
+    assert.equal(storage.getItem("oper8:theme"), "light");
+  });
+
+  it("adds V1 drafts for other threads and keeps V2's draft for the same thread", () => {
+    const storage = memoryStorage({
+      "oper8:composer-drafts:v1": drafts(9, "env:shared", "v2 text"),
+    });
+    const legacy = JSON.parse(drafts(9, "env:shared", "v1 text"));
+    legacy.state.draftsByThreadKey["env:old"] = { prompt: "v1 only" };
+    mergeLegacyLocalStorage(storage, { "oper8:composer-drafts:v1": JSON.stringify(legacy) });
+    const merged = JSON.parse(storage.getItem("oper8:composer-drafts:v1")!);
+    assert.equal(merged.state.draftsByThreadKey["env:shared"].prompt, "v2 text");
+    assert.equal(merged.state.draftsByThreadKey["env:old"].prompt, "v1 only");
+  });
+
+  it("leaves V2 drafts alone when the stored shapes differ in version", () => {
+    const current = drafts(10, "env:a", "v2");
+    const storage = memoryStorage({ "oper8:composer-drafts:v1": current });
+    mergeLegacyLocalStorage(storage, { "oper8:composer-drafts:v1": drafts(9, "env:b", "v1") });
+    assert.equal(storage.getItem("oper8:composer-drafts:v1"), current);
+  });
+
+  it("keeps up to 100 stashed prompts", () => {
+    const v2Ids = Array.from({ length: 60 }, (_, index) => `v2-${index}`);
+    const v1Ids = Array.from({ length: 45 }, (_, index) => `v1-${index}`);
+    const storage = memoryStorage({ "oper8:prompt-stash:v2": stash(...v2Ids) });
+    mergeLegacyLocalStorage(storage, { "oper8:prompt-stash:v2": stash(...v1Ids) });
+    const merged = JSON.parse(storage.getItem("oper8:prompt-stash:v2")!);
+    assert.deepEqual(
+      merged.state.entries.map((entry: { id: string }) => entry.id),
+      [...v2Ids, ...v1Ids.slice(0, 40)],
+    );
+  });
+});

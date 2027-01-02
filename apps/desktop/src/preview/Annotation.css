@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--oper8-font-sans);
+  --font-mono: var(--oper8-font-mono);
+  --color-background: var(--oper8-background);
+  --color-foreground: var(--oper8-foreground);
+  --color-popover: var(--oper8-popover);
+  --color-popover-foreground: var(--oper8-popover-foreground);
+  --color-primary: var(--oper8-primary);
+  --color-primary-foreground: var(--oper8-primary-foreground);
+  --color-muted: var(--oper8-muted);
+  --color-muted-foreground: var(--oper8-muted-foreground);
+  --color-accent: var(--oper8-accent);
+  --color-accent-foreground: var(--oper8-accent-foreground);
+  --color-border: var(--oper8-border);
+  --color-input: var(--oper8-input);
+  --color-ring: var(--oper8-ring);
+  --radius-sm: calc(var(--oper8-radius) - 4px);
+  --radius-md: calc(var(--oper8-radius) - 2px);
+  --radius-lg: var(--oper8-radius);
+  --radius-xl: calc(var(--oper8-radius) + 4px);
+  --radius-2xl: calc(var(--oper8-radius) + 8px);
+}
+
+:host {
+  --oper8-font-sans:
+    "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  --oper8-font-mono:
+    "SF Mono", "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --oper8-radius: 0.625rem;
+  --oper8-background: white;
+  --oper8-foreground: oklch(0.269 0 0);
+  --oper8-popover: white;
+  --oper8-popover-foreground: oklch(0.269 0 0);
+  --oper8-primary: oklch(0.488 0.217 264);
+  --oper8-primary-foreground: white;
+  --oper8-destructive: oklch(0.577 0.245 27.325);
+  --oper8-muted: rgb(0 0 0 / 4%);
+  --oper8-muted-foreground: oklch(0.556 0 0);
+  --oper8-accent: rgb(0 0 0 / 4%);
+  --oper8-accent-foreground: oklch(0.269 0 0);
+  --oper8-border: rgb(0 0 0 / 8%);
+  --oper8-input: rgb(0 0 0 / 10%);
+  --oper8-ring: oklch(0.488 0.217 264);
+  color: var(--oper8-foreground);
+  font-family: var(--oper8-font-sans);
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--oper8-border);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--oper8-ring) 72%, transparent);
+  outline-offset: -2px;
+}
+
+/* Utility display classes must not override the native hidden state. */
+[hidden] {
+  display: none !important;
+}

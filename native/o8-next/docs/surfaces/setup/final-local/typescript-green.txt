@@ -1,2 +1,0 @@
-Test Files  7 passed (7)
-Tests  57 passed (57)

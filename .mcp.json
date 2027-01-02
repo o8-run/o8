@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "o8": {
-      "command": "npx",
-      "args": ["tsx", "src/lib/mcp/operator-mcp-server.ts"]
-    }
-  }
-}

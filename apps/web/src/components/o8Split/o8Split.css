@@ -1,0 +1,696 @@
+/* The main pane while the workspace is split. The chat inside it is the ordinary one, placed from here so
+   its files stay as they are. Containment pins its fixed controls to the pane. */
+[data-o8-split-main] {
+  contain: layout;
+}
+html[data-o8-look][data-o8-float] [data-slot="sidebar-inset"] [data-o8-split-main] .fixed {
+  --workspace-controls-top: 0px;
+}
+
+/* The window is wide here and the chat may not be: a narrow one takes a narrow window's margins,
+   and what opens above the message box keeps to the chat's height. */
+[data-o8-pane] [data-chat-canvas] {
+  container: o8-chat / size;
+}
+@container o8-chat (max-width: 26rem) {
+  [data-o8-pane] .chat-composer-lane {
+    padding-inline: 0.75rem;
+  }
+}
+/* The rest of a card, its answers and the message box take 17rem. Past the top nothing can be reached. */
+[data-o8-pane] [data-slot="composer-banner"] {
+  --composer-banner-room: min(24rem, 40cqh, max(4rem, 100cqh - 17rem));
+}
+/* A new chat's greeting stands over its message box, and in a low card it ran into the header. */
+@container o8-chat ((max-height: 25rem) or ((max-width: 17.5rem) and (max-height: 30rem))) {
+  [data-o8-free] [data-chat-composer-stack] > :has(h1) {
+    display: none;
+  }
+}
+/* Asked of the box right around the messages: a farther one missed some resizes. */
+@container (max-width: 26rem) {
+  [data-o8-pane] .messages-timeline-scroll {
+    padding-inline: calc(0.75rem - var(--chat-timeline-gutter, 0px));
+  }
+}
+
+/* A model's name and its effort need this much. With less, the name keeps the room. */
+@container composer-surface (max-width: 18.25rem) {
+  [data-o8-pane] [data-chat-provider-model-picker] [data-composer-control-label],
+  /* Around nothing but such words, it would still take its gap. */
+  [data-o8-pane]
+    [data-chat-provider-model-picker]
+    :has(> [data-composer-control-label]):not(:has(> :not([data-composer-control-label]))) {
+    display: none;
+  }
+}
+/* A chat this narrow has room to write and send. Its model comes back with a little more width. */
+@container composer-surface (max-width: 14rem) {
+  [data-o8-pane] [data-chat-composer-footer-controls] {
+    display: none;
+  }
+}
+@container composer-surface (max-width: 7.5rem) {
+  [data-o8-pane] [data-chat-composer-footer] > :first-child:not([data-chat-composer-actions]) {
+    display: none;
+  }
+}
+
+/* Room for the pane's close button, right of the thread's own toggles. */
+[data-o8-closes]:not([data-o8-docked]) [data-workspace-titlebar-controls],
+[data-o8-closes] [data-chat-header] [data-workspace-titlebar-controls] {
+  margin-right: 1.75rem;
+}
+/* Loose on the canvas it has two: filling the canvas, and closing. */
+[data-o8-free] > [data-o8-closes]:not([data-o8-docked]) [data-workspace-titlebar-controls],
+[data-o8-free] > [data-o8-closes] [data-chat-header] [data-workspace-titlebar-controls] {
+  margin-right: 3.25rem;
+}
+
+/* With the side panel open the pane's box is the whole workspace: the panel takes the right edge at
+   full height, and the chat keeps to the pane's own place. */
+[data-o8-canvas]:not([data-o8-free])
+  > [data-o8-docked]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  position: absolute;
+  top: calc(100% * var(--o8-y));
+  left: calc((100% - var(--o8-dock, 0px)) * var(--o8-x));
+  width: calc((100% - var(--o8-dock, 0px)) * var(--o8-w));
+  height: calc(100% * var(--o8-h));
+}
+[data-o8-docked] [data-preview-panel-mode="inline"]:not([data-preview-panel-mode] *) {
+  margin-left: auto;
+}
+
+/* On oper8's glass the page colour is clear, and the dots or another card would show through a pane. */
+[data-o8-canvas] {
+  --o8-pane-fill: var(--app-chrome-background, var(--background));
+}
+[data-o8-docked] [data-preview-panel-mode="inline"]:not([data-preview-panel-mode] *) {
+  background: var(--o8-pane-fill);
+}
+
+/* The canvas shows between panes and around photos. Panes are clipped rather than inset, so no chat
+   lays out differently for it. */
+[data-o8-ground] {
+  --o8-ink: color-mix(in srgb, var(--foreground) 16%, transparent);
+  --o8-ground-image: radial-gradient(circle, var(--o8-ink) 1px, transparent 1px);
+  --o8-ground-size: var(--o8-cell, 22px) var(--o8-cell, 22px);
+  --o8-ground-at: var(--o8-at, 0 0);
+}
+[data-o8-ground="grid"] {
+  --o8-ink: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --o8-ground-image:
+    linear-gradient(var(--o8-ink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--o8-ink) 1px, transparent 1px);
+  --o8-ground-size: calc(var(--o8-cell, 22px) * 2) calc(var(--o8-cell, 22px) * 2);
+}
+[data-o8-ground="paper"] {
+  --o8-ground-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 -.12'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.45'/%3E%3C/svg%3E");
+  --o8-ground-size: 220px 220px;
+}
+[data-o8-ground="glow"] {
+  --o8-ground-image:
+    radial-gradient(
+      60% 70% at 12% 0%,
+      color-mix(in srgb, var(--primary) 20%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      55% 65% at 95% 100%,
+      color-mix(in srgb, var(--primary) 13%, transparent),
+      transparent
+    );
+  --o8-ground-size: 100% 100%;
+  --o8-ground-at: 0 0;
+}
+[data-o8-ground="plain"] {
+  --o8-ground-image: none;
+}
+/* The moving ones are drawn by movingGround.ts. In the menu each shows its colours, standing still. */
+[data-o8-ground]:is([data-o8-ground="waves"], [data-o8-ground="aurora"], [data-o8-ground="ink"]) {
+  --o8-ground-image: none;
+  --o8-ground-size: 100% 100%;
+  --o8-ground-at: 0 0;
+}
+[data-o8-ground="waves"]:not([data-o8-canvas], [data-o8-backdrop]) {
+  --o8-ground-image: linear-gradient(
+    120deg,
+    color-mix(in oklab, var(--foreground) 14%, transparent),
+    transparent
+  );
+}
+[data-o8-ground="aurora"]:not([data-o8-canvas], [data-o8-backdrop]) {
+  --o8-ground-image: linear-gradient(
+    120deg,
+    transparent 20%,
+    color-mix(in oklab, var(--primary) 80%, transparent)
+  );
+}
+[data-o8-ground="ink"]:not([data-o8-canvas], [data-o8-backdrop]) {
+  --o8-ground-image: linear-gradient(
+    120deg,
+    color-mix(in oklab, var(--primary) 34%, transparent),
+    transparent
+  );
+}
+/* Behind the whole window: the page's own colours give way to it.
+   An attribute, because `body:has(…) …` makes every streamed paragraph restyle the whole window. */
+body[data-o8-window-ground] {
+  isolation: isolate;
+}
+body > [data-o8-moving-ground] {
+  position: fixed;
+  z-index: -1;
+}
+body[data-o8-window-ground]
+  :is([data-slot="sidebar-inset"]:has([data-o8-canvas]), [data-o8-canvas]) {
+  background-color: transparent;
+  border-color: transparent;
+}
+/* A page, or a chat by itself, is read straight off it. The soft ones have dark patches, so a veil goes between. */
+body[data-o8-window-ground] [data-slot="sidebar-inset"]:not(:has([data-o8-canvas])) {
+  background-color: color-mix(
+    in oklab,
+    var(--app-chrome-background) calc(max(var(--o8-card, 0), var(--o8-ground-veil, 0.5)) * 100%),
+    transparent
+  );
+}
+body[data-o8-window-ground="waves"] {
+  --o8-ground-veil: 0;
+}
+/* On the glass it is a thin layer, so the desktop still shows through. */
+html[data-o8-look="glass"] [data-o8-moving-ground] {
+  opacity: 0.6;
+}
+/* The page colour over it keeps the canvas in the theme, and its cards easy to find. */
+[data-o8-ground="photo"] {
+  --o8-ink: color-mix(in srgb, var(--app-chrome-background, var(--background)) 35%, transparent);
+  --o8-ground-image: linear-gradient(var(--o8-ink), var(--o8-ink)), var(--o8-photo, none);
+  --o8-ground-size: cover;
+  --o8-ground-at: center;
+}
+[data-o8-ground] {
+  background-color: var(--background);
+  background-image: var(--o8-ground-image);
+  background-size: var(--o8-ground-size);
+  background-position: var(--o8-ground-at);
+}
+[data-o8-fills][data-o8-media] {
+  background: var(--o8-pane-fill);
+}
+[data-o8-canvas]:not([data-o8-free]) > [data-o8-pane]:not([data-o8-docked], [data-o8-media]),
+[data-o8-canvas]:not([data-o8-free])
+  > [data-o8-docked]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  background: var(--o8-pane-fill);
+  clip-path: var(--o8-card-clip);
+}
+
+/* A tiled card's edge, lit along the top. */
+[data-o8-canvas]:not([data-o8-free])
+  > [data-o8-pane]:not([data-o8-docked], [data-o8-media])::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--o8-card-radius);
+  corner-shape: var(--o8-corner-shape);
+  background: linear-gradient(
+      color-mix(in oklab, var(--foreground) 20%, transparent),
+      color-mix(in oklab, var(--foreground) 7%, transparent) 45%,
+      color-mix(in oklab, var(--foreground) 11%, transparent)
+    )
+    border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0) border-box;
+  pointer-events: none;
+}
+/* With nothing drawn behind the cards, the workspace's own line is a second one beside theirs. */
+html[data-o8-look] [data-slot="sidebar-inset"]:has([data-o8-ground="plain"]:not([data-o8-free])) {
+  border-color: transparent;
+}
+/* On oper8's glass the cards are glass too: a light film over what the window shows.
+   Over a drawn or photo backdrop, and over each other, they are tinted and blur it. */
+html[data-o8-look="glass"] [data-o8-canvas] {
+  --o8-film: color-mix(in oklab, var(--foreground) 4%, transparent);
+  --o8-glass:
+    linear-gradient(var(--o8-film), var(--o8-film)),
+    color-mix(in oklab, var(--app-chrome-background) 46%, transparent);
+  --o8-glass-blur: blur(30px) saturate(1.5);
+}
+html[data-o8-look="glass"] [data-o8-ground="plain"]:not([data-o8-free]) {
+  --o8-glass: var(--o8-film);
+  --o8-glass-blur: none;
+}
+html[data-o8-look="glass"] [data-o8-canvas] > [data-o8-pane]:not([data-o8-docked], [data-o8-media]),
+html[data-o8-look="glass"]
+  [data-o8-canvas]
+  > [data-o8-docked]
+  :is(
+    [data-chat-column][data-chat-column-maximized-away="false"],
+    [data-preview-panel-mode="inline"]
+  ):not([data-preview-panel-mode] *) {
+  background: var(--o8-glass);
+  backdrop-filter: var(--o8-glass-blur);
+}
+/* What a card covers when it fills the canvas would show through it. */
+html[data-o8-look="glass"]
+  [data-o8-canvas]:has(> [data-o8-fills])
+  > [data-o8-pane]:not([data-o8-fills], [data-o8-docked]) {
+  visibility: hidden;
+}
+
+/* A terminal card is small, so its toolbar covers the first line only while the pointer is over it. */
+[data-o8-canvas] > [data-o8-card]:not(:hover) [data-terminal-toolbar] {
+  opacity: 0;
+}
+
+/* A card this small, and not in use, has room for what it shows and not for what works on it. */
+[data-o8-bare] :is([data-surface-subheader], [data-symon-composer]) {
+  display: none;
+}
+/* Far out a card's name covers its header and its toolbar. One without a toolbar shows what it has a
+   little smaller, below the name: a layout would wrap a terminal's lines anew. */
+[data-o8-lowered] > section > header ~ * {
+  transform: scale(var(--o8-lower));
+  transform-origin: 50% 100%;
+}
+/* These change with every step of the view. Were they inherited, each step would restyle everything
+   inside every card. */
+@property --o8-zoom {
+  syntax: "*";
+  inherits: false;
+}
+@property --o8-right {
+  syntax: "*";
+  inherits: false;
+}
+@property --o8-past {
+  syntax: "*";
+  inherits: false;
+}
+[data-o8-grips],
+[data-o8-face] {
+  --o8-zoom: inherit;
+}
+
+/* The open canvas: every pane is a loose card, placed by O8FreePane. It is a shade off the cards, or
+   black ones would be lost on it. */
+[data-o8-free] {
+  background: none;
+}
+[data-o8-free] > [data-o8-backdrop] {
+  background-color: color-mix(in srgb, var(--foreground) 5%, var(--background));
+}
+[data-o8-free] > [data-o8-pane]:not([data-o8-docked]),
+[data-o8-free]
+  > [data-o8-docked]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  background: var(--o8-pane-fill);
+  border-radius: calc(18px * var(--o8-corner));
+  corner-shape: var(--o8-corner-shape);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent),
+    0 8px 24px -8px rgb(0 0 0 / 0.28);
+}
+[data-o8-free] > [data-o8-pane]:not([data-o8-docked]) > :not([data-o8-grips]) {
+  border-radius: inherit;
+  corner-shape: inherit;
+  overflow: clip;
+}
+
+/* One of the cards that move together. */
+[data-o8-free] > [data-o8-picked]:not([data-o8-docked]),
+[data-o8-free]
+  > [data-o8-docked][data-o8-picked]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  outline: calc(2px / var(--o8-zoom, 1)) solid var(--primary);
+  outline-offset: calc(2px / var(--o8-zoom, 1));
+}
+
+/* Over the whole canvas a card ends at the workspace's edge, which has its own corners. */
+[data-o8-free] > [data-o8-fills]:not([data-o8-docked]) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* A docked side panel keeps the right edge, while the chat it belongs to is a card like the others. */
+[data-o8-free] > [data-o8-docked],
+[data-o8-free] > [data-o8-docked] > :not([data-o8-grips]) {
+  pointer-events: none;
+  background: transparent;
+}
+[data-o8-free]
+  > [data-o8-docked]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--o8-card-width);
+  height: var(--o8-card-height);
+  transform: var(--o8-card-place);
+  transform-origin: 0 0;
+  overflow: clip;
+  pointer-events: auto;
+}
+[data-o8-free]
+  > [data-o8-docked][data-o8-fills]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  inset: 0 var(--o8-dock, 0px) 0 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-o8-free]
+  > [data-o8-docked]
+  [data-preview-panel-mode="inline"]:not([data-preview-panel-mode] *) {
+  pointer-events: auto;
+}
+
+/* The side panel is part of the main chat's card, so a card in front of that one ends at its edge,
+   and so do that chat's own buttons, which are drawn over its card. */
+[data-o8-free] {
+  container-type: inline-size;
+}
+[data-o8-free]:has(> [data-o8-docked]) > [data-o8-pane]:not([data-o8-docked]),
+[data-o8-free] > [data-o8-docked] > [data-o8-grips] {
+  --o8-past: calc((var(--o8-right, 0px) + var(--o8-dock, 0px) - 100cqw) / var(--o8-zoom, 1));
+  clip-path: inset(-40px max(-40px, var(--o8-past)) -40px -40px);
+}
+
+/* The canvas's left edge, where the chat list is, as chosen on the Appearance page. `data-o8-edge` is
+   there only while an open canvas shows.
+   Fade: only what is past the edge fades, and no wider than it is past it, so a card that fits stays
+   sharp. It is each card's own mask: one mask over them all would take the blur from their glass. */
+@property --o8-cut {
+  syntax: "*";
+  inherits: false;
+}
+@property --o8-soft {
+  syntax: "*";
+  inherits: false;
+}
+html[data-o8-edge="fade"] [data-o8-free] [data-o8-past-edge]:not([data-o8-docked]),
+html[data-o8-edge="fade"] [data-o8-free] > [data-o8-docked][data-o8-past-edge] > [data-o8-grips],
+html[data-o8-edge="fade"]
+  [data-o8-free]
+  > [data-o8-docked][data-o8-past-edge]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  --o8-round: 60px;
+  --o8-from: calc(var(--o8-cut) + var(--o8-round));
+  mask: linear-gradient(
+      90deg,
+      transparent var(--o8-from),
+      rgb(0 0 0 / 12%) calc(var(--o8-from) + var(--o8-soft) * 0.25),
+      rgb(0 0 0 / 50%) calc(var(--o8-from) + var(--o8-soft) * 0.55),
+      black calc(var(--o8-from) + var(--o8-soft))
+    )
+    calc(-1 * var(--o8-round)) calc(-1 * var(--o8-round)) / calc(100% + 2 * var(--o8-round))
+    calc(100% + 2 * var(--o8-round)) no-repeat border-box no-clip;
+}
+html[data-o8-edge="fade"]
+  [data-o8-free]
+  > [data-o8-docked][data-o8-past-edge]
+  [data-chat-column][data-chat-column-maximized-away="false"]:not([data-preview-panel-mode] *) {
+  --o8-cut: var(--o8-card-cut);
+  --o8-soft: var(--o8-card-soft);
+}
+html[data-o8-edge="fade"] {
+  --o8-edge-fade: linear-gradient(90deg, transparent, black 180px);
+}
+html[data-o8-edge="fade"] [data-o8-free] > :is([data-o8-backdrop], [data-o8-agent-lines]) {
+  mask-image: var(--o8-edge-fade);
+}
+/* The workspace has no line and no shade of its own there, and gets both on the way in. Inside any
+   other corners than four alike and round, Chromium leaves the mask off whatever blurs what is
+   behind it, so these are as near as such corners come to the ones the line below draws. */
+html[data-o8-edge="fade"][data-o8-look] [data-slot="sidebar-inset"] {
+  --o8-slab: var(--background);
+  border-color: transparent;
+  border-radius: 10px;
+  corner-shape: round;
+  background: linear-gradient(90deg, transparent, var(--o8-slab) 180px) border-box;
+}
+html[data-o8-edge="fade"][data-o8-look="glass"] [data-slot="sidebar-inset"] {
+  --o8-slab: color-mix(
+    in oklab,
+    var(--app-chrome-background) calc(var(--o8-card, 0.42) * 100%),
+    transparent
+  );
+}
+html[data-o8-edge="fade"][data-o8-look][data-o8-float] [data-slot="sidebar-inset"]::after {
+  content: "";
+  position: absolute;
+  z-index: 47;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  border-left-width: 0;
+  border-radius: 0 var(--o8-corner-window) var(--o8-corner-window) 0;
+  corner-shape: var(--o8-corner-shape);
+  mask-image: var(--o8-edge-fade);
+}
+
+/* Glass: the workspace reaches under the list, to where it starts with the list closed, and what is
+   on it stays where it was. */
+html[data-o8-look] {
+  --o8-list-gap: 0px;
+}
+html[data-o8-look][data-o8-float] {
+  --o8-list-gap: var(--o8-float);
+}
+html[data-o8-edge="glass"][data-o8-look]
+  [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"] {
+  margin-left: calc(var(--o8-list-gap) - var(--sidebar-width));
+  padding-left: calc(var(--sidebar-width) - var(--o8-list-gap));
+}
+/* While the list is dragged wider its width is not in the variable yet, so it reaches further. */
+html[data-o8-edge="glass"][data-o8-look]
+  [data-sidebar-drag-state]
+  > [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"] {
+  margin-left: -100vw;
+  padding-left: 100vw;
+}
+html[data-o8-edge="glass"]
+  [data-panel-animations="true"]:not([data-sidebar-drag-state])
+  > [data-slot="sidebar-inset"] {
+  transition:
+    margin-left var(--panel-animation-duration) ease-out,
+    padding-left var(--panel-animation-duration) ease-out;
+}
+html[data-o8-edge="glass"] [data-o8-free],
+html[data-o8-edge="glass"] [data-o8-free] > [data-o8-labels] {
+  overflow: visible;
+}
+/* Not `hidden`, which would let a card that takes the focus scroll the whole workspace to it. */
+html[data-o8-edge="glass"][data-o8-look] [data-slot="sidebar-inset"]:has(> [data-o8-free]) {
+  overflow: clip;
+}
+html[data-o8-edge="glass"] [data-o8-free] > [data-o8-labels] {
+  clip-path: inset(0 0 0 -100vw);
+}
+html[data-o8-edge="glass"] [data-o8-free]::before {
+  content: "";
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: var(--sidebar-width);
+  background: color-mix(in srgb, var(--foreground) 5%, var(--background)) var(--o8-ground-image)
+    right / var(--o8-ground-size);
+}
+
+/* Out of the way: the canvas has the whole width, and the list comes over it. */
+html[data-o8-edge="away"] [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-gap"] {
+  width: 0 !important;
+}
+html[data-o8-edge="away"][data-o8-look][data-o8-float]
+  [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"] {
+  margin-left: var(--o8-float);
+}
+html[data-o8-edge="away"]
+  [data-sidebar-drawer="in"]
+  > [data-slot="sidebar"]
+  [data-slot="sidebar-container"] {
+  left: calc(-1 * var(--sidebar-width) - 24px);
+}
+/* Its button is where it always is, and shows when it is pointed at. */
+html[data-o8-edge="away"]
+  [data-sidebar-drawer="in"]
+  [data-sidebar-control]:not(:hover, :focus-within) {
+  opacity: 0;
+}
+[data-sidebar-control] {
+  transition: opacity 150ms ease-out;
+}
+/* What stands at the canvas's left edge stands beside the list while that is out. */
+html[data-o8-list-out] [data-o8-free] {
+  --o8-list-over: calc(var(--sidebar-width) - var(--o8-list-gap));
+}
+[data-o8-list-hint] {
+  position: fixed;
+  z-index: 41;
+  top: 50%;
+  left: 1.5px;
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  translate: 0 -50%;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--foreground) 28%, transparent);
+}
+
+/* In both the list is a sheet of glass in front of the cards, and of the desktop's web pages. */
+html:is([data-o8-edge="glass"], [data-o8-edge="away"]) [data-slot="sidebar-container"] {
+  z-index: 45;
+  padding-inline: calc(var(--o8-list-gap) / 2) 2px;
+}
+html:is([data-o8-edge="glass"], [data-o8-edge="away"]) [data-slot="sidebar-container"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--o8-list-gap) 0 var(--o8-list-gap) var(--o8-list-gap);
+  border-radius: var(--o8-corner-outer);
+  corner-shape: var(--o8-corner-outer-shape);
+  background: color-mix(in oklab, var(--app-chrome-background) 44%, transparent);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent),
+    0 10px 34px -10px rgb(0 0 0 / 28%);
+}
+
+/* Who started whom. The line stays quiet: only its colour says that the agent is at work. */
+[data-o8-agent-line] {
+  --o8-line: color-mix(in srgb, var(--foreground) 30%, transparent);
+  stroke: var(--o8-line);
+  stroke-width: 1.5px;
+}
+[data-o8-agent-line="working"] {
+  --o8-line: var(--primary);
+}
+[data-o8-agent-line="message"] {
+  stroke-dasharray: 5 5;
+}
+[data-o8-agent-line] > circle {
+  fill: var(--o8-line);
+  stroke: none;
+}
+
+/* Cards move by their headers here, which must not move the window. */
+[data-o8-free] > [data-o8-pane] [data-chat-header],
+[data-o8-free] > [data-o8-pane] [data-o8-handle] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+[data-o8-free] > [data-o8-pane] [data-chat-header]:active,
+[data-o8-free] > [data-o8-pane] [data-o8-handle]:active {
+  cursor: grabbing;
+}
+
+/* A loose photo is only the photo: its name and buttons show over it while the pointer is there. */
+[data-o8-free] > [data-o8-media] [data-o8-media-header] {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  background: linear-gradient(var(--o8-pane-fill), transparent);
+  opacity: 0;
+}
+[data-o8-free] > [data-o8-media]:is(:hover, :focus-within) [data-o8-media-header] {
+  opacity: 1;
+}
+[data-o8-free] > [data-o8-media] [data-o8-media-body] {
+  margin: 0;
+}
+
+/* A stack shows the corners of the photos under the top one, and turns while the pointer is on it. */
+[data-o8-free] > [data-o8-pane]:not([data-o8-docked]) > [data-o8-stack] {
+  overflow: visible;
+}
+[data-o8-free] [data-o8-stack] > [data-o8-media-header] {
+  border-radius: calc(18px * var(--o8-corner)) calc(18px * var(--o8-corner)) 0 0;
+  corner-shape: var(--o8-corner-shape);
+}
+[data-o8-canvas]:not([data-o8-free]) [data-o8-stack] > [data-o8-media-body] {
+  margin: 0 1.5rem 1.25rem;
+}
+[data-o8-stack]:not(:hover, :focus-within) [data-o8-stack-turn],
+[data-o8-stack]:is(:hover, :focus-within) [data-o8-stack-count] {
+  opacity: 0;
+}
+[data-o8-stack-drop="held"] {
+  opacity: 0.8;
+}
+[data-o8-stack-drop="onto"] {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
+/* The round map. Its drawing takes the colors of its cards from here: fill, text and stroke. */
+[data-o8-ball] {
+  fill: var(--primary);
+  color: color-mix(in oklab, var(--primary) 58%, var(--popover));
+  stroke: color-mix(in oklab, var(--primary) 30%, var(--popover));
+  background: color-mix(in oklab, var(--popover) 55%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 55%),
+    inset 0 -14px 26px color-mix(in oklab, var(--primary) 14%, transparent),
+    0 14px 34px rgb(0 0 0 / 20%);
+}
+.dark [data-o8-ball] {
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 22%),
+    inset 0 -14px 26px rgb(0 0 0 / 22%),
+    0 14px 34px rgb(0 0 0 / 34%);
+}
+
+/* A page keeps the pointer to itself. It lets it through while something is dragged across it, and
+   while the list or the bar at the edge is out, which goes once the pointer has left it. */
+[data-electron-browser-host][data-o8-held] webview,
+html:is([data-o8-list-out], [data-o8-bar-out])
+  :is([data-electron-browser-host] webview, [data-o8-canvas] iframe) {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Desktop pages cannot slide with their card, so with one there the view jumps instead. */
+  [data-o8-gliding]:not(:has([data-o8-web-card])) > [data-o8-pane],
+  [data-o8-gliding]:not(:has([data-o8-web-card])) [data-o8-grips],
+  [data-o8-gliding]:not(:has([data-o8-web-card])) [data-o8-agent-lines] > g {
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+/* A chat starts, fades and pins its code headers below the status line under the header. */
+[data-o8-pane]:has(> [data-o8-grips] > [role="status"][data-o8-chrome]) {
+  --workspace-titlebar-scroll-fade-height: 2.5rem;
+}
+
+/* Sized in em, so a label keeps its shape while its text grows on a far zoom. */
+[data-o8-label] {
+  border-radius: 0.4em;
+}
+[data-o8-label-text] {
+  padding: 0.2em 0.5em;
+}
+
+/* What the tour speaks of is lit, and the rest of the canvas a little darker. */
+[data-o8-tour-light] {
+  --o8-tour-shade: rgb(from color-mix(in oklab, var(--primary) 35%, black) r g b / 18%);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--primary) 70%, transparent),
+    0 0 0 9999px var(--o8-tour-shade);
+}
+.dark [data-o8-tour-light] {
+  --o8-tour-shade: rgb(0 0 0 / 38%);
+}
+[data-o8-tour-light="ball"] {
+  border-radius: 50%;
+}

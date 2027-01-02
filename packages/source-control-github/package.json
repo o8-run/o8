@@ -1,0 +1,28 @@
+{
+  "name": "@oper8/source-control-github",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./shared/definition": "./src/shared/definition.ts",
+    "./server/driver": "./src/server/driver.ts"
+  },
+  "scripts": {
+    "generate": "graphqlgen"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@oper8/contracts": "workspace:*",
+    "@oper8/provider-core": "workspace:*",
+    "@oper8/shared": "workspace:*",
+    "@oper8/source-control-core": "workspace:*",
+    "effect": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/graphql-generator": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@oper8/source-control-testing": "workspace:*",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@oper8/secret-provider-definitions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./registry": "./src/registry.ts"
+  },
+  "dependencies": {
+    "@oper8/secret-provider-core": "workspace:*",
+    "@oper8/secret-provider-onepassword": "workspace:*"
+  }
+}

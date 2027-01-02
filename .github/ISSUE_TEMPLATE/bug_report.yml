@@ -1,92 +1,42 @@
 name: Bug report
-description: Report a reproducible problem with o8
-title: "[Bug]: "
+description: Something is broken, slow or wrong.
+labels:
+  - bug
 body:
   - type: markdown
     attributes:
       value: |
-        Include enough detail to reproduce the problem. Remove tokens, keys, repository contents, and other sensitive data from logs.
-  - type: input
-    id: o8-version
-    attributes:
-      label: o8 version
-      description: Find this in the app's About screen or status bar.
-      placeholder: "0.1.639"
-    validations:
-      required: true
-  - type: input
-    id: macos-version
-    attributes:
-      label: macOS version
-      placeholder: "15.5"
-    validations:
-      required: true
-  - type: dropdown
-    id: chip
-    attributes:
-      label: Mac chip
-      description: Current releases are x86_64 and run under Rosetta on Apple Silicon.
-      options:
-        - Intel
-        - Apple Silicon
-    validations:
-      required: true
-  - type: input
-    id: runtime
-    attributes:
-      label: Agent runtime and CLI version
-      description: Name every runtime involved and include the output of its version command.
-      placeholder: "Codex CLI 0.42.0"
-    validations:
-      required: true
-  - type: dropdown
-    id: fresh-data-dir
-    attributes:
-      label: Does it reproduce with a fresh data directory?
-      description: "Test with: CORTEX_IDE_DATA_DIR=$(mktemp -d)"
-      options:
-        - "Yes"
-        - "No"
-        - Unable to test
-    validations:
-      required: true
+        One problem per report. Take out keys, tokens and private paths before you paste anything.
   - type: textarea
-    id: steps
+    id: happened
     attributes:
-      label: Steps to reproduce
-      description: Start from app launch or a fresh data directory and list the smallest reliable sequence.
-      placeholder: |
-        1. Open...
-        2. Select...
-        3. Observe...
+      label: What happened
+      description: What you did, step by step, and what you saw.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
+      label: What you expected
     validations:
       required: true
-  - type: textarea
-    id: actual
+  - type: input
+    id: version
     attributes:
-      label: Actual behavior
+      label: Version
+      description: From Settings → About, or the commit if you built it yourself.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: The system and its version, and the agent if one was involved.
+      placeholder: macOS 15.3 on an Apple chip, Claude Code
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: Relevant logs
-      description: Paste the smallest useful excerpt and remove secrets or private repository content.
-      render: shell
-    validations:
-      required: true
-  - type: checkboxes
-    id: checks
-    attributes:
-      label: Before submitting
-      options:
-        - label: I searched existing issues for this problem.
-          required: true
-        - label: I removed credentials and private data from this report.
-          required: true
+      label: Logs, pictures or a recording

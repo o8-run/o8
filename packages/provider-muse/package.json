@@ -1,0 +1,28 @@
+{
+  "name": "@oper8/provider-muse",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./settings": "./src/settings.ts",
+    "./server": "./src/server.ts",
+    "./server/driver": "./src/server/driver.ts",
+    "./server/MuseUsageHome": "./src/server/MuseUsageHome.ts",
+    "./server/usage": "./src/server/usage.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@muse-code/sdk": "1.4.6",
+    "@oper8/contracts": "workspace:*",
+    "@oper8/provider-core": "workspace:*",
+    "@oper8/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@oper8/provider-testing": "workspace:*",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
